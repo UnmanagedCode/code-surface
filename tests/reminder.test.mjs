@@ -105,6 +105,13 @@ test('a shown plan or question is not reminded', async (t) => {
   assert.deepEqual(r.cc.prompts(), []);
 });
 
+test('a question counts as shown only by a choice that asks it, not by another choice put up in the same turn', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => r.write('q.json', choice('Which tests?')), () => r.cc.ask([{ question: 'Which store?', options: [] }]));
+  await until('the reminder', () => r.cc.prompts().length);
+  assert.match(r.cc.prompts()[0], /ended on a question.*same question text/s);
+});
+
 test('an unreadable block is explained in the reminder', async (t) => {
   const r = await rig(t);
   r.cc.turn('```surface\n{oops}\n```');

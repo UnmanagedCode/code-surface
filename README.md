@@ -27,7 +27,7 @@ It reads `PORT`, `CONDUCTOR_URL`, `PROJECTS_ROOT` and `DATA_DIR`, all supplied b
 | Action | Effect |
 |---|---|
 | Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as the user's own message, together with everything below, as one message |
-| Pick an option, tick a row, fill a field, 💬 on a part | A draft in this browser (`localStorage`). Survives updates, reloads and refused sends. Sends nothing |
+| Pick an option, tick a row, fill a field, 💬 on a part | A draft in this browser (`localStorage`), shared by its tabs. Survives updates, reloads and refused sends. Sends nothing |
 | **💬 Point**, then tap anything | A comment on that element, free HTML included |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
@@ -42,7 +42,9 @@ Nothing is sent, the reason is shown and the drafts stay, if any answer or the p
 
 ### Answers
 
-While an AskUserQuestion is pending, answers go out in cc's own answer format, so cc pairs them with it. Otherwise they are plain text that names the question.
+An answer to a pending AskUserQuestion goes out in cc's own answer format, so cc pairs them. A choice belongs to it only if its `prompt` is the question's text (letter case and spacing aside). Any other answer is plain text that names its own question.
+
+To cc any message settles the pending AskUserQuestion. A choice the message did not answer stays open on the surface, and its answer then goes as plain text.
 
 ## Reminders
 
@@ -76,6 +78,8 @@ user ── page ── POST api/submit ─► app server ─ checks against cc 
 
 - **Every route ends in the same files.** A block is written into the surface's directory, so a reload shows the same thing. A block the app sees late never replaces a file written after its turn.
 - **A plan can be approved** only while the item shown is the one that came in that plan's own block and cc still reports it as pending. cc checks neither, so the server reads cc afresh right before sending, and again between leaving plan mode and sending the approval. If the second look or the send fails, it restores plan mode.
+- **A question answered in chat is closed** however late the app sees the turn: it replays cc's snapshot and, for an open choice with no matching question there, reads further back (`lookBack`, `src/surfaces.js`).
+- **No draft goes out twice.** Each draft has its own `localStorage` entry with the id of its last edit; the server records the ids it sent and leaves them out of any later message.
 - **Updates are found by polling** the files, and each one streams the surface's whole state. The page redraws only the items that changed.
 - **Nothing is sandboxed.** Free HTML and agent-made components run in the page with cc's origin. Agents here already have full access.
 

@@ -1,13 +1,15 @@
 // The core: follows each open surface's session, applies its blocks, reminds it, and sends the user's submits.
 import { EventEmitter } from 'node:events';
 import { NAME_RE, parseMarkdown } from './blocks.js';
-import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
-import { hash, questionsOf } from './store.js';
-import { isEcho, isPlan, isQuestion, isTurnEnd, MARKER, messageText, readTurn, startsTurn, whyStale } from './turns.js';
+import { approveText, ccAnswer, plainParts, rejectText, sameQuestion } from './message.js';
+import { hash, plansOf, questionsOf } from './store.js';
+import { isEcho, isPlan, isQuestion, isTurnEnd, MARKER, messageText, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
 export const refusal = (code, message) => Object.assign(new Error(message), { code });
+const itemOf = (ref) => ref.split('/')[0];
+const LOOK_BACK_PAGES = 20;
 const latest = (events, test) => events.findLast(test) ?? null;
 
 export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400, guide = 'docs/authoring.md' }) {
@@ -80,6 +82,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       t.events = [...t.events.filter((e) => !evs.length || e._seq < evs[0]._seq), ...evs];
       for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive });
       t.live = true;
+      t.history = lookBack(t).catch((e) => console.error('could not read older events:', e.message));
       changed(t.name);
     } else if (f.t === 'event' && typeof f.ev?._seq === 'number' && t.live) {
       if (f.ev._seq <= t.lastSeq) return;
@@ -99,22 +102,57 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const text = messageText(ev);
     if (text) applyMarkdown(t, text, `${ev.msgId}:${ev.blockIdx}`, endedAt());
     if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
-    if (isQuestion(ev)) changed(t.name);
-    if (isEcho(ev) && ev.questionAnswer) update(t.name, (st) => {
-      for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ev.questionAnswer.toolUseId) { (st.answered ??= {})[ref] = a.stamp; delete st.said?.[ref]; }
-    });
+    followAsk(t, ev, { late, endedAt: endedAt() });
     // A turn that ended while nobody watched is a baseline, never a reason to remind.
     if (isTurnEnd(ev) && watched) turnEnded(t, ev);
   }
 
+  /** What one event does to the questions tied to an AskUserQuestion. The same for an event seen live, late or by looking back. */
+  function followAsk(t, ev, { late, endedAt }) {
+    if (isQuestion(ev)) {
+      const key = `ask:${ev.toolUseId}`;
+      if (!store.state(t.name).applied?.includes(key)) update(t.name, (st) => { remember(st, key); linkAsk(t, st, ev, endedAt); });
+    }
+    if (isEcho(ev) && ev.questionAnswer) update(t.name, (st) => {
+      for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ev.questionAnswer.toolUseId) { (st.answered ??= {})[ref] = a.stamp; delete st.said?.[ref]; }
+    });
+    if (late && isTurnEnd(ev) && Object.keys(store.state(t.name).asks ?? {}).length) update(t.name, (st) => { reopenAsks(t, st, ev); });
+  }
+
+  /** cc's snapshot holds only its latest events. Reads further back for the AskUserQuestion of a choice that is still open. */
+  async function lookBack(t) {
+    const { instId } = t;
+    let before = t.events[0]?._seq ?? 0;
+    if (!before) return;
+    const st = store.state(t.name);
+    let prompts = Object.entries(store.read(t.name).items).flatMap(([n, item]) => Object.entries(questionsOf(n, item))
+      .filter(([ref]) => st.answered?.[ref] !== item.stamp && !st.asks?.[ref]).map(([, d]) => d.prompt));
+    const drop = (events) => { prompts = prompts.filter((p) => !events.some((e) => isQuestion(e) && e.questions.some((x) => sameQuestion(x?.question, p)))); };
+    drop(t.events);
+    const older = [];
+    for (let i = 0; i < LOOK_BACK_PAGES && prompts.length && before > 0; i++) {
+      const page = await get(`/api/instances/${instId}/events?before=${before}&limit=500`);
+      const events = page.events.filter((e) => typeof e._seq === 'number' && e._seq < before);
+      older.unshift(...events);
+      drop(events);
+      if (!page.hasMore || !(page.nextBefore < before)) break;
+      before = page.nextBefore;
+    }
+    if (!older.some(isQuestion) || tracked.get(t.name) !== t || t.instId !== instId) return;
+    t.events = [...older.filter((e) => e._seq < (t.events[0]?._seq ?? Infinity)), ...t.events];
+    const ends = t.events.filter(isTurnEnd);
+    for (const ev of [...t.events]) followAsk(t, ev, { late: true, endedAt: ends.find((e) => e._seq > ev._seq)?.endedAt ?? null });
+  }
+
+  const remember = (st, key) => { st.applied = [...(st.applied ?? []), key].slice(-1000); };
   function conductorSpoke(st) { st.sent = null; st.notice = null; }
 
   function applyMarkdown(t, text, key, endedAt, plan = null) {
     const { blocks, noChange } = parseMarkdown(text);
     if (!blocks.length && !noChange) return;
     const st = store.state(t.name);
-    if ((st.applied ??= []).includes(key)) return;
-    st.applied = [...st.applied, key].slice(-300);
+    if (st.applied?.includes(key)) return;
+    remember(st, key);
     const old = endedAt !== null && st.sent && endedAt < st.sent.at;
     if (noChange && !old) conductorSpoke(st);
     const planItems = {};
@@ -124,7 +162,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       try {
         const written = store.applyBlock(t.name, b.value, { endedAt });
         const now = store.read(t.name).items;
-        for (const n of written) if (now[n]?.kind === 'plan') planItems[n] = now[n].stamp;
+        for (const n of written) if (now[n]) for (const ref of plansOf(n, now[n])) planItems[ref] = now[n].stamp;
       } catch (e) { st.blockError = { message: e.message, raw: b.raw }; t.blockError = e.message; continue; }
       st.blockError = null; t.blockError = null; t.touched = true;
       if (!old) conductorSpoke(st);
@@ -140,15 +178,15 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   function planProblem(st, surface, row, events, { toolUseId, item }) {
     const p = st.plan;
     if (!p || p.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
-    if (!p.items[item] || surface.items[item]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
+    if (!p.items[item] || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
     if (!row) return 'The conductor session is not running.';
     if (latest(events, isPlan)?.toolUseId === toolUseId && row.awaitingUser === 'plan' && row.awaitingUserSource === 'tool') return null;
     return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
   }
 
   function questionProblem(st, surface, row, events, ref, seenHash) {
-    const item = surface.items[ref.split('/')[0]];
-    const data = item && questionsOf(ref.split('/')[0], item)[ref];
+    const item = surface.items[itemOf(ref)];
+    const data = item && questionsOf(itemOf(ref), item)[ref];
     if (!data) return 'This question is no longer on the surface.';
     if (seenHash !== undefined && questionHash(data) !== seenHash) return `The question "${data.prompt}" changed after you answered it.`;
     if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
@@ -159,15 +197,31 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     return null;
   }
 
-  /** Ties the questions presented along with an AskUserQuestion to it, so that answering it elsewhere closes them. */
-  function linkAsks(t, st, ask) {
-    const surface = store.read(t.name);
-    const mine = [];
-    for (const [n, item] of Object.entries(surface.items)) if (item.own && item.stamp !== t.base[n]) for (const [ref, d] of Object.entries(questionsOf(n, item))) if (st.answered?.[ref] !== item.stamp) mine.push({ ref, d, stamp: item.stamp });
-    const texts = ask.questions.map((x) => String(x?.question ?? '').replace(/\s+/g, ' ').trim().toLowerCase());
-    const match = mine.filter((m) => texts.includes(m.d.prompt.replace(/\s+/g, ' ').trim().toLowerCase()));
-    for (const m of match.length ? match : mine) (st.asks ??= {})[m.ref] = { toolUseId: ask.toolUseId, stamp: m.stamp };
-    return mine.length > 0;
+  /**
+   * Ties each open choice that asks one of an AskUserQuestion's questions, in the same words, to it, so that answering it
+   * elsewhere closes the choice. `endedAt`, for a turn seen late, leaves out what was put up after that turn. True if any is shown.
+   */
+  function linkAsk(t, st, ask, endedAt = null) {
+    let shown = false;
+    for (const [n, item] of Object.entries(store.read(t.name).items)) {
+      if (endedAt && item.mtime > endedAt + 1) continue;
+      for (const [ref, d] of Object.entries(questionsOf(n, item))) {
+        if (st.answered?.[ref] === item.stamp || !ask.questions.some((x) => sameQuestion(x?.question, d.prompt))) continue;
+        (st.asks ??= {})[ref] = { toolUseId: ask.toolUseId, stamp: item.stamp };
+        shown = true;
+      }
+    }
+    return shown;
+  }
+
+  /** At the end of a later turn, a choice whose AskUserQuestion was overtaken unanswered, and which still stands, is open again. */
+  function reopenAsks(t, st, end) {
+    const inTurn = new Set(turnEvents(t.events, end).filter(isQuestion).map((e) => e.toolUseId));
+    const pending = pendingAsk(t.row, t.events)?.toolUseId;
+    for (const [ref, a] of Object.entries(st.asks ?? {})) {
+      const later = t.events.some((e) => isQuestion(e) && e.toolUseId === a.toolUseId && e._seq > end._seq);
+      if (!inTurn.has(a.toolUseId) && !later && a.toolUseId !== pending) delete st.asks[ref];
+    }
   }
 
   const openQuestions = (t, st, surface) => Object.entries(surface.items).flatMap(([n, i]) => Object.keys(questionsOf(n, i)))
@@ -188,11 +242,8 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const turn = readTurn(t.events, end);
     const updated = t.touched || !same(t.base, stamps);
     const st = store.state(t.name);
-    const askShown = turn.question ? linkAsks(t, st, turn.question) : false;
-    // A question whose AskUserQuestion was overtaken, and which the conductor has since left standing, is open again.
-    for (const [ref, a] of Object.entries(st.asks ?? {})) {
-      if (a.toolUseId !== turn.question?.toolUseId && pendingAsk(t.row, t.events)?.toolUseId !== a.toolUseId) delete st.asks[ref];
-    }
+    const askShown = turn.question && !started() ? linkAsk(t, st, turn.question) : false;
+    reopenAsks(t, st, end);
     if (updated || turn.noChange) conductorSpoke(st);
     const surface = store.read(t.name);
     const planShown = turn.plan && st.plan?.toolUseId === turn.plan.toolUseId;
@@ -225,7 +276,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
           ? 'Update the surface now, or reply with only this line: [surface: no change]'
           : problem === 'plan'
             ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
-            : 'Present the question again on the surface as a "choice", then end your turn and wait.',
+            : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
         'Do nothing else for this message.',
       ].join('\n');
       try { await link.request({ t: 'prompt', id: row.id, text }); } catch (e) { giveUp(`${what} The reminder could not be sent: ${e.message}`); }
@@ -240,12 +291,21 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   }
 
   async function submitLocked(s, sid, body) {
-    const { submitId, plan, answers = [] } = body;
+    const { submitId, plan } = body;
     if (typeof submitId !== 'string' || !submitId) throw refusal('INVALID', 'submitId is missing');
     if (store.state(s).submits?.includes(submitId)) return { ok: true, repeated: true };
+    // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
+    const gone = new Set(store.state(s).sentDrafts);
+    const unsent = (list = []) => list.filter((x) => !gone.has(x.rev));
+    const answers = unsent(body.answers);
+    const rest = { text: gone.has(body.textRev) ? '' : body.text, comments: unsent(body.comments), ticks: unsent(body.ticks), fields: unsent(body.fields) };
+    const drafts = [...answers, ...rest.comments, ...rest.ticks, ...rest.fields];
+    const had = ['answers', 'comments', 'ticks', 'fields'].reduce((n, k) => n + (body[k]?.length ?? 0), 0);
+    if (!plan && !drafts.length && !rest.text?.trim() && (had || gone.has(body.textRev))) return { ok: true, repeated: true };
     const t = tracked.get(s);
     if (!t) throw refusal('SESSION', store.state(s).closedFor === sid ? 'This surface is closed. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
 
+    await t.history;
     // Read afresh from code-conductor, which does not check any of this itself.
     const look = async () => {
       rows = await get('/api/instances');
@@ -267,19 +327,19 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
 
     let now = await look();
     const ask = pendingAsk(now.row, now.events);
-    if (ask) update(s, (st) => { linkAsks(t, st, ask); });
+    if (ask) update(s, (st) => { linkAsk(t, st, ask); });
     const surface = check(now);
 
     const full = answers.map((a) => {
-      const d = questionsOf(a.ref.split('/')[0], surface.items[a.ref.split('/')[0]])[a.ref];
+      const d = questionsOf(itemOf(a.ref), surface.items[itemOf(a.ref)])[a.ref];
       return { ref: a.ref, prompt: d.prompt, labels: d.options.filter((o) => a.picks?.includes(o.id)).map((o) => o.label), other: a.other?.trim(), note: a.note?.trim() };
     });
     const cc = ask && !plan ? ccAnswer(ask.questions, full) : { text: null, left: full };
-    const rest = plainParts({ ...body, answers: cc.left });
-    let text = [cc.text, rest].filter(Boolean).join('\n\n');
+    const plain = plainParts({ ...rest, answers: cc.left });
+    let text = [cc.text, plain].filter(Boolean).join('\n\n');
     if (plan) {
       if (plan.action !== 'approve' && plan.action !== 'reject') throw refusal('INVALID', 'unknown plan action');
-      text = plan.action === 'approve' ? approveText(rest) : rejectText(rest);
+      text = plan.action === 'approve' ? approveText(plain) : rejectText(plain);
     }
     if (!text) throw refusal('INVALID', 'There is nothing to send.');
 
@@ -307,12 +367,13 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     update(s, (st) => {
       const items = store.read(s).items;
       for (const a of full) {
-        (st.answered ??= {})[a.ref] = surface.items[a.ref.split('/')[0]].stamp;
+        (st.answered ??= {})[a.ref] = surface.items[itemOf(a.ref)].stamp;
         (st.said ??= {})[a.ref] = [...a.labels, ...(a.other ? [a.other] : [])].join(', ') + (a.note ? ` (${a.note})` : '');
       }
       // Any message from the user settles the AskUserQuestion in cc; a question left unanswered stays open on its own.
       if (ask) for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ask.toolUseId) delete st.asks[ref];
-      for (const ref of Object.keys(st.answered ?? {})) if (!items[ref.split('/')[0]]) { delete st.answered[ref]; delete st.said?.[ref]; }
+      for (const ref of Object.keys(st.answered ?? {})) if (!items[itemOf(ref)]) { delete st.answered[ref]; delete st.said?.[ref]; }
+      st.sentDrafts = [...(st.sentDrafts ?? []), ...drafts.map((x) => x.rev), body.textRev].filter(Boolean).slice(-1000);
       st.submits = [...(st.submits ?? []), submitId].slice(-50);
       st.sent = { at: Date.now(), text };
       st.notice = null;

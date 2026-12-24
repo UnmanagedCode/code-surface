@@ -15,6 +15,7 @@ function readBlock(raw) {
   if (v.remove !== undefined && !Array.isArray(v.remove)) return { error: '"remove" must be a list of item names', raw };
   if (v.order !== undefined && !Array.isArray(v.order)) return { error: '"order" must be a list of item names', raw };
   const bad = [...Object.keys(v.items ?? {}), ...(v.remove ?? [])].find((n) => !validItemName(n));
+  if (bad === 'surface') return { error: 'the item name "surface" is reserved: surface.json describes the surface itself. Use another name', raw };
   if (bad !== undefined) return { error: `bad item name ${JSON.stringify(bad)}: use lower-case letters, digits and dashes`, raw };
   if (!Object.keys(v.items ?? {}).length && !v.remove?.length && !v.order && v.title === undefined) return { error: 'the block changes nothing: it has no "items", "remove", "order" or "title"', raw };
   return { value: v, raw };

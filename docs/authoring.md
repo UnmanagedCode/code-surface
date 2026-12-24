@@ -29,11 +29,11 @@ One surface per session, and only for a top-level conductor. To hand a surface t
 
 ## The format
 
-An **item** is `{ "kind", "version", "title"?, "data" }`. Its name (same characters as a surface's) is its address. It arrives by any of three routes, always whole; a new one replaces the item of that name:
+An **item** is `{ "kind", "version", "title"?, "data" }`. Its name (same characters as a surface's; `surface` is reserved) is its address. It arrives by any of three routes, always whole; a new one replaces the item of that name:
 
-- **File:** `<name>/<item>.json` in the surface's directory.
+- **File:** `<projects root>/.conduct/surfaces/<name>/<item>.json`, next to `surface.json`.
 - **File elsewhere** (say, one a worker writes): in `surface.json`, `"files": { "<item>": "<path>" }`, absolute or relative to the projects root. The file holds an item. A change to it shows at once but does not count as your update. An item of the same name in the surface's directory hides it.
-- **Block** in a reply or in a plan. The app saves its items as the files above, so the latest write wins whichever route it took. `surface` may be left out: it is your session's surface. Give at least one of `items`, `remove`, `order` and `title`:
+- **Block** in a reply or in a plan. The app saves its items as the files above, so the latest write wins. `surface` is optional. Give at least one of `items`, `remove`, `order` and `title`:
 
 ````markdown
 ```surface
@@ -43,7 +43,7 @@ An **item** is `{ "kind", "version", "title"?, "data" }`. Its name (same charact
 ```
 ````
 
-`order` lists item names, `files` ones included; it replaces the previous order, and unlisted items follow. `version` is `1` for everything below. Every entry of a list needs an `id` that is unique in its list. Text is markdown, except item titles, `label`, `prompt`, `caption` and table cells.
+`order` lists item names, `files` ones included; it replaces the previous order, and unlisted items follow. `version` is `1` for everything below. Entries of `parts`, `criteria`, `options`, `sections`, a plan's `items`, `columns` and `rows` need an `id`, unique in their list. Text is markdown, except item titles, `label`, `prompt`, `caption` and table cells.
 
 ## Layouts
 
@@ -115,7 +115,7 @@ Use each as an item or as a part. A part has the same `data` and needs no `versi
 
 ### image
 
-`src` is a URL or a local file: absolute, or relative to the surface's directory. After regenerating the file, rewrite the item.
+`src` is an `http:`, `https:` or `data:` URL, or a local file: absolute or relative to the surface's directory. After regenerating it, rewrite the item.
 
 ```json
 { "kind": "image", "version": 1, "data": { "src": "chart.png", "alt": "Load over time", "caption": "Peak at noon" } }

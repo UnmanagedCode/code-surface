@@ -3,6 +3,7 @@
 // shared/userQuestionAnswers.ts): it recognises its own wording and pairs it with the pending card.
 const squash = (s, fallback) => (typeof s === 'string' ? s : fallback).replace(/\s+/g, ' ').trim();
 const q = (s) => JSON.stringify(s);
+export const sameQuestion = (a, b) => squash(a, '').toLowerCase() === squash(b, '').toLowerCase();
 
 export function approveText(notes) {
   const n = (notes ?? '').trim();
@@ -27,15 +28,14 @@ function ccBody(ccQuestion, a) {
 }
 
 /**
- * The answers in code-conductor's format, plus those that match none of its questions. Questions match by text;
- * a single question on each side matches whatever the wording. `text` is null when nothing matches.
+ * The answers in code-conductor's format, plus those that match none of its questions. Only the question's own
+ * text makes an answer belong to it (`sameQuestion`). `text` is null when nothing matches.
  */
 export function ccAnswer(questions, answers) {
   const left = [...answers];
   const take = (question) => {
-    const i = left.findIndex((a) => squash(a.prompt, '').toLowerCase() === squash(question?.question, '').toLowerCase());
-    if (i >= 0) return left.splice(i, 1)[0];
-    return questions.length === 1 && answers.length === 1 ? left.pop() : null;
+    const i = left.findIndex((a) => sameQuestion(a.prompt, question?.question));
+    return i >= 0 ? left.splice(i, 1)[0] : null;
   };
   const picked = questions.map(take);
   if (!picked.some(Boolean)) return { text: null, left: answers };

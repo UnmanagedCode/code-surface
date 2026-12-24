@@ -110,6 +110,99 @@ test('a message without the answer leaves the question open, as plain text', asy
   assert.equal(r.cc.prompts().at(-1), 'My answer to "Which store?" (q): Files');
 });
 
+test('criterion 10: cc\'s answer format carries only an answer to that very question; the one left unanswered stays open, as plain text', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => r.write('tests.json', choice('Which tests?', ['Unit', 'E2E']))); await settle();
+  r.cc.turn(() => r.write('store.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.submit({ answers: [{ ref: 'tests', hash: r.hash('tests'), picks: ['unit'] }] });
+  assert.equal(r.cc.prompts().at(-1), 'My answer to "Which tests?" (tests): Unit');
+  assert.equal(r.view().questions.store.answered, false);
+  assert.equal(r.view().questions.store.problem, null);
+  r.cc.end(); await settle();
+  await r.submit({ answers: [{ ref: 'store', hash: r.hash('store'), picks: ['files'] }] });
+  assert.equal(r.cc.prompts().at(-1), 'My answer to "Which store?" (store): Files');
+});
+
+test('a question answered in chat closes only the choice that asks it', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => { r.write('tests.json', choice('Which tests?', ['Unit', 'E2E'])); r.write('store.json', choice()); }, () => r.cc.ask([QUESTION])); await settle();
+  inChat(r);
+  await until('the answer to be seen', () => r.view().questions.store.answered);
+  await r.submit({ answers: [{ ref: 'tests', hash: r.hash('tests'), picks: ['unit'] }] });
+  assert.deepEqual(r.cc.prompts(), ['My answer to "Which tests?" (tests): Unit']);
+});
+
+test('a choice left open by a message about something else is still open after an app restart in that same turn', async (t) => {
+  const r = await rig(t);
+  asked(r); await settle();
+  await r.submit({ text: 'What is the difference?' });
+  await r.app.close(); await r.boot(); await sleep(50);
+  assert.equal(r.view().questions.q.problem, null);
+  assert.equal((await answerQ(r)).ok, true);
+});
+
+test('answers to the pending question and to another one go out together, each under its own question', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => { r.write('tests.json', choice('Which tests?', ['Unit', 'E2E'])); r.write('store.json', choice()); }, () => r.cc.ask([QUESTION])); await settle();
+  await r.submit({ answers: [{ ref: 'tests', hash: r.hash('tests'), picks: ['unit'] }, { ref: 'store', hash: r.hash('store'), picks: ['files'] }] });
+  assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"\n\nMy answer to "Which tests?" (tests): Unit');
+});
+
+const inChat = (r) => r.cc.echo('Answer to "Which store?": "SQLite"', { questionAnswer: { toolUseId: r.cc.events.findLast((e) => e.kind === 'user_question').toolUseId, questions: [QUESTION] } });
+const answerQ = (r) => r.submit({ text: 'and this', answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] });
+const asked = (r) => { r.cc.turn(() => r.write('q.json', choice()), () => r.cc.ask([QUESTION])); };
+const reopen = async (r) => { await r.post('open'); await settle(); };
+for (const [how, act] of [
+  ['before the surface was first opened', async (r) => { asked(r); await sleep(20); inChat(r); r.cc.end(); await reopen(r); }],
+  ['in a turn still running when it is first opened', async (r) => { asked(r); await sleep(20); inChat(r); await reopen(r); }],
+  ['before the first open, the question sent as a block', async (r) => { r.cc.turn(block({ items: { q: choice() } }), () => r.cc.ask([QUESTION])); await sleep(20); inChat(r); r.cc.end(); await reopen(r); }],
+  ['before the first open, so long ago that it left cc\'s snapshot', async (r) => {
+    asked(r); await sleep(20); inChat(r); r.cc.end(); r.cc.ring = 5; r.cc.page = 7;
+    for (let i = 0; i < 20; i++) r.cc.turn('[surface: no change]');
+    await reopen(r);
+  }],
+  ['before a cc restart, whose replayed history has no turn ends', async (r) => {
+    asked(r); inChat(r); r.cc.end(); r.cc.events = r.cc.events.filter((e) => e.kind !== 'turn_end').map((e, i) => ({ ...e, _seq: i })); await reopen(r);
+  }],
+  ['while the app was down', async (r) => { await reopen(r); r.cc.turn('[surface: no change]'); asked(r); await settle(); await r.app.close(); inChat(r); r.cc.end(); await r.boot(); await reopen(r); }],
+  ['together with the asking, while the app was down', async (r) => { await reopen(r); await r.app.close(); asked(r); await sleep(20); inChat(r); r.cc.end(); await r.boot(); await reopen(r); }],
+  ['right after it was asked', async (r) => { await reopen(r); asked(r); inChat(r); await settle(); r.cc.end(); await settle(); }],
+]) {
+  test(`criterion 12: a question answered in chat ${how} is refused, and nothing is sent`, async (t) => {
+    const r = await rig(t, { open: false });
+    await act(r);
+    assert.equal(r.view().questions.q.answered, true, 'the page shows it as answered');
+    const res = await answerQ(r);
+    assert.equal(res.code, 'STALE');
+    assert.match(res.error, /already answered/);
+    assert.deepEqual(r.cc.prompts().filter((p) => p.includes('and this')), []);
+  });
+}
+
+test('a question answered in chat and then put up again, or overtaken by a finished turn, can be answered, however late the app sees it', async (t) => {
+  const again = await rig(t, { open: false });
+  asked(again); await sleep(20); inChat(again); again.cc.end(); await sleep(20); again.write('q.json', choice()); await reopen(again);
+  assert.equal((await answerQ(again)).ok, true);
+  const overtaken = await rig(t, { open: false });
+  asked(overtaken); await sleep(20); overtaken.cc.echo('why these two?'); overtaken.cc.say('Speed.'); overtaken.cc.end(); await reopen(overtaken);
+  assert.equal((await answerQ(overtaken)).ok, true);
+});
+
+test('criterion 3: a draft that already went out is left out of a later message, whichever tab sends it', async (t) => {
+  const r = await rig(t);
+  const c = { ref: 'a', label: 'A', text: 'slow', rev: 'r1' };
+  const [one, two] = await Promise.all([r.submit({ text: 'hello', textRev: 'r0', comments: [c] }), r.submit({ text: 'hello', textRev: 'r0', comments: [c] })]);
+  assert.equal(one.ok && two.ok, true);
+  assert.equal(r.cc.prompts().length, 1);
+  await r.submit({ text: 'hello', textRev: 'r0', comments: [c, { ref: 'b', label: 'B', text: 'new', rev: 'r2' }] });
+  assert.equal(r.cc.prompts()[1], 'On "B" (b): new');
+  r.cc.hooks.prompt = () => 'refuse';
+  await r.submit({ text: 'later', textRev: 'r3' });
+  r.cc.hooks.prompt = null;
+  await r.submit({ text: 'later', textRev: 'r3' });
+  assert.equal(r.cc.prompts().at(-1), 'later', 'a refused draft has not gone out');
+});
+
 async function planned(t) {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
@@ -164,6 +257,19 @@ test('an approval that cannot be delivered restores plan mode', async (t) => {
   r.cc.hooks.prompt = () => 'refuse';
   assert.match((await decide('approve')).error, /Nothing was sent/);
   assert.equal(r.cc.row.mode, 'plan');
+});
+
+test('criterion 11: a plan that is a part of another item is approved and sent back like any other, and refused when stale', async (t) => {
+  const part = (title) => block({ items: { p: { kind: 'page', version: 1, data: { parts: [{ id: 'steps', kind: 'plan', data: plan(title).data }] } } } });
+  const r = await rig(t);
+  const show = async (title) => { r.cc.row.mode = 'plan'; let id; r.cc.turn(() => { id = r.cc.plan(part(title)); }); await settle(); return (action) => r.submit({ plan: { action, toolUseId: id, item: 'p/steps' } }); };
+  const first = await show('One');
+  assert.equal((await first('reject')).ok, true);
+  r.cc.end();
+  const second = await show('Two');
+  assert.match((await first('approve')).error, /replaced by a newer/);
+  assert.equal((await second('approve')).ok, true);
+  assert.deepEqual(r.cc.acts(), ['prompt', 'mode:bypassPermissions', 'prompt']);
 });
 
 test('two approvals at once send one', async (t) => {

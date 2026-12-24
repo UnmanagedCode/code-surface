@@ -203,3 +203,72 @@ test('criterion 4: the comment button never covers the content of a named elemen
   r.write('../_components/bar.js', "import { html } from '../surface.js';\nexport default () => html`<b>redrawn</b>`;");
   await page.getByText('redrawn').waitFor(); // an edited component reloads by itself
 });
+
+test('criterion 3: with two tabs open no draft is lost and none goes out twice', async (t) => {
+  const r = await rig(t, { files: { 'q.json': choice(), 'h.json': { kind: 'html', version: 1, data: { html: '<input data-field="size" data-label="Size">' } }, 'p.json': plan() } });
+  const a = await openPage(t, r);
+  const b = await a.context().newPage(); b.setDefaultTimeout(5000);
+  await b.goto(`${r.url}?s=demo`); await b.locator('.composer').waitFor();
+  const box = (p) => p.getByLabel('Message to the conductor');
+  await box(a).fill('from A');
+  await b.getByText('Files').click();
+  await a.getByRole('button', { name: 'Comment on Step two' }).click();
+  await a.getByLabel('Your comment on Step two').fill('why');
+  await b.locator('[data-field=size]').fill('XL');
+  for (const p of [a, b]) {
+    await until('the drafts of both', async () => (await box(p).inputValue()) === 'from A' && (await p.locator('[data-field=size]').inputValue()) === 'XL'
+      && (await p.getByLabel('Your comment on Step two').inputValue().catch(() => '')) === 'why' && (await p.getByLabel('Files').isChecked()));
+  }
+  await a.reload(); await a.locator('.composer').waitFor();
+  assert.equal(await box(a).inputValue(), 'from A');
+  // Both tabs send while the first message is still on its way.
+  let release; const held = new Promise((done) => { release = done; });
+  r.cc.hooks.prompt = () => held;
+  const send = (p) => p.getByRole('button', { name: 'Send', exact: true }).click();
+  await Promise.all([send(a), send(b)]);
+  await until('the first to reach cc', () => r.cc.prompts().length); await sleep(150);
+  await box(b).fill('typed meanwhile');
+  release();
+  await until('what was sent to clear', async () => !(await a.getByText('to send').count()) && !(await b.getByText('to send').count()));
+  await sleep(100);
+  assert.equal(r.cc.prompts().length, 1);
+  for (const s of ['from A', 'Files', 'why', 'XL']) assert.ok(r.cc.prompts()[0].includes(s), s);
+  for (const p of [a, b]) assert.equal(await box(p).inputValue(), 'typed meanwhile', 'an edit made during the send is kept');
+});
+
+test('criterion 11: a plan inside another layout has the full text and the decision, and can be approved', async (t) => {
+  const r = await rig(t);
+  r.cc.row.mode = 'plan';
+  r.cc.turn(() => r.cc.plan(`The whole reasoning.${block({ items: { p: { kind: 'page', version: 1, data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })}`)); await settle();
+  const page = await openPage(t, r);
+  await page.getByText('Full plan text').click();
+  assert.equal(await page.getByText('The whole reasoning.').isVisible(), true);
+  await page.getByRole('button', { name: 'Approve', exact: true }).click();
+  await page.getByText('This plan was already approved.').waitFor();
+  assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+});
+
+test('criterion 6: an image that is missing says so every time, and appears once the item is rewritten', async (t) => {
+  const item = { kind: 'image', version: 1, data: { src: 'none.png', alt: 'Late' } };
+  const r = await rig(t, { files: { 'i.json': item } });
+  const page = await openPage(t, r);
+  for (let i = 0; i < 8; i++) { await page.getByText('This image could not be loaded').waitFor(); await page.reload(); await page.locator('.composer').waitFor(); }
+  fs.writeFileSync(path.join(r.surfaceDir, 'none.png'), PNG);
+  r.write('i.json', item);
+  assert.equal(await until('the image', () => page.getByAltText('Late').evaluate((i) => i.naturalWidth)), 1);
+});
+
+test('a free-HTML field goes back to what its HTML says once sent, and a refused send leaves it alone', async (t) => {
+  const r = await rig(t, { files: { 'h.json': { kind: 'html', version: 1, data: { html: '<input data-field="size" value="M"><input type="checkbox" data-field="ok"><select data-field="c"><option>red</option><option>blue</option></select>' } } } });
+  const page = await openPage(t, r);
+  const size = page.locator('[data-field=size]');
+  await size.fill('XL'); await page.locator('[data-field=ok]').click(); await page.locator('select').selectOption('blue');
+  r.cc.hooks.prompt = () => 'refuse';
+  await page.send(); await page.getByRole('alert').waitFor();
+  assert.equal(await size.inputValue(), 'XL');
+  r.cc.hooks.prompt = null;
+  await page.send(); await page.getByText('Waiting for the next update').waitFor();
+  await until('the field to reset', async () => (await size.inputValue()) === 'M');
+  assert.equal(await page.locator('[data-field=ok]').isChecked(), false);
+  assert.equal(await page.locator('select').inputValue(), 'red');
+});

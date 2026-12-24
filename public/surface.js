@@ -26,7 +26,7 @@ function useStore(subscribe, read) {
 export const useSurface = (read) => useStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, () => read(state));
 /** A draft kept in the browser: `[value, set]`. Sections: comments, answers, ticks, fields (all sent), ui (never sent). */
 export function useDraft(section, id, fallback = null) {
-  const value = useStore(drafts.subscribe, () => drafts.get()[section][id] ?? fallback);
+  const value = useStore(drafts.subscribe, () => drafts.get(section, id) ?? fallback);
   return [value, (v) => drafts.set(section, id, v)];
 }
 export const usePending = () => useStore(drafts.subscribe, drafts.pending);

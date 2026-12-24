@@ -40,14 +40,25 @@ function parseItem(raw) {
 
 const validChoice = (d) => isObject(d) && typeof d.prompt === 'string' && Array.isArray(d.options) && d.options.every((o) => isObject(o) && typeof o.id === 'string' && typeof o.label === 'string');
 
-/** Every question on an item: the item itself, or `choice` parts at any depth of `parts`. ref → data. */
-export function questionsOf(name, item, out = {}) {
-  if (item.error) return out;
+/** Visits an item and its `parts`, at any depth, with the address the page gives each. */
+function eachPart(name, item, visit) {
+  if (item.error) return;
   const walk = (ref, kind, data) => {
-    if (kind === 'choice' && validChoice(data)) out[ref] = data;
+    visit(ref, kind, data);
     if (Array.isArray(data?.parts)) for (const p of data.parts) if (isObject(p) && typeof p.id === 'string') walk(`${ref}/${p.id}`, p.kind, p.data ?? {});
   };
   walk(name, item.kind, item.data);
+}
+/** Every question on an item. ref → data. */
+export function questionsOf(name, item) {
+  const out = {};
+  eachPart(name, item, (ref, kind, data) => { if (kind === 'choice' && validChoice(data)) out[ref] = data; });
+  return out;
+}
+/** The addresses of the plans on an item. */
+export function plansOf(name, item) {
+  const out = [];
+  eachPart(name, item, (ref, kind) => { if (kind === 'plan') out.push(ref); });
   return out;
 }
 
@@ -108,12 +119,14 @@ export function createStore({ root, dataDir, projectsRoot }) {
     },
     /** Writes a block's items as files. `endedAt` (a block seen late) keeps any file written after that turn. Returns the names written. */
     applyBlock(s, block, { endedAt = null } = {}) {
-      const newer = (file) => { if (endedAt === null) return false; try { return fs.statSync(file).mtimeMs > endedAt; } catch { return false; } };
+      const newer = (file) => { if (endedAt === null) return false; try { return fs.statSync(file).mtimeMs > endedAt + 1; } catch { return false; } };
       const file = (n) => path.join(dirOf(s), `${n}.json`);
       const written = [];
       for (const [n, item] of Object.entries(block.items ?? {})) {
         if (newer(file(n))) continue;
         writeAtomic(file(n), `${JSON.stringify(item, null, 2)}\n`);
+        // A block seen late is as old as its turn, not as new as this write.
+        if (endedAt) fs.utimesSync(file(n), endedAt / 1000, endedAt / 1000);
         written.push(n);
       }
       for (const n of block.remove ?? []) if (!newer(file(n))) fs.rmSync(file(n), { force: true });

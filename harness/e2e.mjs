@@ -104,6 +104,41 @@ try {
     assert.deepEqual(inbox(from), ['My answer to "And for tests?" (q2): Files']);
   });
 
+  await step('an answer to another question leaves the pending one open; two tabs share the drafts; a plan inside a page is approved', async () => {
+    const tests = { ...store, data: { prompt: 'Which tests?', options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } };
+    const sid = await sidOf(await cc.conductor([
+      turn('START', [`${block({ items: { tests } })}`]),
+      turn('next', [block({ items: { store } }), { ask: ASK }]),
+      turn('My answer to "Which tests?"', ['Noted.\n\n[surface: no change]']),
+      turn('My answer to "Which store?"', [{ plan: `Whole plan.\n\n${block({ items: { page: { kind: 'page', version: 1, data: { parts: [{ id: 'steps', kind: 'plan', data: planItem('Add it').data }] } } } })}` }]),
+      turn('I approve the plan', ['Started.\n\n[surface: no change]']),
+    ], { mode: 'plan' }));
+    const f = await open('mixed-demo', sid);
+    await f.say('START'); await f.getByText('Which tests?').first().waitFor();
+    await f.say('next'); await f.getByText('Which store?').first().waitFor();
+    await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question');
+    let from = mark();
+    const other = await page.context().newPage();
+    await other.goto(`${cc.url}/plugins/code-artifact/app/${app}/?s=mixed-demo`);
+    await f.locator('.item[data-ref=tests]').getByText('Unit').click();
+    await other.getByLabel('Message to the conductor').fill('typed in the second tab');
+    await until('the first tab to show it', async () => (await f.getByLabel('Message to the conductor').inputValue()) === 'typed in the second tab');
+    const button = (x) => x.getByRole('button', { name: 'Send', exact: true });
+    await Promise.all([button(f).click(), button(other).click({ timeout: 1500 }).catch(() => {})]);
+    await until('both tabs to clear', async () => !(await f.getByLabel('Message to the conductor').inputValue()) && !(await other.getByLabel('Message to the conductor').inputValue()));
+    assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit']);
+    await other.close();
+    from = mark();
+    await f.locator('.item[data-ref=store]').getByText('Files').click();
+    await button(f).click();
+    await f.getByText('Full plan text').waitFor();
+    assert.deepEqual(inbox(from), ['My answer to "Which store?" (store): Files']);
+    from = mark();
+    await f.getByRole('button', { name: 'Approve', exact: true }).click();
+    await f.getByText('already approved').waitFor();
+    assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
+  });
+
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
     const sid = await sidOf(await cc.conductor([turn('START', ['All done.']), turn(MARKER, ['Hm.']), turn('from the dialog', [`Hi.\n${block({ items: { c: compare, q: store } })}`])]));
     const f = await open('quiet-demo', sid, { width: 390, height: 844 });

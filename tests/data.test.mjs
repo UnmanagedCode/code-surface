@@ -88,6 +88,11 @@ test('a block that cannot be read is shown and changes nothing', async (t) => {
   assert.match(wrong.error, /bad item name/);
 });
 
+test('the reserved item name is refused by that reason', () => {
+  assert.match(parseMarkdown(block({ items: { surface: text('x') } })).blocks[0].error, /"surface" is reserved/);
+  assert.match(parseMarkdown(block({ items: { 'Bad Name': text('x') } })).blocks[0].error, /lower-case letters/);
+});
+
 test('a block or a "no change" line inside another fence is an example, not an instruction', () => {
   const quoted = `\`\`\`\`markdown\n${block({ items: { a: text('x') } })}\n[surface: no change]\n\`\`\`\``;
   assert.deepEqual(parseMarkdown(quoted), { blocks: [], noChange: false });

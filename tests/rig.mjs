@@ -17,13 +17,18 @@ const GRACE = 60;
 export const settle = () => sleep(GRACE + 180);
 
 export async function startCc() {
-  const cc = { frames: [], events: [], sockets: new Set(), hooks: {}, n: 0 };
+  // `ring`: how many of the latest events a snapshot holds; `page`: how many one page of history holds.
+  const cc = { ring: Infinity, page: 500, frames: [], events: [], sockets: new Set(), hooks: {}, n: 0 };
   const row = cc.row = { id: 'inst-1', sessionId: 'sess1', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null };
   const server = http.createServer(async (req, res) => {
     await cc.hooks.read?.(req.url);
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/instances') return res.end(JSON.stringify([row]));
-    if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events }));
+    if (req.url.startsWith(`/api/instances/${row.id}/events`)) {
+      const before = Number(new URL(req.url, 'http://x').searchParams.get('before') ?? cc.events.length);
+      const from = Math.max(0, before - cc.page);
+      return res.end(JSON.stringify({ events: cc.events.slice(from, before), hasMore: from > 0, nextBefore: from }));
+    }
     res.statusCode = 404; return res.end('{}');
   });
   const wss = new WebSocketServer({ server, path: '/ws' });
@@ -49,7 +54,7 @@ export async function startCc() {
       const f = JSON.parse(raw);
       cc.frames.push(f);
       const ack = (ok, error) => s.send(JSON.stringify({ t: 'ack', reqId: f.reqId, ok, error }));
-      if (f.t === 'subscribe') { s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events })); return; }
+      if (f.t === 'subscribe') { s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events.slice(-cc.ring) })); return; }
       if (f.t === 'mode') { row.mode = f.mode; await cc.hooks.mode?.(f); ack(true); }
       if (f.t === 'prompt') {
         const how = await cc.hooks.prompt?.(f);

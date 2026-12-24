@@ -45,7 +45,7 @@ function Composer({ point, setPoint, error, setError }) {
     ${error && html`<div class="alert" role="alert">${error}<button type="button" class="quiet" onClick=${() => setError(null)}>Dismiss</button></div>`}
     ${s.sent && html`<p class="sent" role="status">Sent ${when(s.sent.at)}. Waiting for the next update.</p>`}
     ${open && extras.length > 0 && html`<ul class="tray">${extras.map(([section, v, label]) => html`<li key=${section + v.key}><span>${label}</span>
-      ${section === 'comments' && html`<textarea rows="1" aria-label=${`Edit: ${label}`} value=${v.text} onInput=${(e) => drafts.set('comments', v.key, { ...drafts.get().comments[v.key], text: e.target.value })}></textarea>`}
+      ${section === 'comments' && html`<textarea rows="1" aria-label=${`Edit: ${label}`} value=${v.text} onInput=${(e) => drafts.set('comments', v.key, { ...drafts.get('comments', v.key), text: e.target.value })}></textarea>`}
       <button type="button" class="quiet" aria-label=${`Remove: ${label}`} onClick=${() => drafts.set(section, v.key, null)}>Remove</button></li>`)}</ul>`}
     <div class="bar">
       <button type="button" class=${point ? 'on' : ''} aria-pressed=${point} title="Tap anything to comment on it" onClick=${() => setPoint(!point)}>${point ? 'Tap something…' : '💬 Point'}</button>
@@ -91,7 +91,7 @@ function App() {
       const { ref, label } = host.dataset;
       const quote = (e.target === host ? '' : (e.target.getAttribute('alt') || e.target.textContent || e.target.tagName.toLowerCase())).replace(/\s+/g, ' ').trim().slice(0, 80);
       const key = quote && quote !== label ? `${ref}#${quote}` : ref;
-      if (!drafts.get().comments[key]) drafts.set('comments', key, { ref, label, ...(key === ref ? {} : { quote }), text: '' });
+      if (!drafts.get('comments', key)) drafts.set('comments', key, { ref, label, ...(key === ref ? {} : { quote }), text: '' });
       setPoint(false);
       setPointed(key);
     };
@@ -136,7 +136,7 @@ function PointedBox({ id, close }) {
   useEffect(() => { box.current?.focus(); }, []);
   if (!c) return null;
   // Judged from the draft itself, not from what was last drawn: this must never drop typed text.
-  const done = () => { if (!drafts.get().comments[id]?.text.trim()) setC(null); close(); };
+  const done = () => { if (!drafts.get('comments', id)?.text.trim()) setC(null); close(); };
   return html`<div class="pointed" data-ui><strong>On ${c.quote ? `“${c.quote}” in ${c.label}` : c.label}</strong>
     <textarea ref=${box} rows="3" aria-label="Your comment" value=${c.text} onInput=${(e) => setC({ ...c, text: e.target.value })}></textarea>
     <button type="button" class="primary" onClick=${done}>Done</button></div>`;

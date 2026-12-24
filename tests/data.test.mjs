@@ -94,3 +94,21 @@ test('a block or a "no change" line inside another fence is an example, not an i
   assert.equal(parseMarkdown('Done.\n\n[surface: no change]').noChange, true);
   assert.equal(parseMarkdown(block({ items: { a: choice() } })).blocks[0].value.items.a.kind, 'choice');
 });
+
+test('a block sent before the user first opens the link is shown when they do', async (t) => {
+  const r = await rig(t, { open: false });
+  r.cc.turn(block({ surface: 'fresh', items: { a: text('early') } }));
+  await sleep(50);
+  await r.post('open', { surface: 'fresh', session: 'sess1' });
+  await until('the block', () => r.app.surfaces.view('fresh').items.a);
+  assert.equal(r.app.surfaces.view('fresh').items.a.data.text, 'early');
+});
+
+test('an item in the surface\'s directory hides a file of the same name kept elsewhere', async (t) => {
+  const r = await rig(t);
+  fs.writeFileSync(path.join(r.projects, 'w.json'), JSON.stringify(text('worker')));
+  r.write('surface.json', { title: 'Demo', session: 'sess1', files: { w: 'w.json' } });
+  await until('the file', () => r.view().items.w?.data.text === 'worker');
+  r.write('w.json', text('mine'));
+  await until('the item', () => r.view().items.w.data.text === 'mine');
+});

@@ -178,3 +178,28 @@ test('the session dialog opens only when asked, and the page fits a phone', asyn
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   assert.equal(await page.locator('iframe').count(), 0);
 });
+
+test('criterion 9: a value set by an agent-made component goes out with the next message, as the guide describes', async (t) => {
+  const r = await rig(t, { files: { 'size.json': { kind: 'size', version: 1, data: {} } } });
+  r.write('../_components/size.js', `import { html, useAddress, useDraft } from '../surface.js';
+export default () => { const ref = useAddress(); const [f, set] = useDraft('fields', ref);
+  return html\`<button onClick=\${() => set({ ref, label: 'Size', value: '3' })}>Three</button><i>\${f?.value ?? 'unset'}</i>\`; };`);
+  const page = await openPage(t, r);
+  await page.getByRole('button', { name: 'Three' }).click();
+  await page.getByText('3', { exact: true }).waitFor();
+  assert.equal(r.cc.prompts().length, 0, 'setting it sends nothing');
+  await page.send();
+  await until('the message', () => r.cc.prompts().length === 1);
+  assert.match(r.cc.prompts()[0], /Size.*3/s);
+});
+
+test('criterion 4: the comment button never covers the content of a named element', async (t) => {
+  const r = await rig(t, { files: { 'bar.json': { kind: 'bar', version: 1, data: {} } } });
+  r.write('../_components/bar.js', "import { html, Part } from '../surface.js';\nexport default () => html`<${Part} id=\"a\" label=\"Hosted\"><div style=\"display:flex;justify-content:flex-end\"><span>12 min</span></div></${Part}>`;");
+  const page = await openPage(t, r, { width: 390 });
+  const content = await page.getByText('12 min').boundingBox();
+  const button = await page.getByRole('button', { name: 'Comment on Hosted' }).boundingBox();
+  assert.ok(content.x + content.width <= button.x, `content ends at ${content.x + content.width}, button starts at ${button.x}`);
+  r.write('../_components/bar.js', "import { html } from '../surface.js';\nexport default () => html`<b>redrawn</b>`;");
+  await page.getByText('redrawn').waitFor(); // an edited component reloads by itself
+});

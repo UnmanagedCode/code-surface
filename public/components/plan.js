@@ -1,4 +1,4 @@
-import { actions, checkParts, html, Md, needList, Part, Parts, useAddress, usePending, useState, useSurface } from '../surface.js';
+import { actions, checkParts, html, Inline, Md, needList, Part, Parts, useAddress, usePending, useState, useSurface } from '../surface.js';
 export const check = (d) => needList(d, 'items', ['id', 'title']) ?? checkParts(d);
 export default function Plan({ data }) {
   const item = useAddress();
@@ -13,8 +13,8 @@ export default function Plan({ data }) {
   return html`${data.summary && html`<${Md} text=${data.summary} />`}
     ${doubtful > 0 && html`<p class="warn">${doubtful} of ${data.items.length} items are not verified.</p>`}
     <div class="steps">${data.items.map((i) => html`<${Part} key=${i.id} id=${i.id} label=${i.title} class=${`step ${i.verified === true ? '' : 'unverified'}`}>
-      <h3>${i.title} ${i.verified === true ? html`<span class="tag ok">Verified</span>` : html`<span class="tag warn">Unverified</span>`}</h3>
-      ${i.detail && html`<${Md} text=${i.detail} />`}${i.basis && html`<p class="muted">Basis: ${i.basis}</p>`}</${Part}>`)}</div>
+      <h3><${Inline} text=${i.title} /> ${i.verified === true ? html`<span class="tag ok">Verified</span>` : html`<span class="tag warn">Unverified</span>`}</h3>
+      ${i.detail && html`<${Md} text=${i.detail} />`}${i.basis && html`<p class="muted">Basis: <${Inline} text=${i.basis} /></p>`}</${Part}>`)}</div>
     <${Parts} parts=${data.parts} />
     <div class="decide">
       ${!plan && html`<p class="muted">This has not been submitted as a plan, so there is nothing to approve yet. You can comment on it.</p>`}

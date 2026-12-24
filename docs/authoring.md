@@ -4,7 +4,7 @@ A surface is a full-screen page the user looks at **instead of the chat**. You c
 
 ## Rules
 
-1. **End every turn with an update or with `[surface: no change]`** on a line of its own in your reply. With neither, the app sends you a reminder.
+1. **End every turn with an update or with `[surface: no change]`** on a line of its own in your reply. Writing a file in the surface's directory or sending a block is an update. With neither, the app sends you a reminder.
 2. **Ask on the surface**, with a `choice`. If you also call AskUserQuestion, use the same question text and option labels, and put the `choice` up in the same turn.
 3. **Present a plan** by calling ExitPlanMode with a `surface` block holding a `plan` item inside the plan text. Only such a plan can be approved there.
 4. Mark a plan item `"verified": true` only if you checked it. Anything else shows as unverified.
@@ -23,17 +23,17 @@ A surface is a full-screen page the user looks at **instead of the chat**. You c
    `[▶ Open the surface](http://cc.internal/#plugin/code-artifact/app/<app>/?s=<name>)`
    If the app is stopped, they start it first at `http://cc.internal/#plugin/code-artifact/a/<app>/`.
 
-**In plan mode** you cannot write files. Add `&session=<your CC_SESSION_ID>` to the link, which creates the surface, and put the content in a reply block.
+**In plan mode** you cannot write files. Add `&session=<your CC_SESSION_ID>` to the link, which creates the surface if there is none, and put the content in a reply block. A block sent before the user opens the link is shown when they do.
 
 One surface per session, and only for a top-level conductor. To hand a surface to another session, change `session` in `surface.json`.
 
 ## The format
 
-An **item** is `{ "kind", "version", "title"?, "data" }`. Its name is its address. It arrives by any of three routes, and a new one replaces the item of that name:
+An **item** is `{ "kind", "version", "title"?, "data" }`. Its name (same characters as a surface's) is its address. It arrives by any of three routes, always whole; a new one replaces the item of that name:
 
 - **File:** `<name>/<item>.json` in the surface's directory.
-- **File elsewhere** (say, one a worker writes): in `surface.json`, `"files": { "<item>": "<path>" }`, absolute or relative to the projects root. The file holds an item. A change to it shows at once but does not count as your update.
-- **Block** in a reply or in a plan. `surface` is optional; give at least one of `items`, `remove`, `order` and `title`:
+- **File elsewhere** (say, one a worker writes): in `surface.json`, `"files": { "<item>": "<path>" }`, absolute or relative to the projects root. The file holds an item. A change to it shows at once but does not count as your update. An item of the same name in the surface's directory hides it.
+- **Block** in a reply or in a plan. The app saves its items as the files above, so the latest write wins whichever route it took. `surface` may be left out: it is your session's surface. Give at least one of `items`, `remove`, `order` and `title`:
 
 ````markdown
 ```surface
@@ -43,11 +43,11 @@ An **item** is `{ "kind", "version", "title"?, "data" }`. Its name is its addres
 ```
 ````
 
-`order` lists item names; unlisted ones follow. `version` is `1` for everything below. Every entry of a list needs an `id` that is unique in its list. All `text`, `summary`, `detail` and `description` fields are markdown.
+`order` lists item names, `files` ones included; it replaces the previous order, and unlisted items follow. `version` is `1` for everything below. Every entry of a list needs an `id` that is unique in its list. Text is markdown, except item titles, `label`, `prompt`, `caption` and table cells.
 
 ## Layouts
 
-Each takes `parts`: a list of `{ "id", "kind", "title"?, "data" }`, so any component can sit inside it.
+Each may take `parts`: a list of `{ "id", "kind", "title"?, "data" }`, so any component can sit inside it.
 
 ### compare
 
@@ -129,7 +129,7 @@ Use each as an item or as a part. A part has the same `data` and needs no `versi
 
 ### choice
 
-`multi` allows several picks. The user can always write their own answer or add a note.
+`multi` allows several picks. The user can always write their own answer or add a note. If you change the prompt or options, they have to answer again.
 
 ```json
 { "kind": "choice", "version": 1,
@@ -139,7 +139,7 @@ Use each as an item or as a part. A part has the same `data` and needs no `versi
 
 ### table
 
-Columns sort in the browser. `tick` adds a checkbox per row; ticked rows are sent with the next message.
+Columns sort in the browser, numbers by value. `tick` adds a checkbox per row; ticked rows are sent with the next message.
 
 ```json
 { "kind": "table", "version": 1, "title": "Risks",
@@ -173,18 +173,18 @@ A button that opens a session's own cc page beside the surface. Without `session
 
 ## Add a component
 
-Write `<projects root>/.conduct/surfaces/_components/<kind>.js`, then use `<kind>` as a kind on any surface. The kinds above cannot be replaced.
+Write `<projects root>/.conduct/surfaces/_components/<kind>.js`, then use `<kind>` as a kind on any surface. The kinds above cannot be replaced. An edited component reloads by itself.
 
 ```js
 import { html, Part, Md } from '../surface.js';
-export const version = 1;
-// Return what is wrong with the data, or null.
+export const version = 1; // the highest item version it can draw
+// Return what is wrong with the data, or null. The user sees it in place of the component; you are not told.
 export const check = (data) => (Array.isArray(data.stops) ? null : '"stops" must be a list.');
-// Part makes an element the user can comment on by name.
+// Part is a div the user can comment on by name. It holds anything; its address is its parent's plus its id.
 export default ({ data }) => html`<ol>${data.stops.map((s) => html`<li key=${s.id}><${Part} id=${s.id} label=${s.name}><${Md} text=${s.name} /></${Part}></li>`)}</ol>`;
 ```
 
-`html` is Preact with htm: `class`, `onClick=${fn}`, `<${Component} />`. Colours: cc's CSS variables, such as `var(--primary)`, `var(--muted)`, `var(--border)`.
+`html` is Preact with htm: `class`, `onClick=${fn}`, `<${Component} />`. `useState`, `useEffect` and `useRef` come from the same import. To send a value with the user's next message, also import `useDraft` and `useAddress`: `const ref = useAddress(); const [f, set] = useDraft('fields', ref);` then `set({ ref, label: 'Size', value: '3' })`, or `set(null)` to clear it. Colours: cc's CSS variables, such as `var(--primary)`, `var(--muted)`, `var(--border)`.
 
 ## What you receive
 

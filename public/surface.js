@@ -40,7 +40,7 @@ const Path = createContext('');
 export const useAddress = () => useContext(Path);
 
 /** A named element the user can comment on. Its address is its parent's plus `id`. */
-export function Part({ id, label, as = 'div', class: cls = '', children, ...rest }) {
+export function Part({ id, label, as = 'div', class: cls = 'bare', children, ...rest }) {
   const parent = useContext(Path);
   const ref = parent ? `${parent}/${id}` : id;
   const [draft, setDraft] = useDraft('comments', ref);
@@ -62,6 +62,12 @@ export function Part({ id, label, as = 'div', class: cls = '', children, ...rest
 export function Md({ text, class: cls = '' }) {
   const out = useMemo(() => marked.parse(String(text ?? '')), [text]);
   return html`<div class=${`md ${cls}`} dangerouslySetInnerHTML=${{ __html: out }}></div>`;
+}
+
+/** Markdown on one line, for titles and list entries. */
+export function Inline({ text }) {
+  const out = useMemo(() => marked.parseInline(String(text ?? '')), [text]);
+  return html`<span dangerouslySetInnerHTML=${{ __html: out }}></span>`;
 }
 
 export function Fallback({ title, reason, raw }) {

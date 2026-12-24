@@ -63,6 +63,7 @@ test('criterion 6: every kind of broken item has a readable fallback and its nei
   await page.getByText('SQLite').click();
   await page.send();
   await until('the answer', () => r.cc.prompts().length);
+  await page.getByText('You answered: SQLite').waitFor();
 });
 
 test('criterion 7: sorting, ticking, picking and typing send nothing; Send sends one message with all of it', async (t) => {

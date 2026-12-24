@@ -43,7 +43,7 @@ dl { margin: .6rem 0; } dt { font-size: .82rem; color: var(--muted-foreground); 
 .pitch { font-size: 1.1rem; }
 .step { border-left: 3px solid var(--success); padding: .4rem .8rem; margin: .7rem 0; } .step.unverified { border-left: 3px dashed var(--warning); background: color-mix(in oklab, var(--warning) 9%, transparent); }
 .tag { font-size: .75rem; font-weight: 600; padding: .1rem .45rem; border-radius: 1rem; border: 1px solid; white-space: nowrap; } .tag.ok { color: var(--success); } .tag.warn { color: color-mix(in oklab, var(--warning) 65%, var(--foreground)); }
-.warn { font-size: .92rem; border-left: 3px solid var(--warning); padding-left: .6rem; }
+p.warn { font-size: .92rem; border-left: 3px solid var(--warning); padding-left: .6rem; }
 .decide { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .9rem; display: flex; flex-wrap: wrap; gap: .5rem; } .decide > p, .decide > details { flex-basis: 100%; margin: 0; }
 .choice { border: 0; margin: 0; padding: 0; min-width: 0; } legend { font-weight: 600; padding: 0 2.25rem .5rem 0; }
 .options { display: grid; gap: .5rem; } .option { display: flex; gap: .6rem; border: 1px solid var(--border); border-radius: .6rem; padding: .6rem .7rem; cursor: pointer; } .option.on { border-color: var(--primary); background: var(--accent); }

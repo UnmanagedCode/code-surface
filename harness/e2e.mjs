@@ -1,0 +1,154 @@
+// The acting paths against a real code-conductor with the fake CLI, in a real browser, inside cc's own frames.
+// usage: npm run e2e -- <code-conductor checkout> <code-artifact checkout> [screenshot directory]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { turn } from './fake.mjs';
+import { bootScratch, until } from './scratch.mjs';
+import { stage } from './stage.mjs';
+
+const [ccSrc, artifactSrc, shots] = process.argv.slice(2);
+const MARKER = '[Surface app: automatic message, not from the user]';
+const block = (v) => `\`\`\`surface\n${JSON.stringify(v)}\n\`\`\``;
+const planItem = (title) => ({ kind: 'plan', version: 1, title: 'Move to SQLite', data: { summary: 'Two steps.', items: [{ id: 'one', title, verified: true, basis: 'Ran it' }, { id: 'two', title: 'Switch the reader', detail: 'Behind a flag.' }] } });
+const store = { kind: 'choice', version: 1, data: { prompt: 'Which store?', options: [{ id: 'a', label: 'SQLite', description: 'One file' }, { id: 'b', label: 'Files' }] } };
+const ASK = [{ question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite', description: '' }, { label: 'Files', description: '' }] }];
+const compare = { kind: 'compare', version: 1, title: 'Where to keep the data', data: { criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'sqlite', title: 'SQLite', summary: 'One file.', recommended: true, values: { speed: 'Fast' }, pros: ['Transactions'] }, { id: 'files', title: 'JSON files', values: { speed: 'Slow above 10k rows' }, cons: ['No transactions'] }] } };
+
+const cc = await bootScratch({ ccSrc, artifactSrc, log: console.log });
+const browser = await chromium.launch();
+const passed = [];
+let page;
+try {
+  const app = await cc.publishApp(stage(path.join(cc.root, 'app')), 'Surface');
+  console.log('app running');
+  const sidOf = async (row) => row.sessionId ?? until('a session id', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
+  const rowOf = async (sid) => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid);
+  // What reached the CLI after `from`: prompt texts and mode changes, in order.
+  const inbox = (from = 0) => cc.received().slice(from).flatMap((l) => (l.type === 'user' ? [l.message.content.map((b) => b.text).join('')] : l.request?.subtype === 'set_permission_mode' ? [`mode:${l.request.mode}`] : []));
+  const mark = () => cc.received().length;
+  async function open(name, sid, viewport = { width: 1280, height: 850 }) {
+    const ctx = await browser.newContext({ viewport, hasTouch: viewport.width < 500, isMobile: viewport.width < 500 });
+    page = await ctx.newPage(); page.setDefaultTimeout(12000);
+    await page.goto(`${cc.url}/#plugin/code-artifact/app/${app}/?s=${name}&session=${sid}`);
+    const frame = await until('the surface frame', () => page.frames().find((f) => new URL(f.url(), 'http://x').pathname.includes(`/app/${app}/`)));
+    await frame.locator('.composer').waitFor();
+    await until('the session to be followed', async () => !(await frame.locator('.banner').count()));
+    frame.say = async (t) => { await frame.getByLabel('Message to the conductor').fill(t); await frame.getByRole('button', { name: 'Send', exact: true }).click(); };
+    return frame;
+  }
+  const shot = async (n) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${n}.png`) }); } };
+  const step = async (name, fn) => { await fn(); passed.push(name); console.log('ok -', name); };
+
+  await step('a plan-mode conductor: link creates the surface, the plan is drawn, sent back, re-planned and approved', async () => {
+    const sid = await sidOf(await cc.conductor([
+      turn('START', [{ plan: `Full reasoning.\n\n${block({ items: { plan: planItem('Add the schema') } })}` }]),
+      turn("I'd like to revise", [{ plan: `Second try.\n\n${block({ items: { plan: planItem('Add the schema and a test') } })}` }]),
+      turn('I approve the plan', ['Started.\n\n[surface: no change]']),
+    ], { mode: 'plan' }));
+    const f = await open('plan-demo', sid);
+    await f.say('START');
+    await f.getByText('Add the schema').first().waitFor();
+    await shot('plan-desktop');
+    await f.getByRole('button', { name: 'Comment on Switch the reader' }).click();
+    await f.getByLabel('Your comment on Switch the reader').fill('test it first');
+    let from = mark();
+    await f.getByRole('button', { name: 'Send back with 1 note' }).click();
+    await f.getByText('Add the schema and a test').first().waitFor();
+    assert.deepEqual(inbox(from), ["I'd like to revise the plan. Refinement notes:\nOn \"Switch the reader\" (plan/two): test it first"]);
+    assert.equal((await rowOf(sid)).mode, 'plan');
+    from = mark();
+    await f.getByRole('button', { name: 'Approve', exact: true }).click();
+    await f.getByText('already approved').waitFor();
+    assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
+    assert.equal((await rowOf(sid)).mode, 'bypassPermissions');
+  });
+
+  await step('a plan overtaken by a chat message cannot be approved from a page that still shows the button', async () => {
+    const sid = await sidOf(await cc.conductor([turn('START', [{ plan: block({ items: { plan: planItem('Do it') } }) }]), turn('hold on', ['ok\n\n[surface: no change]'])], { mode: 'plan' }));
+    const f = await open('stale-demo', sid);
+    await f.say('START');
+    const approve = f.getByRole('button', { name: 'Approve', exact: true });
+    await approve.waitFor();
+    const { id } = await rowOf(sid);
+    const toolUseId = (await cc.api('GET', `/api/instances/${id}/events`)).events.findLast((e) => e.kind === 'plan_request').toolUseId;
+    await page.evaluate(({ id: i }) => new Promise((done) => { const w = new WebSocket(`ws://${location.host}/ws`); w.onopen = () => w.send(JSON.stringify({ t: 'prompt', id: i, text: 'hold on', reqId: 'x' })); w.onmessage = (m) => JSON.parse(m.data).t === 'ack' && done(); }), { id });
+    const from = mark();
+    const res = await f.evaluate(async (t) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'stale-demo', submitId: 'late', text: 'keep', plan: { action: 'approve', toolUseId: t, item: 'plan' } }) })).json(), toolUseId);
+    assert.equal(res.code, 'STALE'); assert.match(res.error, /new turn started/);
+    assert.deepEqual(inbox(from), []);
+    assert.equal((await rowOf(sid)).mode, 'plan');
+  });
+
+  await step('an answer on the surface is paired by cc with its pending AskUserQuestion; without one it is plain text', async () => {
+    const sid = await sidOf(await cc.conductor([
+      turn('START', [block({ items: { q: store } }), { ask: ASK }]),
+      turn('Answer to', [`Good.\n${block({ items: { q2: { ...store, data: { ...store.data, prompt: 'And for tests?' } } } })}`]),
+      turn('My answer to', ['Noted.\n\n[surface: no change]']),
+    ]));
+    const f = await open('ask-demo', sid);
+    await f.say('START');
+    await f.getByText('SQLite').first().click();
+    let from = mark();
+    await f.getByRole('button', { name: 'Send', exact: true }).click();
+    await f.getByText('And for tests?').first().waitFor();
+    assert.deepEqual(inbox(from), ['Answer to "Which store?": "SQLite"']);
+    const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
+    const ask = events.findLast((e) => e.kind === 'user_question');
+    assert.equal(events.find((e) => e.kind === 'user_echo' && e.questionAnswer)?.questionAnswer.toolUseId, ask.toolUseId, 'cc paired the answer');
+    from = mark();
+    await f.locator('.item[data-ref=q2]').getByText('Files').click();
+    await f.getByRole('button', { name: 'Send', exact: true }).click();
+    await until('the plain answer', () => inbox(from).length);
+    assert.deepEqual(inbox(from), ['My answer to "And for tests?" (q2): Files']);
+  });
+
+  await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
+    const sid = await sidOf(await cc.conductor([turn('START', ['All done.']), turn(MARKER, ['Hm.']), turn('from the dialog', [`Hi.\n${block({ items: { c: compare, q: store } })}`])]));
+    const f = await open('quiet-demo', sid, { width: 390, height: 844 });
+    const from = mark();
+    await f.say('START');
+    await f.getByText('The last turn ended without an update here.').waitFor();
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(inbox(from).filter((t) => t.startsWith(MARKER)).length, 1);
+    assert.equal(page.frames().some((x) => x.url().includes('focus=') && x !== page.mainFrame()), false, 'no dialog by itself');
+    await shot('notice-phone');
+    await f.getByRole('button', { name: 'Open the session' }).click();
+    const d = await until('the dialog', () => page.frames().find((x) => x.url().includes('focus=')));
+    await d.getByText('All done.').first().waitFor();
+    await d.locator('textarea').first().fill('from the dialog');
+    await shot('dialog-phone');
+    await d.getByRole('button', { name: /^send/i }).first().click();
+    await f.getByRole('button', { name: 'Close', exact: true }).click();
+    await f.getByText('Where to keep the data').waitFor();
+    assert.ok(await f.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await shot('compare-phone');
+  });
+
+  await step('a component written for one surface is used by name on a second', async () => {
+    fs.mkdirSync(path.join(cc.surfaces, '_components'), { recursive: true });
+    fs.writeFileSync(path.join(cc.surfaces, '_components/gauge.js'), "import { html } from '../surface.js';\nexport default ({ data }) => html`<p>Gauge at ${data.value}</p>`;");
+    for (const [name, value] of [['quiet-demo', 1], ['ask-demo', 2]]) {
+      fs.writeFileSync(path.join(cc.surfaces, name, 'g.json'), JSON.stringify({ kind: 'gauge', version: 1, data: { value } }));
+      const { session } = JSON.parse(fs.readFileSync(path.join(cc.surfaces, name, 'surface.json'), 'utf8'));
+      const f = await open(name, session);
+      await f.getByText(`Gauge at ${value}`).waitFor();
+      if (name === 'ask-demo') { fs.writeFileSync(path.join(cc.surfaces, name, 'c.json'), JSON.stringify(compare)); await f.getByText('JSON files').waitFor(); await shot('ask-desktop'); }
+    }
+  });
+
+  await step('the surface comes back by itself, with its content, when the app restarts', async () => {
+    const f = page.frames().find((x) => x.url().includes(`/app/${app}/`) && x !== page.mainFrame());
+    await cc.stopApp(app); await f.getByText('Reconnecting…').waitFor();
+    await cc.startApp(app); await f.getByText('Reconnecting…').waitFor({ state: 'detached', timeout: 15000 });
+    fs.writeFileSync(path.join(cc.surfaces, 'ask-demo', 'g.json'), JSON.stringify({ kind: 'gauge', version: 1, data: { value: 3 } }));
+    await f.getByText('Gauge at 3').waitFor();
+  });
+  console.log(`${passed.length} passed`);
+} catch (e) {
+  console.error('FAILED after:', passed); console.error(e);
+  if (page) { await page.screenshot({ path: path.join(shots ?? '.', 'failure.png') }).catch(() => {}); for (const f of page.frames()) console.error(f.url(), (await f.evaluate(() => document.body.innerText).catch(() => '')).slice(0, 600)); }
+  console.error(JSON.stringify(cc.received().filter((l) => l.type === 'user').map((l) => l.message.content)).slice(-1500));
+  process.exitCode = 1;
+} finally { await browser.close(); await cc.close(); }

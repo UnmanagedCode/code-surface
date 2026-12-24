@@ -15,7 +15,7 @@ export default function Choice({ data }) {
   const stale = a && q && a.hash !== q.hash;
   return html`<fieldset class="choice"><legend>${data.prompt}</legend>
     ${data.detail && html`<${Md} text=${data.detail} />`}
-    ${q?.answered && html`<p class="muted">Answered. You can still comment on it.</p>`}
+    ${q?.answered && html`<p class="muted">${q.said ? html`You answered: <strong>${q.said}</strong>` : 'Answered in chat.'}</p>`}
     ${q?.problem && !q.answered && html`<p class="warn">${q.problem}</p>`}
     ${stale && html`<p class="warn">This question changed after you answered it. Pick again.</p>`}
     <div class="options">${data.options.map((o) => html`<label key=${o.id} class=${`option ${picked.includes(o.id) ? 'on' : ''}`} data-ref=${`${ref}/${o.id}`} data-label=${o.label}>

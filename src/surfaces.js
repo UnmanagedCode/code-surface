@@ -101,7 +101,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
     if (isQuestion(ev)) changed(t.name);
     if (isEcho(ev) && ev.questionAnswer) update(t.name, (st) => {
-      for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ev.questionAnswer.toolUseId) (st.answered ??= {})[ref] = a.stamp;
+      for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ev.questionAnswer.toolUseId) { (st.answered ??= {})[ref] = a.stamp; delete st.said?.[ref]; }
     });
     // A turn that ended while nobody watched is a baseline, never a reason to remind.
     if (isTurnEnd(ev) && watched) turnEnded(t, ev);
@@ -306,10 +306,13 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     t.seenStamps = sentStamps;
     update(s, (st) => {
       const items = store.read(s).items;
-      for (const a of full) (st.answered ??= {})[a.ref] = surface.items[a.ref.split('/')[0]].stamp;
+      for (const a of full) {
+        (st.answered ??= {})[a.ref] = surface.items[a.ref.split('/')[0]].stamp;
+        (st.said ??= {})[a.ref] = [...a.labels, ...(a.other ? [a.other] : [])].join(', ') + (a.note ? ` (${a.note})` : '');
+      }
       // Any message from the user settles the AskUserQuestion in cc; a question left unanswered stays open on its own.
       if (ask) for (const [ref, a] of Object.entries(st.asks ?? {})) if (a.toolUseId === ask.toolUseId) delete st.asks[ref];
-      for (const ref of Object.keys(st.answered ?? {})) if (!items[ref.split('/')[0]]) delete st.answered[ref];
+      for (const ref of Object.keys(st.answered ?? {})) if (!items[ref.split('/')[0]]) { delete st.answered[ref]; delete st.said?.[ref]; }
       st.submits = [...(st.submits ?? []), submitId].slice(-50);
       st.sent = { at: Date.now(), text };
       st.notice = null;
@@ -323,7 +326,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const events = t?.events ?? [];
     const questions = {};
     for (const [n, item] of Object.entries(surface.items)) for (const [ref, d] of Object.entries(questionsOf(n, item))) {
-      questions[ref] = { hash: questionHash(d), answered: st.answered?.[ref] === item.stamp, problem: t?.live ? questionProblem(st, surface, row, events, ref) : null };
+      questions[ref] = { hash: questionHash(d), answered: st.answered?.[ref] === item.stamp, said: st.said?.[ref] ?? null, problem: t?.live ? questionProblem(st, surface, row, events, ref) : null };
     }
     const plans = {};
     for (const item of Object.keys(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, problem: t?.live ? planProblem(st, surface, row, events, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };

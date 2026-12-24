@@ -1,0 +1,99 @@
+// A stub code-conductor speaking the frames the app uses, and the app started against it.
+// harness/e2e.mjs repeats the acting tests against a real code-conductor.
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocketServer } from 'ws';
+import { startServer } from '../server.js';
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export async function until(what, fn, ms = 5000) {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(15); }
+}
+const GRACE = 60;
+/** Longer than the app waits before it judges a finished turn. */
+export const settle = () => sleep(GRACE + 180);
+
+export async function startCc() {
+  const cc = { frames: [], events: [], sockets: new Set(), hooks: {}, n: 0 };
+  const row = cc.row = { id: 'inst-1', sessionId: 'sess1', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null };
+  const server = http.createServer(async (req, res) => {
+    await cc.hooks.read?.(req.url);
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/instances') return res.end(JSON.stringify([row]));
+    if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events }));
+    res.statusCode = 404; return res.end('{}');
+  });
+  const wss = new WebSocketServer({ server, path: '/ws' });
+  const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
+  cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
+  cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
+  /** A user message, whoever typed it: as cc does, it clears what the session was waiting for. */
+  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', awaitingUser: null, awaitingUserSource: null }); return cc.emit({ kind: 'user_echo', text, ...extra }); };
+  cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
+  cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
+  cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };
+  cc.end = (extra = {}) => { const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e; };
+  /** One whole turn: strings are said, functions act. */
+  cc.turn = (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') p(); else cc.say(p); return cc.end(); };
+  cc.prompts = () => cc.frames.filter((f) => f.t === 'prompt').map((f) => f.text);
+  /** The frames that act on the session, in order. */
+  cc.acts = () => cc.frames.filter((f) => f.t === 'prompt' || f.t === 'mode').map((f) => (f.t === 'mode' ? `mode:${f.mode}` : 'prompt'));
+
+  wss.on('connection', (s) => {
+    cc.sockets.add(s);
+    s.on('close', () => cc.sockets.delete(s));
+    s.on('message', async (raw) => {
+      const f = JSON.parse(raw);
+      cc.frames.push(f);
+      const ack = (ok, error) => s.send(JSON.stringify({ t: 'ack', reqId: f.reqId, ok, error }));
+      if (f.t === 'subscribe') { s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events })); return; }
+      if (f.t === 'mode') { row.mode = f.mode; await cc.hooks.mode?.(f); ack(true); }
+      if (f.t === 'prompt') {
+        const how = await cc.hooks.prompt?.(f);
+        if (how === 'refuse') return ack(false, 'not now');
+        if (how === 'vanish') return s.terminate();
+        cc.echo(f.text);
+        if (how === 'arrive-unconfirmed') return s.terminate();
+        ack(true);
+      }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  cc.url = `http://127.0.0.1:${server.address().port}`;
+  cc.close = () => { for (const s of cc.sockets) s.terminate(); server.closeAllConnections(); return new Promise((r) => server.close(r)); };
+  return cc;
+}
+
+export async function rig(t, { open = true, files = {} } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-test-'));
+  const cc = await startCc();
+  const surfaceDir = path.join(dir, 'projects/.conduct/surfaces/demo');
+  const r = { cc, dir, surfaceDir, projects: path.join(dir, 'projects') };
+  r.write = (name, v) => { fs.mkdirSync(path.dirname(path.join(surfaceDir, name)), { recursive: true }); fs.writeFileSync(path.join(surfaceDir, name), typeof v === 'string' ? v : JSON.stringify(v)); };
+  r.write('surface.json', { title: 'Demo', session: 'sess1' });
+  for (const [n, v] of Object.entries(files)) r.write(n, v);
+  r.boot = async (port = 0) => {
+    r.app = await startServer({ port, ccUrl: cc.url, projectsRoot: r.projects, dataDir: path.join(dir, 'data'), graceMs: GRACE, pollMs: 40 });
+    r.url = `http://127.0.0.1:${r.app.port}/`;
+    if (open) { await r.post('open'); await until('the session to be followed', () => r.app.surfaces.tracked.get('demo')?.live); }
+  };
+  r.post = async (p, body = {}) => {
+    const res = await fetch(`${r.url}api/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'demo', ...body }) });
+    return { status: res.status, ...(await res.json()) };
+  };
+  let n = 0;
+  r.submit = (body) => r.post('submit', { submitId: `submit-${++n}`, ...body });
+  r.view = () => r.app.surfaces.view('demo');
+  r.hash = (ref) => r.view().questions[ref].hash;
+  await r.boot();
+  t.after(async () => { await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  return r;
+}
+
+export const text = (s) => ({ kind: 'text', version: 1, data: { text: s } });
+export const choice = (prompt = 'Which store?', labels = ['SQLite', 'Files'], extra = {}) => ({ kind: 'choice', version: 1, data: { prompt, options: labels.map((l) => ({ id: l.toLowerCase(), label: l })), ...extra } });
+export const plan = (title = 'Step one') => ({ kind: 'plan', version: 1, title: 'The plan', data: { items: [{ id: 'one', title, verified: true }, { id: 'two', title: 'Step two' }] } });
+export const block = (v) => `\n\`\`\`surface\n${JSON.stringify(v)}\n\`\`\`\n`;

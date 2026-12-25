@@ -1,8 +1,9 @@
 // Draws components by name: built-in ones, and agent-made ones in the version that the item being drawn asks for.
 // The page and the workshop's child process both use this file, so what one draws the other does.
-import { Component, createContext, Suspense, useContext, type ComponentType, type ReactNode } from 'react';
+import { Component, createContext, Suspense, useContext, useMemo, type ComponentType, type ReactNode } from 'react';
 import { componentOf, kindOf } from '../../../shared/names.js';
-import { strayField, type Fields } from './fields';
+import { own } from './data';
+import { strayFields, type Fields } from './fields';
 
 export type Module = {
   default: ComponentType<any>;
@@ -43,17 +44,22 @@ export const provide = (name: string, hash: string, m: Module) => { made.set(`${
 export const isLoaded = (name: string, hash: string) => made.has(`${name}.${hash}`);
 const moduleOf = (name: string, versions: Record<string, string>) => (versions[name] ? made.get(`${name}.${versions[name]}`) : builtIn.get(name));
 
-/** The component and data for a spec, or what is wrong with it. */
-export function prepare({ kind, version = 1, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any; note?: string | null } | { problem: string } {
+/**
+ * The component and data for a spec, or what is wrong with it. The data is a copy: a component that sorts its rows in place
+ * changes nobody else's. `strays`: what to do about a field that a built-in kind does not know.
+ */
+export function prepare({ kind, version = 1, data: given = {} }: Spec, versions: Record<string, string>, strays: 'ignore' | 'refuse' | 'note' = 'ignore'): { View: ComponentType<any>; data: any; note?: string | null } | { problem: string } {
+  const data = own(given);
   const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
   if (!m) return { problem: `There is no component called "${kind}".` };
   if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export.` };
   const supported = m.version ?? 1;
   if (version > supported) return { problem: `This is version ${version} of "${kind}"; version ${supported} is the newest known here.` };
   const now = version < supported && m.upgrade ? m.upgrade(data, version) : data;
-  const shipped = strict && !versions[componentOf(kind)];
-  const problem = m.check?.(now) ?? (shipped && m.fields ? strayField(now, m.fields) : null);
-  return problem ? { problem: String(problem) } : { View: m.default, data: now, note: shipped ? m.unshown?.(now) : null };
+  const shipped = strays !== 'ignore' && !versions[componentOf(kind)];
+  const stray = shipped && m.fields ? strayFields(now, m.fields).join(' ') || null : null;
+  const problem = m.check?.(now) ?? (strays === 'refuse' ? stray : null);
+  return problem ? { problem: String(problem) } : { View: m.default, data: now, note: shipped ? [stray, m.unshown?.(now)].filter(Boolean).join(' ') || null : null };
 }
 
 export const NotReady = () => <p role="note" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part is not ready yet. The conductor has been told.</p>;
@@ -73,8 +79,8 @@ function Refused({ problem }: { problem: string }): ReactNode { throw new Error(
 export function Draw({ kind, version, data, title }: Spec) {
   const address = useContext(Address); const versions = useContext(Versions); const gate = useContext(Gate); const queue = useContext(Queue);
   if (queue) { queue({ kind, version, data, title }, address); return null; }
-  let found: ReturnType<typeof prepare>;
-  try { found = prepare({ kind, version, data }, versions); } catch (e) { found = { problem: e instanceof Error ? e.message : String(e) }; }
+  // Kept while the data is the same, so that an effect that depends on it runs once.
+  const found = useMemo<ReturnType<typeof prepare>>(() => { try { return prepare({ kind, version, data }, versions); } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; } }, [kind, version, data, versions]);
   return <Boundary data={data} gate={gate}>
     {'problem' in found ? <Refused problem={found.problem} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>}
   </Boundary>;

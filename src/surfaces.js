@@ -4,14 +4,13 @@ import { readBlocks } from './blocks.js';
 import { askFor, askState, matters, pendingAsk, pendingPlan, writtenAfter } from './asks.js';
 import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
 import { hash, questionsOf } from './items.js';
-import { seenAt } from '../shared/seen.js';
+import { isWords, itemOf, judge, seenAt, tidy } from '../shared/seen.js';
 import { refusal } from './refusals.js';
 import { decisionOn, isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Whether two readings of what the conductor wrote are equal, apart from when it last said that nothing needs to change. */
 const sameStamps = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => k === 'said' || a[k] === b[k]);
-const itemOf = (ref) => ref.split('/')[0];
 const LOOK_BACK_PAGES = 20;
 const ENDS = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
 const STOP_MS = 2000;
@@ -227,7 +226,10 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
         remember(st, key);
         if (done && endedAt === null) st.wroteAt = Date.now();
         if (done && !(endedAt !== null && st.sent && endedAt < st.sent.at)) conductorSpoke(st);
-        if (Object.keys(plans).length) st.plan = { toolUseId: ev.toolUseId, items: plans, text: ev.plan ?? '' };
+        if (Object.keys(plans).length) {
+          const { items } = store.read(t.name);
+          st.plan = { toolUseId: ev.toolUseId, items: plans, seen: Object.fromEntries(Object.keys(plans).filter((ref) => items[itemOf(ref)]).map((ref) => [ref, wholeOf(t.name, itemOf(ref), items[itemOf(ref)])])), text: ev.plan ?? '' };
+        }
       });
     }).catch((e) => console.error('a plan could not be applied:', e)).finally(() => underWay.delete(`${t.name} ${key}`));
     t.applying = job;
@@ -238,44 +240,56 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
   function planProblem(st, surface, row, events, { toolUseId, item }) {
     const p = st.plan;
     if (!p || p.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
-    if (!p.items[item] || surface.items[itemOf(item)]?.gap || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
+    const now = surface.items[itemOf(item)];
+    // The same content sent again, or put back, is still that plan.
+    if (!p.items[item] || !now || now.gap || (now.stamp !== p.items[item] && (!p.seen?.[item] || wholeOf(surface.name, itemOf(item), now) !== p.seen[item]))) return 'What the surface shows is no longer the plan the conductor submitted.';
     if (!row) return 'The conductor session is not running.';
     if (pendingPlan(row, events)?.toolUseId === toolUseId) return null;
     return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
   }
 
-  function questionProblem(st, surface, t, row, events, ref, seen) {
+  /** The stamp of everything in an item, as it is shown now. */
+  const wholeOf = (s, name, item) => seenAt('comments', { ref: name }, shown(s, name, item));
+
+  function questionProblem(st, surface, t, row, events, ref) {
     const item = surface.items[itemOf(ref)];
     const data = item && !item.gap && questionsOf(itemOf(ref), item)[ref];
     if (!data) return 'This question is no longer on the surface.';
     if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
-    const { problem } = stateOf(st, surface, t, row, events, ref, data.prompt);
-    if (problem) return problem;
-    if (seen !== undefined && seenAt(shown(surface.name, itemOf(ref), item), itemOf(ref), ref) !== seen) return `The question "${data.prompt}" changed after you answered it.`;
-    return null;
+    return stateOf(st, surface, t, row, events, ref, data.prompt).problem ?? null;
   }
 
   /**
-   * What the user acts on must be what they looked at. `drawn` is the version of each item that was on their screen when
-   * they pressed; an answer, tick or field also names the version of its own element that it was made on (`seen`).
-   * Words that were typed are not checked: they name what they were written under.
+   * Sorts the drafts of a submit by the rules in shared/seen.js: `held` are those that keep it from being sent, with the
+   * reason; the others are in `ready`, by section, each with `became` where words are about something that is not as it was.
+   * `drawn` on a draft is the stamp of its element on the screen from which it was sent.
    */
-  function unseenProblems(surface, { plan, answers, ticks, fields }, drawn) {
-    const out = new Set();
-    const title = (name) => surface.items[name]?.title ?? name;
-    const check = (name) => {
-      const item = surface.items[name];
-      if (item && drawn?.[name] !== shown(surface.name, name, item).key) out.add(`"${title(name)}" has a newer version than the one that was on your screen. Look at that first.`);
-      return item;
+  function sorted(st, surface, t, row, events, drafts) {
+    const held = []; const ready = {};
+    const why = (section, d, item) => {
+      const became = judge(section, d, item);
+      const gone = became === 'gone';
+      if (isWords(section, d) && became !== 'same') { d.became = became; return null; }
+      delete d.became;
+      const problem = section === 'answers' ? questionProblem(st, surface, t, row, events, d.ref) : null;
+      if (problem || isWords(section, d)) return problem;
+      const label = d.label || d.ref;
+      if (became !== 'same') {
+        return section === 'answers' ? `The question "${d.prompt ?? questionsOf(itemOf(d.ref), surface.items[itemOf(d.ref)])[d.ref].prompt}" changed after you answered it.`
+          : section === 'ticks' ? `What you ticked in "${label}" (${d.rows.join(', ')}) ${gone ? 'was removed' : 'has changed'} since.`
+          : `What you entered at "${label}" was for ${gone ? 'something that was removed' : 'an earlier version of it'}.`;
+      }
+      return JSON.stringify(seenAt(section, d, item)) === JSON.stringify(d.drawn) ? null : `"${item.title ?? d.item ?? itemOf(d.ref)}" has a newer version than the one that was on your screen. Look at that first.`;
     };
-    if (plan) check(itemOf(String(plan.item)));
-    for (const a of answers) check(itemOf(String(a.ref)));
-    for (const d of [...ticks, ...fields.filter((f) => !f.typed)]) {
-      const name = String(d.item ?? itemOf(String(d.ref))); const item = check(name); const label = d.rows ? d.rows.join(', ') : d.label ?? d.ref;
-      if (!item || item.gap) out.add(`What you filled in at "${label}" belongs to something that is no longer on the surface.`);
-      else if (seenAt(shown(surface.name, name, item), name, String(d.ref), d.ids) !== d.seen) out.add(`What you filled in at "${label}" was for an earlier version of it. Check it again.`);
+    for (const [section, list] of Object.entries(drafts)) {
+      ready[section] = list.filter((d) => {
+        const name = d.item ?? itemOf(d.ref); const item = surface.items[name];
+        const problem = why(section, d, item ? { ...shown(surface.name, name, item), gap: item.gap || !!item.waiting } : null);
+        if (problem) held.push({ section, key: d.key ?? d.ref, why: problem });
+        return !problem;
+      });
     }
-    return [...out];
+    return { held, ready };
   }
 
   const stateOf = (st, surface, t, row, events, ref, prompt) => askState({ surface: surface.name, name: itemOf(ref), item: surface.items[itemOf(ref)], prompt }, { events, from: t.from, row, letGo: st.letGo, slack: graceMs });
@@ -422,19 +436,18 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     if (store.state(s).submits?.includes(submitId)) return { ok: true, repeated: true };
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
     const gone = new Set(store.state(s).sentDrafts);
-    const unsent = (list = []) => list.filter((x) => !gone.has(x.rev));
-    const answers = unsent(body.answers);
-    const rest = { text: gone.has(body.textRev) ? '' : body.text, comments: unsent(body.comments), ticks: unsent(body.ticks), fields: unsent(body.fields) };
-    const drafts = [...answers, ...rest.comments, ...rest.ticks, ...rest.fields];
-    const had = ['answers', 'comments', 'ticks', 'fields'].reduce((n, k) => n + (body[k]?.length ?? 0), 0);
-    if (!plan && !drafts.length && !rest.text?.trim() && (had || gone.has(body.textRev))) return { ok: true, repeated: true };
+    const given = Object.fromEntries(['answers', 'comments', 'ticks', 'fields'].map((k) => [k, (body[k] ?? []).filter((x) => !gone.has(x?.rev)).map((x) => tidy(k, x)).filter(Boolean)]));
+    const { answers } = given; const words = gone.has(body.textRev) ? '' : String(body.text ?? '');
+    const drafts = Object.values(given).flat();
+    const had = Object.keys(given).reduce((n, k) => n + (body[k]?.length ?? 0), 0);
+    if (!plan && !drafts.length && !words.trim() && (had || gone.has(body.textRev))) return { ok: true, repeated: true };
     const t = tracked.get(s);
     if (!t) throw refusal('SESSION', finished(s) ? 'This surface is finished. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
 
     if (answers.length) {
       // Whether a question was answered in chat shows only in the session's events.
       if (t.row && !t.row.conducted && !t.live) throw refusal('OFFLINE', 'Nothing was sent: still reading the session. Try again in a moment. What you wrote is still here.');
-      await t.history?.catch(() => readBack(t)).catch((e) => { throw refusal('OFFLINE', `Nothing was sent: the session's history could not be read: ${e.message}. What you wrote is still here.`); });
+      await t.history?.catch(() => readBack(t)).catch((e) => { throw refusal('OFFLINE', `Nothing was sent: the session's history could not be read: ${e.message}. What you wrote is still here.`, { held: answers.map((a) => ({ section: 'answers', key: a.key ?? a.ref })) }); });
     }
     // Read afresh from code-conductor, which does not check any of this itself.
     const look = async () => {
@@ -449,23 +462,29 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     };
     const check = ({ row, events }) => {
       const st = store.state(s); const surface = store.read(s);
-      const problems = answers.map((a) => questionProblem(st, surface, t, row, events, String(a.ref), a.seen ?? null)).filter(Boolean);
-      if (plan) { const p = planProblem(st, surface, row, events, plan); if (p) problems.unshift(p); }
-      problems.push(...unseenProblems(surface, { ...rest, plan, answers }, body.drawn));
-      if (problems.length) throw refusal('STALE', `Nothing was sent. ${[...new Set(problems)].join(' ')} What you wrote is still here.`);
-      return surface;
+      const { held, ready } = sorted(st, surface, t, row, events, given);
+      const problems = held.map((h) => h.why);
+      if (plan) {
+        const name = itemOf(plan.item); const item = surface.items[name];
+        const p = planProblem(st, surface, row, events, plan) ?? (body.drawn?.[name] === shown(s, name, item).key ? null : `"${item.title ?? name}" has a newer version than the one that was on your screen. Look at that first.`);
+        if (p) { problems.unshift(p); held.length = 0; } // without the rest it would be refused just the same
+      }
+      if (problems.length) throw refusal('STALE', `Nothing was sent. ${[...new Set(problems)].join(' ')} What you wrote is still here.`, { held: held.map(({ section, key }) => ({ section, key })) });
+      return { surface, ready };
     };
 
     let now = await look();
     const ask = pendingAsk(now.row, now.events);
-    const surface = check(now);
+    const { surface, ready } = check(now);
 
-    const full = answers.map((a) => {
+    const full = ready.answers.filter((a) => !a.became).map((a) => {
       const d = questionsOf(itemOf(a.ref), surface.items[itemOf(a.ref)])[a.ref];
-      return { ref: a.ref, prompt: d.prompt, labels: d.options.filter((o) => a.picks?.includes(o.id)).map((o) => o.label), other: a.other?.trim(), note: a.note?.trim() };
+      return { ref: a.ref, prompt: d.prompt, labels: d.options.filter((o) => a.picks.includes(o.id)).map((o) => o.label), other: a.other.trim(), note: a.note.trim() };
     });
+    // Their question is not the one they were written for, so they settle nothing.
+    const loose = ready.answers.filter((a) => a.became).map((a) => ({ ...a, prompt: a.prompt ?? a.ref, labels: [], other: a.other.trim(), note: a.note.trim() }));
     const cc = ask && !plan ? ccAnswer(ask.questions, full) : { text: null, left: full };
-    const plain = plainParts({ ...rest, answers: cc.left });
+    const plain = plainParts({ ...ready, text: words, answers: [...cc.left, ...loose] });
     let text = [cc.text, plain].filter(Boolean).join('\n\n');
     if (plan) {
       if (plan.action !== 'approve' && plan.action !== 'reject') throw refusal('INVALID', 'unknown plan action');

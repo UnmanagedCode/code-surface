@@ -9,7 +9,7 @@ import { WebSocketServer } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.js';
 import { createStore } from '../src/store.js';
-import { seenAt } from '../shared/seen.js';
+import { itemOf, seenAt } from '../shared/seen.js';
 import { createWorkshop } from '../src/workshop/index.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -181,11 +181,15 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   };
   let n = 0;
   /** Sends as a page does that shows every item in its newest version, unless `drawn` says otherwise. */
-  r.submit = (body) => r.post('submit', { submitId: `submit-${++n}`, drawn: r.drawn(), ...body });
+  r.submit = (body) => {
+    const { items } = r.view();
+    const asSeen = Object.fromEntries(['answers', 'ticks', 'fields'].filter((k) => Array.isArray(body[k])).map((k) => [k, body[k].map((d) => (d?.ref && items[itemOf(d.ref)] ? { drawn: seenAt(k, d, items[itemOf(d.ref)]), ...d } : d))]));
+    return r.post('submit', { submitId: `submit-${++n}`, drawn: r.drawn(), ...body, ...asSeen });
+  };
   r.drawn = () => Object.fromEntries(Object.entries(r.view().items).map(([k, i]) => [k, i.key]));
   r.view = () => r.app.surfaces.view('demo');
-  /** What a page adds to an answer, tick or field that is made on the version that is open now. */
-  r.seen = (ref, ids) => { const name = ref.split('/')[0]; return seenAt(r.view().items[name], name, ref, ids); };
+  /** What a page adds to a pick, or with `ids` a tick, that is made on the version that is open now. */
+  r.seen = (ref, ids) => seenAt(ids ? 'ticks' : 'answers', { ref, ids, picks: ['x'] }, r.view().items[itemOf(ref)]);
   const wasOpen = open; open = false;
   await r.boot();
   t.after(async () => { if (!r.app.stopped) await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });

@@ -13,7 +13,7 @@ const MOST_PARTS = 2000;
 const SUSPENDED = /suspended while (responding to synchronous input|rendering)/;
 
 /** Draws the spec and every part inside it. `starting` is awaited before each, so that a hang can be told to its address. */
-export async function draw(spec: Spec, address: string, versions: Record<string, string>, starting: (address: string) => Promise<void>, skip: string[] = []): Promise<{ problems: Problem[]; notes: Problem[] }> {
+export async function draw(spec: Spec, address: string, versions: Record<string, string>, starting: (address: string) => Promise<void>, skip: string[] = [], strays: 'refuse' | 'note' = 'refuse'): Promise<{ problems: Problem[]; notes: Problem[] }> {
   const problems: Problem[] = []; const notes: Problem[] = [];
   const queue: [Spec, string][] = [[spec, address]];
   for (let n = 0; queue.length; n++) {
@@ -22,7 +22,7 @@ export async function draw(spec: Spec, address: string, versions: Record<string,
     if (skip.includes(at)) continue;
     await starting(at);
     try {
-      const found = prepare(next, versions, true);
+      const found = prepare(next, versions, strays);
       if ('problem' in found) { problems.push({ at, message: found.problem }); continue; }
       if (found.note) notes.push({ at, message: found.note });
       renderToString(<Address.Provider value={at}><Versions.Provider value={versions}><Gate.Provider value={null}><Queue.Provider value={(s, a) => queue.push([s, a])}>

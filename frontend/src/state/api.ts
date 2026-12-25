@@ -5,7 +5,7 @@ export const setSurface = (name: string) => { surface = name; };
 export async function post(route: string, body: object = {}) {
   const r = await fetch(`api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface, page: pageId, ...body }) });
   const v = await r.json().catch(() => ({ error: `The plugin answered ${r.status}.` }));
-  if (!r.ok) throw new Error(v.error ?? `The plugin answered ${r.status}.`);
+  if (!r.ok) throw Object.assign(new Error(v.error ?? `The plugin answered ${r.status}.`), { details: v.details });
   return v;
 }
 /** Reports that must arrive even when the connection has a bad moment. */

@@ -66,13 +66,16 @@ export function ccAnswer(questions, answers) {
   return { text, left };
 }
 
+/** For words about something that is no longer as it was when they were written (`judge`, shared/seen.js). */
+const MARK = { changed: ' [written about an earlier version of it]', gone: ' [about something that was removed since]' };
+const mark = (d) => MARK[d.became] ?? '';
 const plainAnswer = (a) => {
   const said = [...a.labels, ...(a.other ? [`(own answer) ${a.other}`] : [])].join(', ') || '(no pick)';
-  return `My answer to "${squash(a.prompt, 'the question')}" (${a.ref}): ${said}${a.note ? `. Note: ${a.note}` : ''}`;
+  return `My answer to "${squash(a.prompt, 'the question')}" (${a.ref})${mark(a)}: ${said}${a.note ? `. Note: ${a.note}` : ''}`;
 };
 const comment = (c) => {
   const where = c.quote ? `"${squash(c.quote, '')}" in ${c.label || c.ref}` : `"${c.label || c.ref}"`;
-  return `On ${where} (${c.ref}): ${c.text.trim()}`;
+  return `On ${where} (${c.ref})${mark(c)}: ${c.text.trim()}`;
 };
 
 /** Everything but the plan decision and the answers that already went out in code-conductor's format. */
@@ -82,6 +85,6 @@ export function plainParts({ text, answers = [], comments = [], ticks = [], fiel
     answers.map(plainAnswer).join('\n'),
     comments.filter((c) => c.text?.trim()).map(comment).join('\n'),
     ticks.map((t) => `Ticked in "${t.label || t.ref}" (${t.ref}): ${t.rows.join(', ') || 'nothing'}`).join('\n'),
-    fields.filter((f) => f.value?.trim()).map((f) => `"${f.label || f.ref}" (${f.ref}): ${f.value.trim()}`).join('\n'),
+    fields.filter((f) => f.value?.trim()).map((f) => `"${f.label || f.ref}" (${f.ref})${mark(f)}: ${f.value.trim()}`).join('\n'),
   ].filter(Boolean).join('\n\n');
 }

@@ -1,5 +1,5 @@
 // What `@surface/kit` gives a component.
-import { memo, useContext, useEffect, useRef, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MessageSquare } from 'lucide-react';
@@ -8,29 +8,23 @@ import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { Address, Draw, OnScreen } from '@/runtime/host';
-import { seenAt } from '../../../shared/seen.js';
+import { own, words } from '@/runtime/data';
+import { Address, Draw } from '@/runtime/host';
+import { live, stamp, useDrawn, useFinished } from '@/state/inputs';
+import { getState } from '@/state/page';
+import { Aged } from '@/components/Notices';
 
 export { Draw, useLibrary };
 
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 
-/** The sections whose drafts count only for the version of the element that they were made on. Comments, and fields marked `typed`,
- *  are the user's own words: they go out with the name of what they were written under, whatever became of it. */
-const TIED: Section[] = ['answers', 'ticks', 'fields'];
-/** Marks a draft with the version on screen, for the server to compare with the one that is open. */
-export function useStamp() {
-  const on = useContext(OnScreen);
-  return <T,>(section: Section, id: string, v: T): T => (v && on && TIED.includes(section) ? { ...v, item: on.name, seen: seenAt(on.drawn, on.name, (v as any).ref ?? id, (v as any).ids) } : v);
-}
-
 /** A draft kept in the browser: `[value, set]`. Sections: comments, answers, ticks, fields (all sent), ui (never sent). */
 export function useDraft<T = any>(section: Section, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
   const read = () => drafts.get(section, id);
-  const value = useSyncExternalStore(drafts.subscribe, read, read);
-  const stamp = useStamp();
-  return [value ?? fallback, (v) => drafts.set(section, id, stamp(section, id, v))];
+  const value = live(section, useSyncExternalStore(drafts.subscribe, read, read), useDrawn());
+  const mine = useMemo(() => own(value), [value]); // a component may change it before it hands it back
+  return [(mine ?? fallback) as T, (v) => { if (section === 'ui' || !getState().finished) drafts.set(section, id, stamp(section, id, v as any)); }];
 }
 
 const kept = new Map<string, unknown>();
@@ -70,6 +64,7 @@ export function Part({ id, label, as: As = 'div', className, children, ...rest }
   const ref = parent ? `${parent}/${id}` : id;
   const name = label ?? id;
   const [draft, setDraft] = useDraft('comments', ref);
+  const closed = useFinished();
   const box = useRef<HTMLTextAreaElement>(null);
   const toggle = () => {
     if (draft && !draft.text) return setDraft(null);
@@ -80,9 +75,10 @@ export function Part({ id, label, as: As = 'div', className, children, ...rest }
   return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>
     <button type="button" className={cn('comment-btn float-right -mt-1.5 mb-1.5 ml-1', draft && 'on')} data-ui aria-label={`Comment on ${name}`} title="Comment" onClick={toggle}><MessageSquare aria-hidden /></button>
     {children}
-    {draft && <div className="clear-both mt-2" data-ui>
-      <Textarea ref={box} rows={2} aria-label={`Your comment on ${name}`} placeholder={`Comment on ${name}`} value={draft.text} onChange={(e) => setDraft({ ...draft, label: name, text: e.target.value })} />
-      <button type="button" className="px-1 py-1 text-sm text-muted-foreground underline" onClick={() => setDraft(null)}>Remove</button></div>}
+    {draft && <div className="clear-both mt-2" data-ui data-box={ref}>
+      <Textarea ref={box} rows={2} aria-label={`Your comment on ${name}`} placeholder={`Comment on ${name}`} value={draft.text} disabled={closed} onChange={(e) => setDraft({ ...draft, label: name, text: e.target.value })} />
+      <Aged id={ref} />
+      {!closed && <button type="button" className="px-1 py-1 text-sm text-muted-foreground underline" onClick={() => setDraft(null)}>Remove</button>}</div>}
   </As></Address.Provider>;
 }
 
@@ -95,11 +91,11 @@ export function Parts({ parts }: { parts?: { id: string; kind: string; version?:
 const LINKS: Components = { a: ({ node: _, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> };
 /** Markdown. HTML in it shows as text. */
 export const Md = memo(function Md({ text, className }: { text?: unknown; className?: string }) {
-  return <div className={cn('md', className)}><ReactMarkdown remarkPlugins={[remarkGfm]} components={LINKS}>{String(text ?? '')}</ReactMarkdown></div>;
+  return <div className={cn('md', className)}><ReactMarkdown remarkPlugins={[remarkGfm]} components={LINKS}>{words(text)}</ReactMarkdown></div>;
 });
 /** Markdown on one line, for titles and list entries. */
 export const Inline = memo(function Inline({ text }: { text?: unknown }) {
-  return <span className="md-inline"><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={['a', 'em', 'strong', 'code', 'del']} unwrapDisallowed components={LINKS}>{String(text ?? '')}</ReactMarkdown></span>;
+  return <span className="md-inline"><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={['a', 'em', 'strong', 'code', 'del']} unwrapDisallowed components={LINKS}>{words(text)}</ReactMarkdown></span>;
 });
 
 /** For `check`: names what is missing from a list of objects, or returns null. */

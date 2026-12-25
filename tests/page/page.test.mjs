@@ -75,7 +75,8 @@ test('a failed or stale send keeps everything on screen and says why', async (t)
   await page.send();
   await page.getByRole('alert').getByText(/Nothing was sent.*changed after you answered it/).waitFor();
   assert.equal(await page.box.inputValue(), 'my words');
-  await page.getByText('Files').click(); await page.getByText('Files').click();
+  assert.equal(await page.getByLabel('Files').isChecked(), false, 'a pick on another version is not shown as made');
+  await page.getByText('Files', { exact: true }).click();
   await page.send();
   await page.getByText('Waiting for the next update').waitFor();
   assert.equal(r.cc.prompts().filter((p) => p.includes('my words')).length, 2, 'one refused by cc, none for the stale one, one delivered');
@@ -136,8 +137,8 @@ test('free HTML, an agent-made component and a picture from a file work, and any
   assert.equal(await page.locator('[data-field=size]').inputValue(), 'XL');
   await page.send();
   await until('the message', () => r.cc.prompts().length);
-  assert.ok(r.cc.prompts()[0].includes('On "A box" in Sketch (free): bigger'), r.cc.prompts()[0]);
-  assert.ok(r.cc.prompts()[0].includes('"Size" (free/size): XL'), r.cc.prompts()[0]);
+  assert.ok(r.cc.prompts()[0].includes('On "A box" in Sketch (free) [written about an earlier version of it]: bigger'), r.cc.prompts()[0]);
+  assert.ok(r.cc.prompts()[0].includes('"Size" (free/size) [written about an earlier version of it]: XL'), r.cc.prompts()[0]);
 });
 
 test('the session dialog opens only when asked, and the page fits a phone', async (t) => {

@@ -75,3 +75,9 @@ test('as a command: it says what is missing, and what it did', async (t) => {
   const out = run('--from', r.from, '--state', r.stateFile, '--data', r.data);
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^Moved "demo"/);
 });
+
+test('an old item with a field that its kind does not know moves, keeps it, and the output names it', async (t) => {
+  const r = await loose(t, { items: { odd: { kind: 'text', version: 1, data: { text: 'shown', remark: 'not shown', extra: 1 } }, steps: { kind: 'plan', version: 1, data: { items: [{ id: 'a', title: 'A', detail: 'kept', owner: 'me' }] } } } });
+  const { unshown } = await r.move(); assert.equal(unshown.length, 2); assert.match(unshown.join('\n'), /odd: .*"remark", "extra"[^]*steps: .*"owner"/);
+  await r.boot(); assert.deepEqual(r.view().items.odd.data, { text: 'shown', remark: 'not shown', extra: 1 });
+});

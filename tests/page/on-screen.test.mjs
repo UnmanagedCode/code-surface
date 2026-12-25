@@ -67,24 +67,32 @@ for (const [what, before, after, first, more] of [
   ['a tick in a part', { x: { kind: 'page', data: { parts: [{ id: 'r', ...rows('Copy') }] } } }, { x: { kind: 'page', data: { parts: [{ id: 'r', ...rows('Original') }] } } }, (p) => p.getByLabel('Tick Copy')],
   ['a box in free HTML', { x: html('keep it') }, { x: html('delete it') }, (p) => p.locator('[data-field=ok]')],
   ['a button of an agent-made component', { x: { kind: 'go' } }, undefined, (p) => p.getByRole('button', { name: 'Keep' }), [{ components: { Go: press('Keep') } }, { components: { Go: press('Delete') } }]],
-]) test(`${what} made on another version is refused, stays, and goes out once the user says that it is still right`, async (t) => {
-  const r = await rig(t); await r.put(before, more?.[0]);
+]) test(`${what} made on another version is not shown as made, is refused, and stays until the user deals with it`, async (t) => {
+  const own = !!more; const r = await rig(t); await r.put(before, more?.[0]);
   const page = await openPage(t, r); await first(page).click(); await confirmed(r);
   await r.put(after, more?.[1]);
-  await page.getByText('This changed after you filled it in').waitFor();
+  await page.getByText('was for an earlier version of this').waitFor();
+  assert.equal(await page.locator(':checked').count(), 0);
   await page.box.fill('go'); await page.send(); await refused(page);
   assert.deepEqual(r.cc.prompts(), []); assert.equal(await page.box.inputValue(), 'go');
-  await page.getByRole('button', { name: 'Still right' }).click(); await page.send();
-  await until('the message', () => r.cc.prompts().length === 1);
+  // What an agent's component would send now cannot be told, so there the user enters it again.
+  assert.equal(await page.getByRole('button', { name: 'Still right' }).count(), own ? 0 : 1);
+  if (own) await page.getByRole('button', { name: 'Delete' }).click(); else await page.getByRole('button', { name: 'Still right' }).click();
+  await page.getByText('was for an earlier version of this').waitFor({ state: 'detached' });
+  await page.send(); await until('the message', () => r.cc.prompts().length === 1);
+  if (what.startsWith('a tick')) assert.match(r.cc.prompts()[0], /: Original$/, 'what goes out is what was on screen when it was confirmed');
 });
 
 test('a change beside what was ticked, answered or typed asks nothing of the user', async (t) => {
-  const both = (words) => ({ kind: 'page', data: { parts: [{ id: 'w', kind: 'text', data: { text: words } }, { id: 'r', ...rows('Copy') }, { id: 'f', kind: 'comment', data: { prompt: `${words}: why?` } }] } });
+  const both = (words) => ({ kind: 'page', data: { parts: [{ id: 'w', kind: 'text', data: { text: words } }, { id: 'r', ...rows('Copy') }, { id: 'f', kind: 'comment', data: { prompt: 'Why?' } }] } });
   const r = await rig(t, { items: { x: both('one') } }); const page = await openPage(t, r);
-  await page.getByLabel('Tick Copy').click(); await page.getByRole('textbox', { name: 'one: why?', exact: true }).fill('because');
-  await r.put({ x: both('two') }); await page.getByText('two', { exact: true }).waitFor();
+  await page.getByLabel('Tick Copy').click(); await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because');
+  await page.getByRole('button', { name: 'Comment on Other' }).click(); await page.getByLabel('Your comment on Other').fill('keep');
+  const next = both('two'); next.data.parts[1].data.rows.push({ id: 'c', name: 'Third' });
+  await r.put({ x: next }); await page.getByText('two', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /Still right|Discard/ }).count(), 0);
   await page.send(); await until('the message', () => r.cc.prompts().length === 1);
-  assert.match(r.cc.prompts()[0], /Copy[^]*"one: why\?" \(x\/f\): because/, 'words go out under what they were written for');
+  assert.ok(!r.cc.prompts()[0].includes('['), r.cc.prompts()[0]);
 });
 
 test('a proposal is saved only by a page on which its example can be seen', async (t) => {
@@ -97,4 +105,57 @@ test('a proposal is saved only by a page on which its example can be seen', asyn
   await page.locator('.proposal').getByText('note: one').waitFor();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await until('the save', () => !r.view().proposals.length);
+});
+
+// Rule: a component may do what it likes with the data and drafts it is given; what was sent, and what other parts get, stays.
+test('a component that sorts, extends or edits what it was given works like any other, and what it holds can be sent', async (t) => {
+  const Rank = `import { useAddress, useDraft } from '@surface/kit';
+export default ({ data }) => { const ref = useAddress(); const [t, setT] = useDraft('ticks', ref); data.title = 'changed'; const rows = data.rows.sort((a, b) => b.score - a.score);
+  const flip = (r) => { const next = t ?? { ref, label: 'Ranking', ids: [], rows: [] }; next.ids.push(r.id); next.rows.push(r.name); setT(next); };
+  return <ul>{rows.map((r) => <li key={r.id}><label><input type="checkbox" checked={!!t?.ids.includes(r.id)} onChange={() => flip(r)} />{r.name}</label></li>)}</ul>; };`;
+  const data = { rows: [{ id: 'low', name: 'Low', score: 1 }, { id: 'mid', name: 'Mid', score: 5 }, { id: 'high', name: 'High', score: 9 }] };
+  const r = await rig(t); await r.put({ list: { kind: 'page', data: { parts: [{ id: 'one', kind: 'rank', data }, { id: 'raw', kind: 'raw', data }] } } }, { components: { Rank, Raw: 'export default ({ data }) => <pre>{data.rows.map((r) => r.id).join()} {data.title}</pre>;' } });
+  const page = await openPage(t, r); await page.getByLabel('High').click(); await page.getByLabel('Low').click(); await confirmed(r);
+  assert.equal((await page.locator('pre').innerText()).trim(), 'low,mid,high'); assert.equal(await page.locator('li').first().innerText(), 'High');
+  assert.equal(await page.locator(':checked').count(), 2);
+  await page.reload(); await page.getByLabel('High').waitFor(); await page.box.fill('hello'); await page.send();
+  await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'hello\n\nTicked in "Ranking" (list/one): High, Low');
+});
+
+// Rule: words count as typed however a component keeps them; no agent has to say so.
+test('text that the user typed in an agent-made form counts as typed, when it is stored by a button too; a value the button chose does not', async (t) => {
+  const Form = (words) => `import { useState } from 'react'; import { useAddress, useDraft } from '@surface/kit';
+export default () => { const ref = useAddress(); const [text, setText] = useState(''); const [, note] = useDraft('fields', ref + '/note'); const [, size] = useDraft('fields', ref + '/size');
+  return <><p>${words}</p><textarea aria-label="Words" value={text} onChange={(e) => setText(e.target.value)} /><button onClick={() => note({ ref: ref + '/note', label: 'Note', value: text.trim() })}>Keep</button><button onClick={() => size({ ref: ref + '/size', label: 'Size', value: 'XL' })}>Big</button></>; };`;
+  const r = await rig(t); await r.put({ f: { kind: 'form' } }, { components: { Form: Form('one') } });
+  const page = await openPage(t, r); await page.getByLabel('Words').fill('mind the gap '); await page.getByRole('button', { name: 'Keep' }).click(); await page.getByRole('button', { name: 'Big' }).click(); await confirmed(r);
+  await r.put(undefined, { components: { Form: Form('two') } }); await page.getByText('two').waitFor();
+  await page.send(); await refused(page); await page.getByRole('button', { name: 'Send without this' }).click();
+  await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], '"Note" (f/note) [written about an earlier version of it]: mind the gap');
+});
+
+// Rule: "Still right" sends what was on screen when it was pressed; what is gone can only be discarded; words can go out marked.
+test('of several ticked rows only those that changed or went lose their tick, by name, and each is dealt with by itself', async (t) => {
+  const table = (...names) => ({ kind: 'table', title: 'Cleanup', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: names.map(([id, name]) => ({ id, name })) } });
+  const r = await rig(t, { items: { x: table(['a', 'Archive the logs'], ['b', 'Zip the rest'], ['c', 'Tell the team']) } }); const page = await openPage(t, r);
+  for (const n of ['Tell the team', 'Archive the logs', 'Zip the rest']) await page.getByLabel(`Tick ${n}`).click();
+  await r.put({ x: table(['a', 'Delete the logs'], ['c', 'Tell the team']) }); await page.getByText('Delete the logs', { exact: true }).waitFor();
+  assert.deepEqual([await page.getByLabel('Tick Delete the logs').isChecked(), await page.getByLabel('Tick Tell the team').isChecked()], [false, true]);
+  const changed = page.getByRole('status').filter({ hasText: '“Archive the logs”' }); const gone = page.getByRole('status').filter({ hasText: '“Zip the rest”' });
+  assert.match(await changed.innerText(), /It now reads “Delete the logs”/); assert.match(await gone.innerText(), /was removed/);
+  assert.equal(await gone.getByRole('button', { name: 'Still right' }).count(), 0);
+  await gone.getByRole('button', { name: 'Discard' }).click(); await changed.getByRole('button', { name: 'Still right' }).click();
+  await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'Ticked in "Cleanup" (x): Delete the logs, Tell the team');
+});
+
+test('a pick on a question that changed is named but not shown; a comment tells quietly that its text changed, and can be confirmed', async (t) => {
+  const doc = (words) => ({ kind: 'page', data: { parts: [{ id: 'db', kind: 'text', title: 'The database', data: { text: words } }] } });
+  const r = await rig(t, { items: { q: { kind: 'choice', data: ask('Archive it').data.parts[1].data }, d: doc('Back it up.') } }); const page = await openPage(t, r);
+  await page.getByLabel('Archive it').click(); await page.getByRole('button', { name: 'Comment on The database' }).click(); const box = page.getByLabel('Your comment on The database'); await box.fill('yes');
+  await r.put({ q: { kind: 'choice', data: ask('DELETE it').data.parts[1].data }, d: doc('Drop it.') }); await page.getByText('You had picked “Archive it”').waitFor();
+  assert.equal(await page.locator(':checked').count(), 0);
+  await box.fill('yes, do that'); await page.getByText('This changed since you wrote about it').waitFor(); // more typing does not make it new
+  await page.getByRole('button', { name: 'Still right' }).click(); await page.getByText('This changed since you wrote about it').waitFor({ state: 'detached' });
+  await page.getByLabel('DELETE it').click(); await page.send(); await until('the message', () => r.cc.prompts().length);
+  assert.match(r.cc.prompts()[0], /\(q\): DELETE it\n\nOn "The database" \(d\/db\): yes, do that$/);
 });

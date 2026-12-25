@@ -21,7 +21,10 @@ const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 /** How the loose files were stamped, which is what the state refers to. */
 const oldStamp = (raw, mtimeMs) => `${createHash('sha1').update(raw).digest('hex').slice(0, 12)}-${mtimeMs}`;
 
-/** Resolves to `{name, items, dropped}`; `dropped` lists what the state said about items that have changed since. */
+/**
+ * Resolves to `{name, items, dropped, unshown}`; `dropped` lists what the state said about items that have changed since,
+ * `unshown` what the items hold that their kinds do not show.
+ */
 export async function moveSurface({ from, state: stateFile, data, workshop: given }) {
   const dir = path.resolve(from); const name = path.basename(dir);
   const refuse = (lines) => { throw new Error(`Nothing was moved.\n${lines.map((l) => `- ${l}`).join('\n')}`); };
@@ -30,7 +33,7 @@ export async function moveSurface({ from, state: stateFile, data, workshop: give
   const target = path.join(path.resolve(data), 'surfaces', name);
   if (fs.existsSync(target)) refuse([`The plugin already has a surface "${name}".`]);
   const meta = readJson(path.join(dir, 'surface.json')); const old = readJson(path.resolve(stateFile));
-  const problems = [];
+  const problems = []; const unshown = [];
 
   // ── What there is ──
   const found = new Map(); // item name → {item, at, was}
@@ -64,7 +67,7 @@ export async function moveSurface({ from, state: stateFile, data, workshop: give
     const updates = createUpdates({ store, workshop, cacheDir, files });
     store.create(name, { title: typeof meta.title === 'string' ? meta.title : name, session: meta.session ?? null });
     for (const [n, { item, at }] of found) {
-      try { await updates.apply(name, { items: { [n]: item } }, { endedAt: at }); } catch (e) { if (!e.details?.problems) throw e; problems.push(...e.details.problems.map(problemLine)); }
+      try { unshown.push(...(await updates.apply(name, { items: { [n]: item } }, { endedAt: at, lenient: true })).notes.map(problemLine)); } catch (e) { if (!e.details?.problems) throw e; problems.push(...e.details.problems.map(problemLine)); }
     }
     if (problems.length) refuse(problems);
     store.patchMeta(name, { order: (meta.order ?? []).filter((n) => found.has(n)), at: fs.statSync(path.join(dir, 'surface.json')).mtimeMs });
@@ -80,7 +83,7 @@ export async function moveSurface({ from, state: stateFile, data, workshop: give
     createStore({ dataDir: path.resolve(data) }); // refuses a store of a newer format
     if (fs.existsSync(target)) refuse([`The plugin already has a surface "${name}".`]);
     fs.renameSync(path.join(aside, 'surfaces', name), target);
-    return { name, items: [...found.keys()], dropped };
+    return { name, items: [...found.keys()], dropped, unshown };
   } finally {
     if (!given) workshop.close();
     fs.rmSync(aside, { recursive: true, force: true });
@@ -93,7 +96,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (!v.from || !v.state || !v.data) { console.error(USAGE); process.exit(2); }
   try {
     const r = await moveSurface(v);
-    console.log(`Moved "${r.name}": ${r.items.join(', ')}.${r.dropped.length ? `\nAnswered or planned before the item changed, so not carried over: ${r.dropped.join(', ')}.` : ''}`);
+    console.log(`Moved "${r.name}": ${r.items.join(', ')}.${r.dropped.length ? `\nAnswered or planned before the item changed, so not carried over: ${r.dropped.join(', ')}.` : ''}${r.unshown.length ? `\nKept, but not shown:\n${r.unshown.map((l) => `- ${l}`).join('\n')}` : ''}`);
     process.exit(0);
   } catch (e) { console.error(e.message); process.exit(1); }
 }

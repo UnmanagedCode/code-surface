@@ -24,8 +24,14 @@ export type PageState = {
   sent: { at: number } | null; notice: { message: string } | null;
 };
 
-/** Item, or `proposal:<id>` → key of the version that is on screen now. */
-export const onScreen = new Map<string, string>();
+const screen = new Map<string, Drawn>(); const watching = new Set<() => void>();
+/** Item, or `proposal:<id>` → the version that is on screen now, as it was sent. */
+export const onScreen = {
+  get: (name: string) => screen.get(name),
+  set(name: string, v: Drawn | null) { if (v) screen.set(name, v); else screen.delete(name); for (const fn of [...watching]) fn(); },
+  subscribe(fn: () => void) { watching.add(fn); return () => { watching.delete(fn); }; },
+  keys: () => Object.fromEntries([...screen].map(([n, v]) => [n, v.key])),
+};
 
 const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, questions: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null };
 let state = EMPTY;

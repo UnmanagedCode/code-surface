@@ -1,3 +1,4 @@
+import { tidy } from '../../../shared/seen.js';
 // What the user has entered and not sent: kept in localStorage per surface, so an update, a reload or a refused
 // submit never loses it. Nothing here talks to the server.
 // Each draft has its own storage entry `{v, rev, at}`, so tabs on one surface never overwrite each other's, and all of
@@ -53,14 +54,14 @@ export const isAnswered = (a: any) => !!(a.picks?.length || a.other?.trim());
 /** Everything that a Send would carry. */
 export function pending(): Pending {
   if (current) return current;
-  const list = (section: Section, keep: (v: any) => boolean) => Object.entries(data[section]).filter(([, e]) => keep(e.v)).sort(([, a], [, b]) => a.at - b.at).map(([id, e]) => ({ ...e.v, key: id, rev: e.rev }));
+  const list = (section: Section, keep: (v: any) => boolean) => Object.entries(data[section]).map(([id, e]) => ({ v: tidy(section, e.v, id) as any, id, e })).filter(({ v }) => v && keep(v)).sort((a, b) => a.e.at - b.e.at).map(({ v, id, e }) => ({ ...v, key: id, rev: e.rev }));
   current = {
     text: data.text['']?.v ?? '',
     textRev: data.text['']?.rev,
-    comments: list('comments', (c) => c.text?.trim()),
+    comments: list('comments', (c) => c.text.trim()),
     answers: list('answers', isAnswered),
     ticks: list('ticks', (t) => t.rows.length),
-    fields: list('fields', (f) => String(f.value ?? '').trim() !== ''),
+    fields: list('fields', (f) => f.value.trim() !== ''),
   };
   return current;
 }

@@ -178,3 +178,15 @@ test('a page that said goodbye, or is no longer heard from, is not open, though 
   await openStream(t, r); assert.equal(await page(), 'open');
   await until('the silent page to be given up', async () => await page() === 'closed', 2000);
 });
+
+// Rule: a worker never sees a refusal, so a field in its item that the kind does not know is told, and the rest is shown.
+test("a whole item from a worker's file is shown with a field that its kind does not know, and the conductor is told once", async (t) => {
+  const r = await rig(t); const item = (words) => r.file('w.json', { kind: 'plan', version: 2, data: { items: [{ id: 'a', title: words, why: 'lost' }], notes: 'x' } });
+  const said = (await r.put({ w: item('One') })).problems.join('\n');
+  assert.match(said, /no field "notes"/); assert.match(said, /no field "why"/);
+  assert.equal(r.view().items.w.data.items[0].title, 'One');
+  item('Two'); await until('the change', () => r.view().items.w.data.items[0].title === 'Two'); await r.quiet();
+  item('Three'); await until('the next change', () => r.view().items.w.data.items[0].title === 'Three');
+  assert.equal((await r.quiet()).problems.length, 0, 'not at every change');
+  assert.match((await r.tool('update_surface', { surface: 'demo', items: { x: { kind: 'text', data: { text: 'x', note: 'mine' } } } })).error, /no field "note"/, "the conductor's own item is refused");
+});

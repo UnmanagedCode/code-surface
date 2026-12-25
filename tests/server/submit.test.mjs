@@ -1,6 +1,7 @@
 // What goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { seenAt } from '../../shared/seen.js';
 import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
@@ -231,19 +232,54 @@ test('a worker session, and a request that is not JSON, are refused', async (t) 
   assert.deepEqual(r.cc.prompts(), []);
 });
 
-// Rule: the server itself refuses what was pressed on a version that is not the one open now.
-test('an answer, tick, field or plan decision that does not name the open version as the one on screen is refused', async (t) => {
-  const table = { kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name: 'Lock-in' }] } };
-  const r = await rig(t, { items: { q: choice(), tbl: table } });
-  await r.cc.turn(() => r.cc.plan(block({ items: { p: plan() } }))); await settle();
-  const { toolUseId } = r.view().plans.p;
-  const inputs = { answers: [{ ref: 'q', picks: ['files'], seen: r.seen('q') }], ticks: [{ ref: 'tbl', label: 'T', rows: ['Lock-in'], ids: ['l'], seen: r.seen('tbl', ['l']) }], fields: [{ ref: 'q', label: 'F', value: 'yes', seen: r.seen('q') }], plan: { action: 'approve', toolUseId, item: 'p' } };
-  const old = r.drawn(); await r.put({ q: choice(), tbl: table }); // the same content, sent again
-  for (const [k, v] of Object.entries(inputs)) {
-    if (k !== 'plan') for (const drawn of [old, {}, undefined]) assert.equal((await r.submit({ [k]: v, drawn })).code, 'STALE', k);
-    else assert.equal((await r.submit({ plan: v, drawn: {} })).code, 'STALE');
-    if (Array.isArray(v)) assert.equal((await r.submit({ [k]: v.map(({ seen: _, ...x }) => x) })).code, 'STALE', `${k} without the version it was made on`);
-  }
+// Rule: the server itself refuses what was pressed on a version that is not the one open now, and names what it holds back;
+// sending the same content again changes nothing for the user.
+const TABLE = (name = 'Lock-in') => ({ kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
+const HTML = (words) => ({ kind: 'html', data: { html: `<input type="checkbox" data-field="ok"> ${words}` } });
+test('an answer, tick or field that was not made on, and sent from, the open version is refused by name; the same content sent again counts as open', async (t) => {
+  const r = await rig(t, { items: { q: choice(), tbl: TABLE(), h: HTML('keep') } });
+  const inputs = { answers: [{ ref: 'q', key: 'q', picks: ['files'], seen: r.seen('q') }], ticks: [{ ref: 'tbl', key: 'tbl', label: 'T', rows: ['Lock-in'], ids: ['l'], seen: r.seen('tbl', ['l']) }], fields: [{ ref: 'h/ok', key: 'h/ok', label: 'F', value: 'yes', seen: r.seen('h/ok') }] };
+  const before = Object.fromEntries(Object.entries({ q: r.seen('q'), tbl: r.seen('tbl', ['l']), h: r.seen('h/ok') }));
+  const refused = async (k, more) => { const v = await r.submit({ text: 'and this', [k]: inputs[k].map((d) => ({ ...d, ...more })) }); assert.equal(v.code, 'STALE', k); assert.deepEqual(v.details.held, [{ section: k, key: inputs[k][0].key }]); };
+  for (const k of Object.keys(inputs)) { await refused(k, { seen: undefined }); await refused(k, { drawn: null }); }
+  await r.put({ q: choice('Which store?', ['SQLite', 'Paper']), tbl: TABLE('Delete all'), h: HTML('delete') });
+  for (const [k, name] of [['answers', 'q'], ['ticks', 'tbl'], ['fields', 'h']]) { await refused(k, {}); await refused(k, { drawn: before[name] }); }
+  await r.put({ q: null, tbl: null, h: null }); for (const k of Object.keys(inputs)) await refused(k, {});
   assert.deepEqual(r.cc.acts(), []);
-  assert.equal((await r.submit(inputs)).ok, true);
+  await r.put({ q: choice(), tbl: TABLE(), h: HTML('keep') });
+  assert.equal((await r.submit(inputs)).ok, true, 'put back as it was, it is what the user looked at');
+});
+
+test('a plan is decided only from a screen that shows its open version; its own content sent again is still that plan', async (t) => {
+  const { r, id, decide } = await planned(t);
+  const old = r.drawn(); await r.put({ p: plan('Other steps') });
+  assert.match((await decide('approve')).error, /no longer the plan/);
+  await r.put({ p: plan() });
+  for (const drawn of [old, {}, undefined]) assert.match((await r.submit({ plan: { action: 'approve', toolUseId: id, item: 'p' }, drawn })).error, /newer version/);
+  assert.deepEqual(r.cc.acts(), []);
+  assert.equal((await decide('approve')).ok, true);
+});
+
+// Rule: words that the user typed are never refused; the conductor is told when what they are about is no longer as it was.
+test('words go out marked when what they were written about has changed or gone, also along with a decision', async (t) => {
+  const page = (one, two) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: one } }, ...(two ? [{ id: 'two', kind: 'text', data: { text: two } }] : [])] } });
+  const { r, decide } = await planned(t); await r.put({ d: page('Back it up', 'Then migrate'), f: { kind: 'comment', data: { prompt: 'Why?' } }, q: choice(), tbl: TABLE() });
+  const { items } = r.view(); const at = (section, d) => ({ ...d, seen: seenAt(section, d, items[d.ref.split('/')[0]]) });
+  const words = { comments: [at('comments', { ref: 'd/one', label: 'one', text: 'yes' }), at('comments', { ref: 'd/two', label: 'two', text: 'good' }), at('comments', { ref: 'tbl/l', label: 'Lock-in', text: 'hm' }), at('comments', { ref: 'tbl/m', label: 'Other', text: 'fine' })],
+    fields: [at('fields', { ref: 'f', label: 'Why?', value: 'because', typed: true })], answers: [at('answers', { ref: 'q', prompt: 'Which store?', picks: [], other: 'Redis' })] };
+  await r.put({ d: page('Drop it'), f: { kind: 'comment', data: { prompt: 'Why not?' } }, q: choice('Which cache?'), tbl: TABLE('Delete all') });
+  assert.equal((await decide('reject', words)).ok, true);
+  const m = r.cc.prompts()[0]; assert.match(m, /^I'd like to revise the plan/);
+  for (const line of ['On "one" (d/one) [written about an earlier version of it]: yes', 'On "two" (d/two) [about something that was removed since]: good', 'On "Lock-in" (tbl/l) [written about an earlier version of it]: hm', 'On "Other" (tbl/m): fine',
+    '"Why?" (f) [written about an earlier version of it]: because', 'My answer to "Which store?" (q) [written about an earlier version of it]: (own answer) Redis']) assert.ok(m.includes(line), `${line}\n— in —\n${m}`);
+  assert.equal(r.view().questions.q.answered, false, 'the new question is not answered by it');
+});
+
+// Rule: whatever a component puts in a draft, it cannot keep the rest from being sent.
+test('a draft of the wrong form holds back itself at most', async (t) => {
+  const r = await rig(t, { items: { a: text('x') } });
+  const v = await r.submit({ text: 'hello', comments: [null, { ref: 'a', label: 'A', text: 7 }], ticks: [{ ref: 'a', label: 'T', key: 'a' }, 'x'], fields: [{ ref: 'a', value: { n: 1 }, key: 'n' }], answers: [{ ref: 'zz', key: 'zz', picks: 'x' }, { ref: 'a', key: 'a', picks: ['x'] }] });
+  assert.equal(v.code, 'STALE'); assert.deepEqual(v.details.held.map((h) => `${h.section} ${h.key}`).sort(), ['answers a', 'answers zz', 'fields n', 'ticks a']);
+  assert.equal((await r.submit({ text: 'hello', comments: [{ ref: 'a', label: 'A', text: 7 }] })).ok, true);
+  assert.equal(r.cc.prompts()[0], 'hello\n\nOn "A" (a): 7');
 });

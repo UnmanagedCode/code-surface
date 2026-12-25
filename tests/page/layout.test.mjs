@@ -43,10 +43,24 @@ test('the text of a wide diagram stays readable, the diagram scrolls in its card
     assert.ok(await inside(page));
     const button = page.locator('.item[data-ref=six]').getByRole('button', { name: 'Enlarge' }); await button.click();
     const large = page.getByRole('dialog', { name: 'Six' }); const first = await letters(large.locator('svg').last());
-    assert.ok(first >= 20, `enlarged: ${first} px`);
-    await large.getByRole('button', { name: 'Larger' }).click(); assert.ok(await letters(large.locator('svg').last()) > first);
+    const all = () => large.locator('svg').last().evaluate((s) => { const b = s.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; });
+    assert.ok(await all() ? first >= 12 : first >= 20, `enlarged: ${first} px`);
+    assert.equal(await all(), width === 1280, 'it opens with all of it in view where that can be read');
+    await large.getByRole('button', { name: 'Fit' }).click(); assert.ok(await all(), 'Fit shows all of it');
+    const fitted = await letters(large.locator('svg').last()); await large.getByRole('button', { name: 'Larger' }).click(); assert.ok(await letters(large.locator('svg').last()) > fitted);
     await page.keyboard.press('Escape'); await large.waitFor({ state: 'hidden' });
   }
+});
+
+test('in a table wider than its card, the button and the box to comment on a row are in view, and so is what is typed', async (t) => {
+  const heads = ['Component', 'Responsibility', 'Failure behaviour', 'Recovery', 'Owner', 'Verification']; const words = 'Restarts automatically after an interruption';
+  const r = await rig(t, { items: { tab: { kind: 'table', data: { tick: true, columns: heads.map((h, i) => ({ id: `c${i}`, label: h })), rows: ['a', 'b'].map((id) => ({ id, label: `Row ${id}`, ...Object.fromEntries(heads.map((_, i) => [`c${i}`, words])) })) } } } });
+  const page = await openPage(t, r, { width: 390 }); const card = await page.locator('.item').boundingBox();
+  const within = async (l) => { const b = await l.boundingBox(); assert.ok(b.x >= card.x && b.x + b.width <= card.x + card.width, `${b.x} to ${b.x + b.width} in ${card.x} to ${card.x + card.width}`); };
+  const button = page.getByRole('button', { name: 'Comment on Row b' }); await within(button); await button.click();
+  const box = page.getByLabel('Your comment on Row b'); await box.fill('A remark that is long enough to need more than one line on a phone.'); await within(box);
+  await page.locator('[data-ref=tab] .overflow-x-auto').evaluate((e) => { e.scrollLeft = 300; }); await within(box); await within(button);
+  assert.ok(await box.evaluate((e) => e.scrollWidth <= e.clientWidth));
 });
 
 test('a short word stays whole in a tight row, and a very long one breaks inside its card, in every built-in kind', async (t) => {
@@ -100,4 +114,29 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
     assert.equal(await page.getByRole('button', { name: /^(Approve|Send)/ }).count(), 0);
   }
   await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('.composer').waitFor();
+});
+
+test('on a finished surface nothing can be entered; reopened, it takes input again and has the drafts', async (t) => {
+  const own = `import { useAddress, useDraft } from '@surface/kit';\nexport default () => { const ref = useAddress(); const [d, set] = useDraft('fields', ref); return <input aria-label="Own" value={d?.value ?? ''} onChange={(e) => set({ ref, label: 'Own', value: e.target.value })} />; };`;
+  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } }, tab: { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Row' }] } }, h: { kind: 'html', data: { html: '<input data-field="size" data-label="Size"><input type="checkbox" data-field="ok">' } } } });
+  await r.put({ o: { kind: 'own' } }, { components: { Own: own } });
+  const page = await openPage(t, r); const fields = { why: page.getByRole('textbox', { name: 'Why?', exact: true }), size: page.locator('[data-field=size]'), row: page.getByLabel('Your comment on Row'), own: page.getByLabel('Own') }; const boxes = [page.getByLabel('Tick Row'), page.locator('[data-field=ok]')];
+  await page.getByRole('button', { name: 'Comment on Row' }).click();
+  for (const [k, f] of Object.entries(fields)) await f.fill(k); for (const b of boxes) await b.click();
+  await page.getByRole('button', { name: 'Point' }).click(); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
+  for (const f of [fields.why, fields.size, fields.row, ...boxes]) assert.ok(await f.isDisabled());
+  await fields.own.fill('changed').catch(() => {}); assert.equal(await fields.own.inputValue(), 'own', "an agent's own field takes nothing either");
+  await page.getByText('Row', { exact: true }).click(); assert.equal(await page.getByLabel('Your comment', { exact: true }).count(), 0, 'pointing ended too');
+  await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('.composer').waitFor();
+  for (const [k, f] of Object.entries(fields)) { assert.equal(await f.inputValue(), k); await f.fill(`${k}!`); } for (const b of boxes) assert.ok(await b.isChecked());
+  await page.send(); await until('the message', () => r.cc.prompts().length); for (const w of ['why!', 'size!', 'row!', 'own!', 'Ticked']) assert.ok(r.cc.prompts()[0].includes(w), w);
+});
+
+test('a list or an object where text is expected is drawn in words, never as code', async (t) => {
+  const v = { list: ['alpha', 'beta'], object: { min: 1, max: { hour: 5, sure: true } } };
+  const r = await rig(t);
+  await r.put({ cmp: { kind: 'compare', data: { criteria: [{ id: 'l', label: 'List' }, { id: 'o', label: 'Object' }], options: [{ id: 'a', title: 'A', values: { l: v.list, o: v.object } }] } }, tab: { kind: 'table', data: { columns: [{ id: 'l', label: 'List' }, { id: 'o', label: 'Object' }], rows: [{ id: 'a', l: v.list, o: v.object }] } }, own: { kind: 'own', data: { v } } }, { components: { Own: `import { Md } from '@surface/kit';\nexport default ({ data }) => <><Md text={data.v.list} /><Md text={data.v.object} /></>;` } });
+  const page = await openPage(t, r);
+  for (const n of ['cmp', 'tab', 'own']) for (const words of ['alpha, beta', 'min: 1, max: (hour: 5, sure: Yes)']) await page.locator(`.item[data-ref=${n}]`).getByText(words).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /\[object|[{}]/);
 });

@@ -95,7 +95,7 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
   return {
     /**
      * `components`: name → `{hash, source}` to compile and load; `known`: other names they may import;
-     * `items`: `[{address, spec, versions}]` to draw. Resolves to `{problems: [{at, message, where?, frame?}], notes: [{at, message}], abouts}`.
+     * `items`: `[{address, spec, versions, lenient}]` to draw; `lenient` tells of a field that a kind does not know, instead of refusing it. Resolves to `{problems: [{at, message, where?, frame?}], notes: [{at, message}], abouts}`.
      */
     tryOut: ({ components = {}, known = [], items = [] }) => queue('tryOut', { components, known, items }),
     /** Writes the stylesheet for a page with these component sources to `file` in the cache. */

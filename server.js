@@ -119,7 +119,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
       surfaces.changed(b.surface);
     } catch (e) {
       if (!STATUS[e.code]) console.error(e);
-      res.status(STATUS[e.code] ?? 500).json({ code: e.code ?? 'ERROR', error: e.message });
+      res.status(STATUS[e.code] ?? 500).json({ code: e.code ?? 'ERROR', error: e.message, ...(e.details ? { details: e.details } : {}) });
     }
   });
   post('open', (s) => surfaces.open(s));

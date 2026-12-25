@@ -72,9 +72,9 @@ async function tryOut(id, { components, known, items, skip }) {
       abouts[name] = m.about ? JSON.parse(JSON.stringify(m.about)) : null;
     } catch (e) { failed.add(name); problems.push({ at, ...explain(e instanceof Error ? e : new Error(String(e)), sources) }); }
   }
-  for (const { address, spec, versions } of items) {
+  for (const { address, spec, versions, lenient } of items) {
     if (Object.keys(versions).some((n) => failed.has(n))) continue; // that component's own problem says it
-    const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip));
+    const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip, lenient ? 'note' : 'refuse'));
     for (const p of drawn.problems) problems.push({ at: p.at, ...explain(p, sources) });
     notes.push(...drawn.notes);
   }

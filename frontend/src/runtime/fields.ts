@@ -7,21 +7,17 @@ export type Fields = { [name: string]: unknown };
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const quoted = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
 
-export function strayField(value: unknown, field: unknown, at = ''): string | null {
+/** One sentence for each thing that is wrong. */
+export function strayFields(value: unknown, field: unknown, at = ''): string[] {
   const here = at || '"data"';
-  if (field === 'any' || value === undefined || value === null) return null;
-  if (field === 'text') return typeof value === 'object' ? `${here} must be text.` : null;
-  if (field === 'flag') return typeof value === 'boolean' ? null : `${here} must be true or false.`;
-  if (Array.isArray(field)) {
-    if (!Array.isArray(value)) return `${here} must be a list.`;
-    for (const [i, v] of value.entries()) { const p = strayField(v, field[0], `entry ${i + 1} of ${here}`); if (p) return p; }
-    return null;
-  }
+  if (field === 'any' || value === undefined || value === null) return [];
+  if (field === 'text') return typeof value === 'object' ? [`${here} must be text.`] : [];
+  if (field === 'flag') return typeof value === 'boolean' ? [] : [`${here} must be true or false.`];
+  if (Array.isArray(field)) return Array.isArray(value) ? value.flatMap((v, i) => strayFields(v, field[0], `entry ${i + 1} of ${here}`)) : [`${here} must be a list.`];
   const { one } = field as { one?: unknown };
-  if (Array.isArray(one)) return one.includes(value) ? null : `${here} must be one of ${quoted(one)}.`;
-  if (!isObject(value)) return `${here} must be an object.`;
+  if (Array.isArray(one)) return one.includes(value) ? [] : [`${here} must be one of ${quoted(one)}.`];
+  if (!isObject(value)) return [`${here} must be an object.`];
   const known = Object.keys(field as Fields); const stray = Object.keys(value).filter((k) => !known.includes(k));
-  if (stray.length) return `${here} has no field ${quoted(stray)}, so it would not be shown. It takes ${quoted(known)}.`;
-  for (const k of known) { const p = strayField(value[k], (field as Fields)[k], at ? `"${k}" in ${at}` : `"${k}"`); if (p) return p; }
-  return null;
+  return [...(stray.length ? [`${here} has no field ${quoted(stray)}, so it would not be shown. It takes ${quoted(known)}.`] : []),
+    ...known.flatMap((k) => strayFields(value[k], (field as Fields)[k], at ? `"${k}" in ${at}` : `"${k}"`))];
 }

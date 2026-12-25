@@ -1,8 +1,8 @@
 // Free HTML without scripts, drawn into the page itself. An input with data-field="name" is a draft like any other.
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAddress } from '@surface/kit';
-import { useStamp } from '@/runtime/kit';
 import * as drafts from '@/state/drafts';
+import { live, stamp, useDrawn, useFinished } from '@/state/inputs';
 export const about = {
   description: 'Fixed HTML, without scripts. An input with `data-field` comes with the next message, named by `data-label`.',
   example: { html: '<p>Size <input data-field="size" data-label="Size"></p>' },
@@ -22,22 +22,25 @@ function show(f: Field, value: string | null) {
 export default function Html({ data }: { data: any }) {
   const ref = useAddress();
   const box = useRef<HTMLDivElement>(null);
-  const stamp = useRef(useStamp()); stamp.current = useStamp();
+  const drawn = useDrawn(); const closed = useFinished();
+  const on = useRef(drawn); on.current = drawn;
   const shown = useRef<Record<string, string | null>>({}); // address → the draft value its inputs show
   const at = (f: Field) => `${ref}/${f.dataset.field}`;
-  const value = (f: Field): string | null => drafts.get('fields', at(f))?.value ?? null;
+  const value = (f: Field): string | null => live('fields', drafts.get('fields', at(f)), on.current)?.value ?? null;
   const fields = () => [...box.current!.querySelectorAll<Field>(FIELDS)];
-  useEffect(() => {
-    box.current!.innerHTML = data.html;
-    shown.current = {};
-    for (const f of fields()) { shown.current[at(f)] = value(f); if (value(f) !== null) show(f, value(f)); }
-  }, [data.html]);
-  // A draft that changed elsewhere: sent, removed from the list, or edited in another tab.
-  useEffect(() => drafts.subscribe(() => {
+  const sync = () => {
     const changed = fields().filter((f) => value(f) !== (shown.current[at(f)] ?? null));
     for (const f of changed) show(f, value(f));
     for (const f of changed) shown.current[at(f)] = value(f);
-  }), []);
+  };
+  useLayoutEffect(() => { // before the page takes note of what is on screen
+    box.current!.innerHTML = data.html;
+    shown.current = {};
+    for (const f of fields()) { f.dataset.input = at(f); f.dataset.label ??= f.dataset.field; if (closed) f.disabled = true; shown.current[at(f)] = value(f); if (value(f) !== null) show(f, value(f)); }
+  }, [data.html, closed]);
+  useEffect(sync, [drawn]); // the same HTML in another version of the item
+  // A draft that changed elsewhere: sent, removed from the list, or edited in another tab.
+  useEffect(() => drafts.subscribe(sync), []);
   useEffect(() => {
     const el = box.current!;
     // The browser's own events: React fires no change event for inputs it did not draw.
@@ -46,7 +49,7 @@ export default function Html({ data }: { data: any }) {
       if (!f) return;
       const v = (f.type === 'checkbox' ? (f.checked ? 'yes' : '') : f.value) || null;
       shown.current[at(f)] = v;
-      drafts.set('fields', at(f), v === null ? null : stamp.current('fields', at(f), { ref: at(f), label: f.dataset.label ?? f.dataset.field, value: v, ...(f.tagName === 'SELECT' || /^(checkbox|radio)$/.test(f.type) ? {} : { typed: true }) }));
+      drafts.set('fields', at(f), stamp('fields', at(f), v === null ? null : { ref: at(f), label: f.dataset.label, value: v }));
     };
     el.addEventListener('input', onInput); el.addEventListener('change', onInput);
     return () => { el.removeEventListener('input', onInput); el.removeEventListener('change', onInput); };

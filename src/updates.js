@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { COMPONENT_RE, componentOf, isBuiltIn, NAME_RE, taken, usesOf } from '../shared/names.js';
 import { componentsIn, eachPart, formProblems, hash, plansOf } from './items.js';
+import { refsOf } from './files.js';
 import { refusal } from './refusals.js';
 
 const NO_LIBRARY = { component: () => null };
@@ -24,9 +25,10 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
   /**
    * `change`: `{title, items, order, components, template}`, as in the tool; `remove` lists items as in a plan block.
    * `endedAt`: when the turn ended that a change seen late belongs to; what is newer than that stays.
+   * `lenient`: a field that a built-in kind does not know is told in `notes`, not refused.
    * Resolves to `{written, removed, plans, notes}`: `plans` is address → stamp, `notes` are problems that did not stop it.
    */
-  async function apply(s, change, { endedAt = null } = {}) {
+  async function apply(s, change, { endedAt = null, lenient = false } = {}) {
     const problems = []; const notes = [];
     const meta = store.meta(s);
     const keep = (name) => store.isNewer(s, name, endedAt);
@@ -100,7 +102,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     }
     if (problems.length) throw refused(problems);
     if (draw.length || Object.keys(build).length) {
-      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions })) });
+      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: lenient || isWorkers(r.item) })) });
       problems.push(...tried.problems);
       notes.push(...tried.notes.filter((n) => specs.has(n.at.split('/')[0])));
     }
@@ -156,6 +158,9 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
   }
   return { apply, prepare, sheetOf, versionsOf, needsBrowser, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }
+
+/** Whether a file holds this item, or a part of it, as a whole. Its writer never sees a refusal, so what it says too much is told. */
+export const isWorkers = (item) => refsOf(item).some((r) => !r.key);
 
 /** One line per problem, with its place. */
 export const problemLine = (p) => `${p.where ?? p.at}: ${p.message}${p.where && p.at && !p.where.startsWith(p.at) ? ` (drawing "${p.at}")` : ''}`;

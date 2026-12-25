@@ -173,7 +173,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
 /** Follows the files of the surfaces in use, and lets a page have changed content once it draws. */
 export function createFollower({ store, files, updates, workshop, surfaces, pages, pollMs = 400, now = Date.now }) {
   const bad = new Map(); // "surface/item" → {key, since, told}
-  const busy = new Set();
+  const busy = new Set(); const told = new Map(); // "surface/item" → what was said of fields that are not shown
   let timer = null;
 
   async function check(s, { force = false } = {}) {
@@ -196,12 +196,12 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
           surfaces.changed(s); continue;
         }
         let problems = next.problems.map((message) => ({ at: name, message }));
-        let versions = r.components;
+        let versions = r.components; let notes = [];
         if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
           const { components } = store.meta(s);
           versions = updates.versionsOf(next.item, components, (n) => store.componentSource(s, n, components[n]));
           const build = Object.fromEntries(Object.entries(versions).map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) }]));
-          ({ problems } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions }] }));
+          ({ problems, notes } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions, lenient: refs.some((x) => !x.key) }] }));
         } else if (bad.get(id)?.key === next.key && !problems.length) ({ problems } = bad.get(id));
         if (store.record(s, name) !== r) continue; // the conductor changed it meanwhile
         if (!problems.length) {
@@ -209,6 +209,9 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
           if (next.waiting && old.key !== 'unread' && !old.waiting) continue;
           bad.delete(id);
           if (JSON.stringify(versions) !== JSON.stringify(r.components)) { store.putRecord(s, name, { ...r, components: versions }); await updates.prepare(s); }
+          const said = notes.map((n) => n.message).join(); // once, not at every change of the file
+          if (said && told.get(id) !== said) surfaces.tell(s, notes);
+          told.set(id, said);
           show();
           continue;
         }

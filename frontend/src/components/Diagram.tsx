@@ -1,5 +1,5 @@
 import { Maximize2 } from 'lucide-react';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@surface/ui';
 import { Gate, Loading, NotReady } from '@/runtime/host';
 import { frame } from '@/state/gate';
@@ -13,7 +13,7 @@ const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 3];
 let n = 0;
 let queue: Promise<void> = Promise.resolve();
 const isDark = () => document.documentElement.classList.contains('dark');
-type Picture = { svg: string; width: number };
+type Picture = { svg: string; width: number; height: number };
 const Svg = ({ p, width }: { p: Picture; width: string }) => <div className="mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:max-w-none!" style={{ width }} dangerouslySetInnerHTML={{ __html: p.svg }} />;
 export default function Diagram({ data }: { data: any }) {
   const gate = useContext(Gate);
@@ -42,7 +42,7 @@ export default function Diagram({ data }: { data: any }) {
         mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', suppressErrorRendering: true });
         const { svg } = await mermaid.render(id, data.mermaid);
         await released();
-        if (on) { setPicture({ svg, width: Number(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/.exec(svg)?.[1]) || 600 }); setFailed(false); }
+        if (on) { const [, w, h] = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)/.exec(svg) ?? []; setPicture({ svg, width: Number(w) || 600, height: Number(h) || 400 }); setFailed(false); }
         wait?.done();
       } catch (e) { document.getElementById(`d${id}`)?.remove(); if (on) { setFailed(true); gate?.fail(e); } }
     });
@@ -55,13 +55,17 @@ export default function Diagram({ data }: { data: any }) {
     {large && picture && <Large p={picture} name={data.caption ?? 'Diagram'} close={() => setLarge(false)} />}</div>;
 }
 function Large({ p, name, close }: { p: Picture; name: string; close: () => void }) {
-  const box = useRef<HTMLDialogElement>(null);
-  const [zoom, setZoom] = useState(ZOOMS.indexOf(1.5));
-  useEffect(() => { box.current!.showModal(); }, []);
+  const box = useRef<HTMLDialogElement>(null); const area = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  /** The zoom at which all of it is on the screen. */
+  const fit = () => { const a = area.current!; const css = getComputedStyle(a); return Math.min((a.clientWidth - 2 * parseFloat(css.paddingLeft)) / p.width, (a.clientHeight - 2 * parseFloat(css.paddingTop)) / p.height, ZOOMS.at(-1)!); };
+  useLayoutEffect(() => { box.current!.showModal(); const all = fit(); setZoom(all >= LEAST ? all : 1.5); }, []);
+  const next = ZOOMS.find((z) => z > zoom + 0.01); const before = ZOOMS.findLast((z) => z < zoom - 0.01);
   return <dialog ref={box} onClose={close} data-ui aria-label={name} className="m-0 h-dvh max-h-none w-screen max-w-none bg-background text-foreground open:flex open:flex-col">
     <header className="flex items-center gap-2 border-b px-3 py-1.5"><strong className="min-w-0 flex-1 truncate text-sm">{name}</strong>
-      <Button type="button" variant="outline" size="icon-sm" aria-label="Smaller" disabled={zoom === 0} onClick={() => setZoom(zoom - 1)}>−</Button>
-      <Button type="button" variant="outline" size="icon-sm" aria-label="Larger" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom(zoom + 1)}>+</Button>
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Smaller" disabled={!before} onClick={() => setZoom(before!)}>−</Button>
+      <Button type="button" variant="outline" size="sm" title="Show all of it" onClick={() => setZoom(fit())}>Fit</Button>
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Larger" disabled={!next} onClick={() => setZoom(next!)}>+</Button>
       <Button type="button" variant="outline" size="sm" onClick={() => box.current!.close()}>Close</Button></header>
-    <div className="min-h-0 flex-1 overflow-auto p-4" tabIndex={0}><Svg p={p} width={`${p.width * ZOOMS[zoom]}px`} /></div></dialog>;
+    <div ref={area} className="min-h-0 flex-1 overflow-auto p-4" tabIndex={0}><Svg p={p} width={`${p.width * zoom}px`} /></div></dialog>;
 }

@@ -1,17 +1,12 @@
 // Draws one item in the version it is in now, and tries out a version that no page has drawn yet.
 import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Button } from '@/components/ui/button';
 import { Draw, Gate, Loading, NotReady, OnScreen, Versions } from '@/runtime/host';
 import { post } from '@/state/api';
 import { loadAll, missing } from '@/state/assets';
-import * as drafts from '@/state/drafts';
 import { createGate, lateGate, type Trial } from '@/state/gate';
-import { usePending } from '@/state/hooks';
 import { onScreen, type Drawn, type ItemState } from '@/state/page';
 import { isPressed, released } from '@/state/press';
-import { seenAt } from '../../../shared/seen.js';
-import { Warn } from './Tag';
 
 const TEXT_FIELD = 'textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])';
 const typingIn = (box: HTMLElement | null) => !!box && !!document.activeElement?.matches(TEXT_FIELD) && box.contains(document.activeElement);
@@ -62,8 +57,8 @@ export const ItemView = memo(function ItemView({ name, item, css, titled }: { na
   useEffect(() => { void shown?.gate?.drawn(); }, [shown]);
   useLayoutEffect(() => {
     if (!shown) return undefined;
-    onScreen.set(name, shown.drawn.key);
-    return () => { onScreen.delete(name); };
+    onScreen.set(name, shown.drawn);
+    return () => { onScreen.set(name, null); };
   }, [name, shown]);
   const body = useMemo(() => shown && <Versions.Provider value={shown.drawn.components}><Gate.Provider value={shown.gate ?? lateGate(name)}>
     <Draw kind={shown.drawn.kind} version={shown.drawn.version} data={shown.drawn.data} title={shown.drawn.title} /></Gate.Provider></Versions.Provider>, [shown]);
@@ -72,7 +67,6 @@ export const ItemView = memo(function ItemView({ name, item, css, titled }: { na
   const title = titled && (shown ? shown.drawn : item).title;
   return <div ref={box}>{title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}
     {item.gap ? <NotReady /> : item.waiting ? <p className="text-sm text-muted-foreground">Waiting for a file to be written.</p> : shown ? <OnScreen.Provider value={on}>{body}</OnScreen.Provider> : <Loading />}
-    {shown && <Changed name={name} drawn={shown.drawn} />}
     {shown && !current && <Newer key={item.key} />}</div>;
 }, (a, b) => a.name === b.name && a.css === b.css && a.titled === b.titled && a.item.key === b.item.key && a.item.unconfirmed === b.item.unconfirmed && a.item.gap === b.item.gap && a.item.waiting === b.item.waiting);
 
@@ -81,12 +75,4 @@ function Newer() {
   const [late, setLate] = useState(false);
   useEffect(() => { const t = setTimeout(() => setLate(true), 1000); return () => clearTimeout(t); }, []);
   return late && <p role="status" className="mt-3 text-sm text-muted-foreground">There is a newer version of this. It appears when you have finished typing here, or in a moment.</p>;
-}
-/** What was ticked or filled in on another version: the server refuses it until the user has looked at it again. */
-function Changed({ name, drawn }: { name: string; drawn: Drawn }) {
-  const p = usePending();
-  const stale = (['ticks', 'fields'] as const).flatMap((section) => p[section].filter((d) => d.item === name && !d.typed).map((d) => ({ section, key: d.key, seen: seenAt(drawn, name, d.ref ?? d.key, d.ids), was: d.seen, label: d.rows ? d.rows.join(', ') : `${d.label}: ${d.value}` }))).filter((d) => d.seen !== d.was);
-  if (!stale.length) return null;
-  const keep = () => { for (const d of stale) drafts.set(d.section, d.key, { ...drafts.get(d.section, d.key), seen: d.seen }); };
-  return <div role="status"><Warn>This changed after you filled it in ({stale.map((d) => d.label).join('; ')}). Check it before you send it. <Button type="button" variant="outline" size="sm" onClick={keep}>Still right</Button></Warn></div>;
 }

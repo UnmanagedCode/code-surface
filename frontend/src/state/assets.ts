@@ -1,5 +1,6 @@
 // The page's stylesheet and the compiled components it draws.
 import * as host from '@/runtime/host';
+import { post } from '@/state/api';
 
 let css = 'styles.css';
 /** Loads the new sheet beside the old one and only then drops the old one, so nothing is ever unstyled. */
@@ -10,7 +11,7 @@ export async function useSheet(next: string | null) {
   const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
   link.dataset.surface = '';
   const ok = await new Promise((r) => { link.onload = () => r(true); link.onerror = () => r(false); old[old.length - 1].after(link); });
-  if (!ok) return link.remove();
+  if (!ok) { link.remove(); void post('note', { message: `The stylesheet ${href} could not be loaded, so the page keeps the one before it.` }).catch(() => {}); return; }
   css = href;
   old.forEach((l) => l.remove());
 }

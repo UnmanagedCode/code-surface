@@ -17,7 +17,7 @@ export function createCcLink({ url, ackTimeoutMs = 10000, baseDelayMs = 300, max
     let down = false;
     sock.addEventListener('open', () => { attempt = 0; link.emit('open'); });
     sock.addEventListener('message', (m) => {
-      let f; try { f = JSON.parse(m.data); } catch { return; }
+      let f; try { f = JSON.parse(m.data); } catch (e) { console.error('dropped a frame from code-conductor that is not JSON:', e.message); return; }
       if (f?.t === 'ack') {
         const p = pending.get(f.reqId);
         if (!p) return;

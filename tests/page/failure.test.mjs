@@ -95,3 +95,10 @@ test('while the plugin is down the list keeps what it had and says so, and it go
   await again(); await page.getByRole('alert').getByText('The plugin cannot be reached').waitFor(); assert.ok(await page.getByText('Demo').isVisible());
   await page.unroute('**/api/surfaces'); await again(); await page.getByRole('alert').waitFor({ state: 'detached' }); assert.ok(await page.getByText('Demo').isVisible());
 });
+
+test('a stylesheet that fails to load leaves the one before it, and the conductor hears of it', async (t) => {
+  const r = await rig(t); const page = await openPage(t, r); await page.route('**/c/page-*.css', (route) => route.abort());
+  await r.put(item, { components: { Clock: good() } }); await page.getByText('Clock is fine').waitFor();
+  const told = await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length ? p.join('\n') : null; });
+  assert.match(told, /stylesheet .*could not be loaded/); assert.equal(await page.evaluate(() => [...document.querySelectorAll('link[data-surface]')].filter((l) => l.sheet).length), 1);
+});

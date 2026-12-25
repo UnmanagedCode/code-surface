@@ -1,0 +1,8 @@
+{
+  "id": "code-surface",
+  "name": "Code Surface",
+  "version": "0.1.0",
+  "pluginApi": 1,
+  "backend": { "start": "npm start", "healthPath": "/health" },
+  "frontend": { "path": "/", "navLabel": "Surface", "category": "Plan & track", "icon": "wand-sparkles" }
+}

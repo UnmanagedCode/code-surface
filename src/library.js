@@ -19,8 +19,13 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
   const root = path.join(dataDir, 'library');
   const scopeDir = (project) => (project ? path.join(root, 'projects', project) : path.join(root, 'all'));
 
+  /** A source of the page as a component of an agent can have it: `@surface/ui` holds what these files hold. */
+  const sourceOf = (f) => fs.readFileSync(path.join(srcDir, f), 'utf8').replace(/@\/(lib\/utils|components\/ui\/[\w-]+)/g, '@surface/ui');
+  /** The kinds whose source is shown: they import only what an agent's component may. */
+  const shown = Object.fromEntries(['MessageBar', 'TopStrip'].map((n) => [n, sourceOf(`components/${n}.tsx`)]));
+
   const imported = [...fs.readdirSync(path.join(srcDir, 'components/ui')).map((f) => ['ui', `components/ui/${f}`]), ['kit', 'runtime/kit.tsx']].map(([type, f]) => {
-    const source = fs.readFileSync(path.join(srcDir, f), 'utf8').replace('@/lib/utils', '@surface/ui'); // as a component of an agent can import it
+    const source = sourceOf(f);
     const names = exportsOf(source);
     return { type, name: path.basename(f, '.tsx'), scope: 'built-in', description: names.join(', '), names, source };
   });
@@ -34,7 +39,7 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
     return { ...e, type, name, scope: project ? 'project' : 'all', components };
   }
   function builtIn(type, name) {
-    if (type === 'component') return isBuiltIn(name) && abouts[name] ? { type, name, scope: 'built-in', ...abouts[name], components: {} } : null;
+    if (type === 'component') return isBuiltIn(name) && abouts[name] ? { type, name, scope: 'built-in', ...abouts[name], components: shown[name] ? { [name]: shown[name] } : {} } : null;
     const dir = path.join(builtInDir, name);
     if (!NAME_RE.test(name) || !fs.existsSync(path.join(dir, 'template.json'))) return null;
     return { type, name, scope: 'built-in', ...readJson(path.join(dir, 'template.json')), guide: fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), components: {} };
@@ -121,7 +126,7 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
       const id = crypto.randomUUID().slice(0, 8);
       store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
       await updates.prepare(s);
-      return { structured: { proposal: id }, text: `Offered on the surface (${id}). Whether the user saved it comes with a later tool answer.` };
+      return { structured: { proposal: id }, text: `Offered (${id}). Whether the user saved it comes with a later tool answer.` };
     },
     /** The user pressed Save on exactly this. The only way into the library. */
     save(s, { id, hash: seen }) {

@@ -31,13 +31,13 @@ export function createTools({ store, surfaces, updates, library, linkOf, pages }
       const s = a.surface ?? active;
       if (!s) {
         const done = store.list().findLast((n) => store.meta(n).session === sid && surfaces.finished(n));
-        throw done ? refusal('FINISHED', `The surface "${done}" is finished. The user can reopen it on its page: ${linkOf(done)}`)
+        throw done ? refusal('FINISHED', `The surface "${done}" is finished. The user can reopen it in the list of surfaces: ${linkOf()}`)
           : refusal('NO_SURFACE', 'This session has no active surface. Name one in "surface", with a "title" to create it.');
       }
       const exists = named(s);
       const { session } = exists ? store.meta(s) : {};
       if (active && active !== s) throw refusal('HAS_SURFACE', `This session is working on the surface "${active}". Finish it first, with finished: true.`, { surface: active });
-      if (exists && session === sid && surfaces.finished(s)) throw refusal('FINISHED', `The surface "${s}" is finished. The user can reopen it on its page: ${linkOf(s)}`);
+      if (exists && session === sid && surfaces.finished(s)) throw refusal('FINISHED', `The surface "${s}" is finished. The user can reopen it in the list of surfaces: ${linkOf()}`);
       if (exists && session !== sid && surfaces.isLive(session) && !surfaces.finished(s)) throw refusal('OTHER_SESSION', `Another running session works on the surface "${s}".`, { session });
       if (!exists && !a.title?.trim()) throw refusal('NO_SURFACE', `There is no surface "${s}". Give a "title" to create it.`);
       if (a.project !== undefined) await library.checkProject(a.project);

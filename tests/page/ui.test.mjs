@@ -2,8 +2,8 @@
 // a page without such a component loads none of it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choice, plan, rig, text, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { choice, plan, text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
 
 const SEVEN = `import { useAddress, useDraft } from '@surface/kit';
 import { Button, Collapsible, CollapsibleContent, CollapsibleTrigger, Popover, PopoverContent, PopoverTrigger, Progress, RadioGroup, RadioGroupItem, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, Tabs, TabsContent, TabsList, TabsTrigger } from '@surface/ui';

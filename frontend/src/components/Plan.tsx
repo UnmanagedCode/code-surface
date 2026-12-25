@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { checkParts, Inline, Md, needList, Part, Parts, useAddress } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { actions } from '@/state/actions';
+import { decide } from '@/state/actions';
 import { useKeys, usePending } from '@/state/entries';
 import { useSurface } from '@/state/page';
 import { Tag, Warn } from './Tag';
@@ -22,7 +22,7 @@ export default function Plan({ data }: { data: any }) {
   const p = usePending();
   const [busy, setBusy] = useState(false);
   const n = p.comments.length + p.answers.length + p.ticks.length + p.fields.length + (p.text.trim() ? 1 : 0);
-  const act = async (action: 'approve' | 'reject') => { setBusy(true); try { await actions.submit({ action, toolUseId: plan!.toolUseId, item, key }); } finally { setBusy(false); } };
+  const act = async (action: 'approve' | 'reject') => { setBusy(true); try { await decide({ action, toolUseId: plan!.toolUseId, item, key }); } finally { setBusy(false); } };
   const doubtful = data.items.filter((i: any) => i.verified !== true).length;
   const off = busy || !plan || !!plan.problem || plan.key !== key;
   const noun = n === 1 ? 'note' : 'notes';

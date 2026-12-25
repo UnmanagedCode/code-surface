@@ -2,11 +2,16 @@
   "description": "Shape an idea: someone has a rough idea and wants to work it out before anything is built.",
   "title": "Shape an idea",
   "order": [
+    "top",
     "now",
     "for-whom",
-    "idea"
+    "idea",
+    "bar"
   ],
   "example": {
+    "top": {
+      "kind": "top-strip"
+    },
     "now": {
       "kind": "text",
       "title": "Where we are now",
@@ -68,6 +73,9 @@
           }
         ]
       }
+    },
+    "bar": {
+      "kind": "message-bar"
     }
   }
 }

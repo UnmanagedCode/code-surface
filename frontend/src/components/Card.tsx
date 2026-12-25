@@ -1,0 +1,29 @@
+// The frame of the built-in kinds: a border, a title, a comment button, and where its files came from.
+import { useContext, useState, type ReactNode } from 'react';
+import { cn } from '@/lib/utils';
+import { Address } from '@/runtime/host';
+import { post } from '@/state/api';
+import { useSurface, type ItemState } from '@/state/page';
+import { useComment } from './CommentBox';
+
+/** As wide as cc's own column, and a little in from the edges of the screen. */
+export const CARD = 'part mx-auto mt-2 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 md:w-[calc(100%-2rem)] md:p-4';
+const when = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
+  const [busy, setBusy] = useState(false);
+  return <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+    {list.map((s) => <span key={s.project + s.system}>{s.unreachable ? `${s.system} cannot be reached. ${s.at ? `Showing what was read at ${when(s.at)}.` : ''}` : `From ${s.project} on ${s.system}, read ${when(s.at)}`}</span>)}
+    <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); post('refresh').catch(() => {}).finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
+}
+
+export function Card({ title, className, children }: { title?: string; className?: string; children?: ReactNode }) {
+  const ref = useContext(Address);
+  const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources } : null; });
+  const name = title ?? item?.title ?? ref;
+  const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
+  return <section className={cn(CARD, className)} data-ref={ref} data-label={name}>{button}
+    {title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}{children}
+    {item?.sources && <Sources list={item.sources} />}
+    {box && <div className="clear-both mt-2" data-ui>{box}</div>}</section>;
+}

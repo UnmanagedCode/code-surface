@@ -5,6 +5,7 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 <!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "[Surface app:". -->
 
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
+- A surface starts empty and shows only the items you send: where you expect input, include a way to send it, such as an item of kind `message-bar`.
 - Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a surface from the kinds it lists.
 - Before you first use a kind, look it up with `search_library({name})`: its example is the format.
 - Send only the items that changed. Keep item names and the ids inside them: comments and drafts hang on them.
@@ -31,7 +32,7 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 Write a component and send it in `components`; use the kind `html` only for fixed content. This one draws items of kind `stops`:
 
 ```tsx
-import { Md, needList, Part, useAddress, useDraft, useKept } from '@surface/kit';
+import { Card, Md, needList, Part, useAddress, useDraft, useKept } from '@surface/kit';
 import { Button, Input } from '@surface/ui';
 
 // Shown by search_library once it is saved.
@@ -39,17 +40,18 @@ export const about = { description: 'Stops along a line.', example: { stops: [{ 
 // What is wrong with the data, or null.
 export const check = (data) => needList(data, 'stops', ['id', 'name']);
 
-export default function Stops({ data }) {
+// Card is the frame of the built-in kinds, with title and comment button. Without it a component has no frame, and `h-full` on its root fills the screen.
+export default function Stops({ data, title }) {
   const [open, setOpen] = useKept('open', true); // like useState, but kept when you change the component
-  return <div>
+  return <Card title={title}>
     <Button variant="outline" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>
     {open && data.stops.map((s) => <Part key={s.id} id={s.id} label={s.name} className="border-l-2 border-primary pl-3">
       <strong>{s.name}</strong><Md text={s.text} /><Remark label={s.name} />
     </Part>)}
-  </div>;
+  </Card>;
 }
-// Part gives its content a comment button and an address. A `fields` draft goes out with the user's next message.
-// Sending clears it: put the value in `data` if the page should keep showing it.
+// Part gives its content a comment button and an address.
+// Sending clears a draft: put the value in `data` if the page should keep showing it.
 function Remark({ label }) {
   const ref = useAddress();
   const [draft, setDraft] = useDraft('fields', ref);
@@ -57,8 +59,29 @@ function Remark({ label }) {
 }
 ```
 
+This one fills the screen, and a press sends at once:
+
+```tsx
+import { SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
+import { Button } from '@surface/ui';
+
+export default function Verdict({ data }) {
+  const [, enter, sendThis] = useDraft('fields', useAddress());
+  const off = useSurface((s) => s.finished || !!s.sent); // one answer is enough here, but sending again before your next update is allowed
+  const press = (value) => { enter({ label: data.question, value }); sendThis(); }; // `send()` from the kit sends all that is queued
+  return <div className="grid h-full place-content-center gap-3 p-6 text-center">
+    <h1 className="text-xl font-semibold">{data.question}</h1>
+    <Button disabled={off} onClick={() => press('Yes')}>Yes</Button>
+    <Button disabled={off} variant="outline" onClick={() => press('No')}>No</Button>
+    <SendStatus />
+  </div>;
+}
+```
+
+- Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
+- Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.
 - Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
-- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`. To change one, send and import your own version.
+- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version.
 - Draw an icon as an inline `<svg>`.
 - Use `window`, `document` and `fetch` in effects and handlers only: they are missing while the component is tried out.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
@@ -66,7 +89,7 @@ function Remark({ label }) {
 
 ```tsx
 import { useEffect, useRef } from 'react';
-import { useColors, useLibrary } from '@surface/kit';
+import { Card, useColors, useLibrary } from '@surface/kit';
 
 export default function Load({ data }) {
   // `lib` holds the module's exports. For a script that sets a global, add `global: 'uPlot'`.
@@ -79,7 +102,7 @@ export default function Load({ data }) {
     const chart = new lib.default({ width: box.current.clientWidth, height: 200, scales: { x: { time: false } }, axes: [axis, axis], series: [{}, { stroke: colors.primary }] }, data.points, box.current);
     return () => chart.destroy();
   }, [lib, data, colors]);
-  return <div>{status}<div ref={box} /></div>; // `status` says that it is loading, or that the download failed
+  return <Card>{status}<div ref={box} /></Card>; // `status` says that it is loading, or that the download failed
 }
 ```
 

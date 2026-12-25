@@ -18,6 +18,6 @@ export function strayFields(value: unknown, field: unknown, at = ''): string[] {
   if (Array.isArray(one)) return one.includes(value) ? [] : [`${here} must be one of ${quoted(one)}.`];
   if (!isObject(value)) return [`${here} must be an object.`];
   const known = Object.keys(field as Fields); const stray = Object.keys(value).filter((k) => !known.includes(k));
-  return [...(stray.length ? [`${here} has no field ${quoted(stray)}, so it would not be shown. It takes ${quoted(known)}.`] : []),
+  return [...(stray.length ? [`${here} has no field ${quoted(stray)}, so it would not be shown. It takes ${known.length ? quoted(known) : 'none'}.`] : []),
     ...known.flatMap((k) => strayFields(value[k], (field as Fields)[k], at ? `"${k}" in ${at}` : `"${k}"`))];
 }

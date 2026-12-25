@@ -1,7 +1,7 @@
 // Keeps the event stream alive. The browser retries transient errors; one that leaves the source CLOSED (a 502 or 503
 // while the backend restarts) it never retries, so that is reopened here. Every connection starts with the whole state.
-import type { PageState } from './page';
-export function openStream(url: () => string, { onState, onStatus }: { onState: (s: PageState) => void; onStatus: (online: boolean) => void }) {
+import type { ServerState } from './page';
+export function openStream(url: () => string, { onState, onStatus }: { onState: (s: ServerState) => void; onStatus: (online: boolean) => void }) {
   let delay = 500; let source: EventSource; let timer: ReturnType<typeof setTimeout>; let closed = false;
   const connect = () => {
     const s = source = new EventSource(url());

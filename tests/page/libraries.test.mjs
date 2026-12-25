@@ -2,8 +2,8 @@
 // The web is a stand-in: requests to https addresses are answered by the test, under the page's real policy.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { rig, text, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
 
 const CHART = `import { useEffect, useState } from 'react';
 import { useAddress, useDraft, useLibrary } from '@surface/kit';

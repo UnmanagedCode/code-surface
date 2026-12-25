@@ -286,7 +286,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
     const done = finished(s); const plans = {};
-    for (const [item, key] of Object.entries(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, onlyText: st.plan.onlyText, key,
+    for (const [item, key] of Object.entries(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, onlyText: st.plan.onlyText, key, decided: !!st.plan.decided,
       problem: done ? DECIDED[st.plan.decided] ?? 'This plan was not decided here.' : t?.live || !row ? planProblem(st, keys, row, t?.ask, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
     const problem = done ? null
       : !link.isOpen() ? 'Reconnecting to code-conductor.'

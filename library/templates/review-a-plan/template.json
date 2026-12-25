@@ -2,12 +2,17 @@
   "description": "Review a plan: a plan needs the user's decision, and comments on its steps.",
   "title": "Review a plan",
   "order": [
+    "top",
     "changed",
     "plan",
     "flow",
-    "risks"
+    "risks",
+    "bar"
   ],
   "example": {
+    "top": {
+      "kind": "top-strip"
+    },
     "changed": {
       "kind": "text",
       "title": "What changed",
@@ -67,6 +72,9 @@
           }
         ]
       }
+    },
+    "bar": {
+      "kind": "message-bar"
     }
   }
 }

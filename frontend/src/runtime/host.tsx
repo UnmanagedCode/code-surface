@@ -12,6 +12,8 @@ export type Module = {
   /** Every field the data may have. The workshop refuses others, so that nothing sent goes missing unseen. */
   fields?: Fields;
   check?: (data: any) => string | null | undefined;
+  /** A built-in kind that is drawn without a card around it. */
+  bare?: boolean;
 };
 export type Spec = { kind: string; data?: any; title?: string };
 
@@ -31,6 +33,9 @@ export const provide = (name: string, hash: string, m: Module) => { made.set(`${
 export const isLoaded = (name: string, hash: string) => made.has(`${name}.${hash}`);
 const moduleOf = (name: string, versions: Record<string, string>) => (versions[name] ? made.get(`${name}.${versions[name]}`) : builtIn.get(name));
 
+/** Whether the page puts a card around an item: only around built-in kinds, and what will be one once its file is there. */
+export const isFramed = (kind?: string) => { const m = kind && builtIn.get(componentOf(kind)); return m ? !m.bare : !kind; };
+
 /** The component and data for a spec, or what is wrong with it. `strict`: a field that a built-in kind does not know is wrong too. */
 export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
   const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
@@ -40,8 +45,8 @@ export function prepare({ kind, data = {} }: Spec, versions: Record<string, stri
   return problem ? { problem: String(problem) } : { View: m.default, data };
 }
 
-const Broken = () => <p role="note" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part doesn't work right now. The conductor has been told.</p>;
-export const Loading = () => <p className="text-sm text-muted-foreground">Loading…</p>;
+const Broken = () => <p role="note" className="stand-in rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part doesn't work right now. The conductor has been told.</p>;
+export const Loading = () => <p className="stand-in text-sm text-muted-foreground">Loading…</p>;
 
 /** A part that fails is replaced by a notice, until its data or component changes; the conductor hears of it. */
 class Boundary extends Component<{ of: unknown; at: string; children: ReactNode }, { failed: boolean; of: unknown }> {

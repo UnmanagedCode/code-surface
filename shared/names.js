@@ -3,7 +3,7 @@ export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** An id inside an item: part of an address, so one word. */
 export const ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/;
 export const COMPONENT_RE = /^[A-Z][A-Za-z0-9]{0,63}$/;
-export const BUILT_IN = ['Compare', 'Idea', 'Plan', 'Page', 'Text', 'Image', 'Diagram', 'Choice', 'Table', 'Comment', 'Html', 'SessionDialog'];
+export const BUILT_IN = ['Compare', 'Idea', 'Plan', 'Page', 'Text', 'Image', 'Diagram', 'Choice', 'Table', 'Comment', 'Html', 'SessionDialog', 'MessageBar', 'TopStrip', 'SaveOffer'];
 
 /** The component that draws a kind: `price-chart` is `PriceChart`. */
 export const componentOf = (kind) => String(kind).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');

@@ -141,3 +141,19 @@ test('every file of @surface/ui is listed once, and found by its name and by the
   for (const name of ['kit', 'Part', 'useDraft']) assert.match((await r.tool('search_library', { name }, { format: 'text' })).text, /^kit kit \(built-in\): .*\nImport from '@surface\/kit'\. Source:\n[^]*export function useDraft/, name);
   assert.equal(matches.filter((m) => m.type === 'kit').length, 1);
 });
+
+// Rule: an agent can start from the bar and the strip; the other kinds are shown without a source it could not use.
+test('the source of message-bar and top-strip is shown and imports only what a component may; the templates hold both', async (t) => {
+  const r = await rig(t); const find = async (name) => (await r.tool('search_library', { name })).matches[0];
+  for (const name of ['message-bar', 'top-strip']) {
+    const m = await find(name); assert.deepEqual([m.type, m.format], ['component', '{}']);
+    assert.deepEqual([...new Set([...m.source.matchAll(/from '([^']+)'/g)].map((x) => x[1]))].filter((s) => !['react', '@surface/kit', '@surface/ui'].includes(s)), [], name);
+    assert.match((await r.tool('search_library', { name }, { format: 'text' })).text, /An item: [^]*\nSource:\nimport /);
+  }
+  for (const name of ['text', 'save-offer', 'choice']) assert.equal((await find(name)).source, '', name);
+  for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) {
+    const { order, items } = JSON.parse((await find(name)).format);
+    assert.deepEqual([items[order[0]], items[order.at(-1)]], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
+  }
+  for (const name of ['send', 'useQueue', 'usePoint', 'openSession', 'finish', 'useSurface', 'Card', 'SendStatus']) assert.ok((await r.tool('search_library', { name })).matches.some((m) => m.name === 'kit'), name);
+});

@@ -1,4 +1,4 @@
-// The surface's state as the backend last streamed it, and the hook that reads a part of it.
+// The surface's state: what the backend last streamed, and what only this page knows. And the hook that reads a part of it.
 import { useRef, useSyncExternalStore } from 'react';
 
 export type Keys = Record<string, string>;
@@ -14,9 +14,9 @@ export type ItemState = {
   /** Files read from another machine. */
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
-export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; problem: string | null };
+export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; /** On this surface. */ decided: boolean; problem: string | null };
 export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
-export type PageState = {
+export type ServerState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
   /** The question's address → what the user answered here, and to which version of it. */
   answered: Record<string, { key: string; said: string }>;
@@ -24,12 +24,48 @@ export type PageState = {
   finished: boolean; problem: string | null; css: string | null;
   sent: { at: number } | null; notice: { message: string } | null;
 };
+/** One entry of the queue: a section of the drafts and the key in it. */
+export type At = { section: 'text' | 'comments' | 'answers' | 'ticks' | 'fields'; key: string; rev?: string };
+/** `decide` answers a plan along with what is sent. */
+export type Decision = { action: 'approve' | 'reject'; toolUseId: string; item: string; key: string };
+/** What did not arrive, or may not have, and why. It is a mark on entries of the queue, each in the version that was sent: an entry
+ *  that has been changed, removed or sent since is no longer marked, whatever else went on. */
+export type Refusal = {
+  id: number; message: string;
+  at: At[];
+  /** Those of `at` that were the reason. */
+  held: At[];
+  /** The decision that did not arrive either. */
+  plan?: Decision;
+  /** The decision was the reason: its plan could not be decided any more. */
+  over?: boolean;
+  /** All that was queued was sent, not a choice of it. */
+  all?: boolean;
+  /** It may have arrived. */
+  unsure?: boolean;
+  /** Something else was sent since, so that `message` is no longer the last word. */
+  later?: boolean;
+};
+export type PageState = ServerState & {
+  /** Whether the page is connected to the plugin. */
+  online: boolean;
+  /** Point mode is on: the next tap names an element to comment on. */
+  point: boolean;
+  /** The draft of the comment that a tap in Point mode opened. */
+  pointed: string | null;
+  /** The session whose page is open beside the surface. */
+  dialog: string | null;
+  refusals: Refusal[];
+  /** How many `SendStatus` are on the page. Without one the page shows a refusal itself. */
+  statuses: { id: string; docked: boolean }[];
+};
 
-const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null };
-let state = EMPTY;
+export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null,
+  online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: [] };
+let state: PageState = EMPTY;
 const listeners = new Set<() => void>();
 export const getState = () => state;
-export function setState(next: PageState) { state = next; for (const fn of listeners) fn(); }
+export function setState(part: Partial<PageState>) { state = { ...state, ...part }; for (const fn of listeners) fn(); }
 
 /** Reads a value from a store and draws again only when its content changes, not its identity. */
 export function useStable<T>(subscribe: (fn: () => void) => () => void, read: () => T): T {

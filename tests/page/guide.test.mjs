@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { rig, settle, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { openPage, rig as withBars } from './browser.mjs';
 
 const root = new URL('../../', import.meta.url);
 const guide = fs.readFileSync(new URL('conventions/use-a-surface.md', root), 'utf8');
@@ -62,7 +62,7 @@ for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`th
 });
 
 test('the skill\'s plan block can be approved', async (t) => {
-  const r = await rig(t);
+  const r = await withBars(t);
   const block = /````markdown\n([\s\S]*?)````/.exec(guide)[1].replace(/^ {2}/gm, '');
   await r.cc.turn(() => r.cc.plan(`# Plan\n\n${block}`)); await settle();
   const page = await openPage(t, r);
@@ -72,11 +72,11 @@ test('the skill\'s plan block can be approved', async (t) => {
   await until('the approval', () => r.cc.prompts().some((p) => p.startsWith('I approve')));
 });
 
-test('the skill\'s components work: the first as a kind of its own, the second with a library from the web', async (t) => {
-  assert.equal(tsx.length, 2);
-  const r = await rig(t);
-  await r.put(undefined, { components: { Stops: tsx[0], Load: tsx[1] } });
-  const v = await r.put({ stops: { kind: 'stops', data: { stops: [{ id: 'a', name: 'Harbour', text: 'Two **minutes**.' }] } }, load: { kind: 'load', data: { points: [[1, 2], [3, 4]] } } });
+test('the skill\'s components work: one as a kind of its own, one that sends a press at once, one with a library from the web', async (t) => {
+  assert.equal(tsx.length, 3);
+  const r = await withBars(t);
+  await r.put(undefined, { components: { Stops: tsx[0], Verdict: tsx[1], Load: tsx[2] } });
+  const v = await r.put({ verdict: { kind: 'verdict', data: { question: 'Go on?' } }, stops: { kind: 'stops', title: 'Line 1', data: { stops: [{ id: 'a', name: 'Harbour', text: 'Two **minutes**.' }] } }, load: { kind: 'load', data: { points: [[1, 2], [3, 4]] } } });
   assert.deepEqual(v.problems, []);
   assert.ok((await r.tool('propose_save', { type: 'component', name: 'stops', description: 'Stops along a line' })).proposal, 'its own example is enough to offer it');
   await r.post('dismiss', { id: r.view().proposals[0].id });
@@ -91,6 +91,7 @@ test('the skill\'s components work: the first as a kind of its own, the second w
   await page.evaluate(() => document.documentElement.classList.toggle('dark'));
   await until('the other colours', async () => await colors() !== light); assert.equal(await colors(), await theme());
   for (const [n, d] of Object.entries({ stops: { stops: [{ name: 'Harbour', text: 'Two **minutes**.' }] } })) assert.deepEqual(await absent(page, n, d), []);
+  await page.getByRole('heading', { name: 'Line 1' }).waitFor(); await page.getByRole('button', { name: 'Comment on Line 1' }).waitFor();
   await page.getByLabel('Remark on Harbour').fill('windy');
   await page.getByRole('button', { name: 'Hide' }).click();
   assert.equal(await page.getByText('Harbour').count(), 0);
@@ -98,7 +99,11 @@ test('the skill\'s components work: the first as a kind of its own, the second w
   assert.equal(await page.getByLabel('Remark on Harbour').inputValue(), 'windy');
   await page.getByRole('button', { name: 'Comment on Harbour' }).click();
   await page.getByLabel('Your comment on Harbour').fill('too far');
+  await page.getByRole('button', { name: 'Yes', exact: true }).click();
+  await until('the answer', () => r.cc.prompts().length);
+  assert.deepEqual(r.cc.prompts(), ['"Go on?" (verdict): Yes'], 'the press goes at once and alone');
+  await until('its buttons to be off', () => page.getByRole('button', { name: 'No', exact: true }).isDisabled());
   await page.send();
-  await until('the message', () => r.cc.prompts().length);
-  assert.match(r.cc.prompts()[0], /windy/); assert.match(r.cc.prompts()[0], /too far/);
+  await until('the message', () => r.cc.prompts().length === 2);
+  assert.match(r.cc.prompts()[1], /windy/); assert.match(r.cc.prompts()[1], /too far/); assert.doesNotMatch(r.cc.prompts()[1], /Go on/);
 });

@@ -20,12 +20,12 @@ async function on(t) {
 }
 const all = (dir) => Object.fromEntries(fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, f)).filter((f) => fs.statSync(f).isFile()).map((f) => [f, fs.readFileSync(f, 'utf8')]));
 
-test('a surface in format 1 is shown as it was left, and its component runs', async (t) => {
+test('a surface in format 1 shows its items and nothing beside them, and its component runs', async (t) => {
   const r = await on(t);
-  const page = await openPage(t, r);
-  for (const s of ['From format 1', 'kept text', 'effects ran', 'Low mark', 'a part', 'You answered:']) await page.getByText(s).first().waitFor();
+  const page = await openPage(t, r, { wait: false });
+  for (const s of ['kept text', 'effects ran', 'Low mark', 'a part', 'You answered:']) await page.getByText(s).first().waitFor();
   assert.deepEqual([r.view().order, r.said('q')], [['a', 'q', 'm', 'p'], 'SQLite']);
-  await page.locator('.proposal').getByText('Offered again').waitFor();
+  assert.deepEqual([await page.locator('[data-dock] *, .proposal').count(), r.view().proposals.length], [0, 1], 'what no item asks for is not there');
   assert.equal(await page.getByText("This part doesn't work").count(), 0);
 });
 

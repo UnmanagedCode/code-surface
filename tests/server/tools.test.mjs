@@ -87,6 +87,8 @@ describe('finishing', () => {
     assert.equal(r.view().finished, true);
     const again = await r.tool('update_surface', { surface: 'demo', items: { a: text('more') } });
     assert.equal(again.code, 'FINISHED');
+    assert.match(again.error, /in the list of surfaces: http:\/\/cc\.internal\/#plugin\/code-surface\/$/, 'the surface itself may have no way to reopen it');
+    assert.match((await r.tool('update_surface', { no_change: true })).error, /in the list of surfaces/);
     assert.equal(r.view().items.a.data.text, 'the result');
     assert.equal((await r.submit({ text: 'x' })).code, 'SESSION');
     assert.equal((await r.tool('update_surface', { surface: 'next', title: 'Next' })).state, 'active');

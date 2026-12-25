@@ -10,7 +10,7 @@ const current = () => new URLSearchParams(location.search).get('s') ?? '';
 function App() {
   const [name, setName] = useState(current);
   useEffect(() => { const on = () => setName(current()); addEventListener('popstate', on); return () => removeEventListener('popstate', on); }, []);
-  const go = (s: string) => { history.pushState(null, '', s ? `?s=${encodeURIComponent(s)}` : '.'); setName(s); };
-  return name ? <Surface key={name} name={name} toList={() => go('')} /> : <List go={go} />;
+  const go = (s: string) => { history.pushState(null, '', `?s=${encodeURIComponent(s)}`); setName(s); };
+  return name ? <Surface key={name} name={name} /> : <List go={go} />;
 }
 createRoot(document.getElementById('root')!).render(<App />);

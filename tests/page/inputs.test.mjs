@@ -2,8 +2,8 @@
 // is never lost and goes out once, marked when what it is about has changed or gone.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
-import { browser, openPage } from './browser.mjs';
+import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { browser, openPage, rig } from './browser.mjs';
 
 const rows = (name, days = 1) => ({ kind: 'table', title: 'Cleanup', data: { tick: true, columns: [{ id: 'name', label: 'Action' }, { id: 'days', label: 'Days' }], rows: [{ id: 'a', name, days }, { id: 'b', name: 'Other', days: 2 }] } });
 const without = (item) => { const v = structuredClone(item); v.data.rows.shift(); return v; };
@@ -109,7 +109,7 @@ describe('a press on something that is replaced before it is let go does nothing
   };
   for (const [what, [before, after, at, made, hows = Object.keys(HOW)]] of Object.entries(WHAT)) for (const how of hows) test(`${what}, by ${how}`, async (t) => {
     for (const replaced of [true, false]) {
-      const r = await rig(t); await before(r); await settle();
+      const r = await rig(t, { offers: true }); await before(r); await settle();
       const context = await (await browser()).newContext({ viewport: { width: 1100, height: 800 }, hasTouch: true }); t.after(() => context.close());
       const page = await openPage(t, r, { context }); await at(page).waitFor(); await newest(page, r); const was = r.cc.prompts().length;
       await HOW[how](page, at(page), async () => { if (replaced) { await after(r); await settle(); } await newest(page, r); });

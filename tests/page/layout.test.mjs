@@ -2,8 +2,8 @@
 // says how things ended and waits for nothing.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { block, choice, plan, rig, settle, text, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { block, choice, plan, settle, text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
 
 const inside = (page) => page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth);
 /** Lines that hold fewer than `least` letters though their cell has a longer word. */
@@ -55,7 +55,7 @@ test('the text of a wide diagram stays readable, the diagram scrolls in its card
 test('in a table wider than its card, the button and the box to comment on a row are in view, and so is what is typed', async (t) => {
   const heads = ['Component', 'Responsibility', 'Failure behaviour', 'Recovery', 'Owner', 'Verification']; const words = 'Restarts automatically after an interruption';
   const r = await rig(t, { items: { tab: { kind: 'table', data: { tick: true, columns: heads.map((h, i) => ({ id: `c${i}`, label: h })), rows: ['a', 'b'].map((id) => ({ id, ...Object.fromEntries(heads.map((_, i) => [`c${i}`, i ? words : `Row ${id}`])) })) } } } });
-  const page = await openPage(t, r, { width: 390 }); const card = await page.locator('.item').boundingBox();
+  const page = await openPage(t, r, { width: 390 }); const card = await page.locator('section.item').boundingBox();
   const within = async (l) => { const b = await l.boundingBox(); assert.ok(b.x >= card.x && b.x + b.width <= card.x + card.width, `${b.x} to ${b.x + b.width} in ${card.x} to ${card.x + card.width}`); };
   const button = page.getByRole('button', { name: 'Comment on Row b' }); await within(button); await button.click();
   const box = page.getByLabel('Your comment on Row b'); await box.fill('A remark that is long enough to need more than one line on a phone.'); await within(box);
@@ -77,7 +77,7 @@ test('a short word stays whole in a tight row, and a very long one breaks inside
   for (const width of [390, 1280]) {
     const page = await openPage(t, r, { width }); await page.locator('.n').waitFor();
     assert.deepEqual(await broken(page.locator('.n')), []);
-    const out = await page.locator('.item').evaluateAll((all) => all.flatMap((card) => { const edge = card.getBoundingClientRect(); const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT); const bad = new Set();
+    const out = await page.locator('section.item').evaluateAll((all) => all.flatMap((card) => { const edge = card.getBoundingClientRect(); const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT); const bad = new Set();
       while (walk.nextNode()) { const e = walk.currentNode; if (!e.data.includes('xxx')) continue; const g = document.createRange(); g.selectNodeContents(e); for (const b of g.getClientRects()) if (b.right > edge.right + 1 && !e.parentElement.closest('.overflow-x-auto')) bad.add(`${card.dataset.ref}: ${e.parentElement.outerHTML.slice(0, 90)}`); }
       return [...bad]; }));
     assert.deepEqual(out, [], `at ${width} px`);
@@ -89,7 +89,7 @@ test('a long button label wraps inside its card', async (t) => {
   const label = `Watch the worker that is moving the old invoices ${'x'.repeat(60)}`;
   const r = await rig(t, { items: { s: { kind: 'session-dialog', data: { label } } } });
   const page = await openPage(t, r, { width: 390 });
-  const button = await page.getByRole('button', { name: label }).boundingBox(); const card = await page.locator('.item').boundingBox();
+  const button = await page.getByRole('button', { name: label }).boundingBox(); const card = await page.locator('section.item').boundingBox();
   assert.ok(button.x >= card.x && button.x + button.width <= card.x + card.width, `${button.x + button.width} of ${card.x + card.width}`);
   assert.ok(await page.getByRole('button', { name: label }).evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight), 'the label is inside the button');
 });

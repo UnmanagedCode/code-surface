@@ -2,8 +2,8 @@
 // conductor hears of it, with the place in the source. What the workshop refuses never replaces what works.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { rig, settle, sleep, text, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { settle, sleep, text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
 
 const NOTICE = "This part doesn't work right now. The conductor has been told.";
 const good = (word = 'fine') => `export default function Clock() { return <p>Clock is ${word}</p>; }`;

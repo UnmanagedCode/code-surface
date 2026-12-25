@@ -7,12 +7,43 @@ import { useLibrary } from '@/runtime/library';
 import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
 import { Address, Draw } from '@/runtime/host';
-import { useEntry } from '@/state/entries';
+import * as drafts from '@/state/drafts';
+import { queued, type Entry } from '@/state/actions';
+import { useEntry, usePending } from '@/state/entries';
+import { getState, setState, useSurface as readSurface, type PageState } from '@/state/page';
 import { useComment } from '@/components/CommentBox';
 import { ID_RE } from '../../../shared/names.js';
 
 /** `<Draw kind data title />` draws another kind in place; `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
+
+/** `<Card title>`: the frame of the built-in kinds, with a title and a comment button. In a layout of your own, `className` changes its width and margins. */
+export { Card } from '@/components/Card';
+/** `<SendStatus />` says what became of what the user sent: refused and why, with a way to send it after all, or on its way.
+ *  Put it where the user presses. Without one on the surface, the page shows a refusal over its bottom edge. */
+export { SendStatus } from '@/components/SendStatus';
+/** `send()` sends everything queued as one message; `send((entry) => …)` only the entries of `useQueue` for which it returns true, and the rest stays queued.
+ *  Resolves to whether it went; if not, all of it is still queued. To send one press at once, enter it with `useDraft` and call `send((e) => e.ref === ref)`. */
+export { send } from '@/state/actions';
+/** `finish()` and `reopen()` the surface; `showList()` goes to the list of surfaces.
+ *  `openSession(id)` opens a session's own page beside the surface: a worker's, or without `id` yours; `openSession(null)` closes it. */
+export { finish, openSession, reopen, showList } from '@/state/actions';
+
+/** Reads the surface's state: `useSurface((s) => s.title)`. Of use are `title`, `session`, `finished`, `online` (connected to the plugin),
+ *  `sent` (`{ at }` from a send until you update the surface), `dialog` (the session that is open beside it) and `items`. */
+export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read);
+
+/** What the user entered and has not sent: `{ text, setText, entries }`. `text` is the message they are writing; it is also an entry, with the section "text".
+ *  An entry is `{ section, key, ref, label, says, old, held, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
+ *  `old`: that has changed since; `held`: it is why the last send was refused. */
+export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[] } {
+  const { text } = usePending();
+  readSurface((s) => [s.failure, s.finished, Object.values(s.items).map((i) => i.keys)]); // what `queued` judges by
+  return { text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: queued() };
+}
+
+/** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
+export const usePoint = (): [boolean, (on: boolean) => void] => [readSurface((s) => s.point), (on) => { if (!getState().finished) setState({ point: on }); }];
 
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);

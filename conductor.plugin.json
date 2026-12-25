@@ -32,7 +32,7 @@
             "title": {
               "type": "string",
               "minLength": 1,
-              "description": "Shown to the user. Required for a new surface."
+              "description": "Shown in the list of surfaces and by `top-strip`. Required for a new surface."
             },
             "items": {
               "type": "object",
@@ -330,7 +330,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "description": "One template, kind or `@surface/ui` component."
+              "description": "One template or kind, or a component of `@surface/ui` or `@surface/kit`."
             },
             "project": {
               "type": "string",
@@ -391,7 +391,7 @@
       },
       {
         "name": "propose_save",
-        "description": "Offer the user a component or template for the library. It appears on the surface; nothing is saved until they choose Save.",
+        "description": "Offer the user a component or template for the library. An item of kind `save-offer` shows it; nothing is saved until they choose Save.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",

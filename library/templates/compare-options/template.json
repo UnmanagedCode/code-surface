@@ -2,11 +2,16 @@
   "description": "Compare options: choose between alternatives that are already known.",
   "title": "Compare options",
   "order": [
+    "top",
     "deciding",
     "options",
-    "pick"
+    "pick",
+    "bar"
   ],
   "example": {
+    "top": {
+      "kind": "top-strip"
+    },
     "deciding": {
       "kind": "text",
       "title": "What is being decided",
@@ -65,6 +70,9 @@
           }
         ]
       }
+    },
+    "bar": {
+      "kind": "message-bar"
     }
   }
 }

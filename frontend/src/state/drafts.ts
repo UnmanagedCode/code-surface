@@ -69,6 +69,7 @@ const typedOn = (now: unknown, was: string) => { const more = String(now ?? '').
 /** Clears what was sent, in any tab. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole. */
 export function clearSent(sent: Pending) {
   for (const [section, id, rev, was] of [['text', '', sent.textRev, sent.text], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev, e.text ?? e.value]))] as [Section, string, string | undefined, string | undefined][]) {
+    if (!rev) continue; // it was not sent
     if (data[section][id]) try { if (localStorage.getItem(keyOf(section, id))) reread(keyOf(section, id)); } catch { /* storage is blocked */ }
     const now = data[section][id];
     if (!now) continue;

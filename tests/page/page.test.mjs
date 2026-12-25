@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { openPage } from './browser.mjs';
-import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
+import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
 
 const table = { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'cost', label: 'Cost' }], rows: [{ id: 'a', name: 'Alpha', cost: 10 }, { id: 'b', name: 'Beta', cost: 9 }] } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -390,7 +390,7 @@ test('layout: a narrow tick column, header and cells on the same side, options o
 
 test('small things: the title of the list, a confirmation of Save, focus in a comment that was opened, a word with a dash, a long refusal on a phone, and a plan whose text alone changed', async (t) => {
   const long = Array.from({ length: 9 }, (_, i) => ({ id: `r${i}`, name: `USB-C ${i} ${'and a rather long name '.repeat(6)}`, note: 'USB-C' })); const table = (rows) => ({ kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'note', label: 'Note' }], rows } });
-  const r = await rig(t, { items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block({ items: { p: plan() } })}`));
+  const r = await rig(t, { offers: true, items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block({ items: { p: plan() } })}`));
   await present('First.'); await settle(); await present('Second.'); await settle(); await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description: 'A note', example: {} });
   const page = await openPage(t, r, { width: 390 });
   await page.getByText('its full text changed').waitFor();

@@ -10,3 +10,6 @@ export * as Table from './Table';
 export * as Comment from './Comment';
 export * as Html from './Html';
 export * as SessionDialog from './SessionDialog';
+export * as MessageBar from './MessageBar';
+export * as TopStrip from './TopStrip';
+export * as SaveOffer from './SaveOffer';

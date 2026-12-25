@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { rig, text, until } from '../rig.mjs';
-import { openPage } from './browser.mjs';
+import { rig as plain, settle, text, until } from '../rig.mjs';
+import { openPage, rig } from './browser.mjs';
 
 const STAMP = (body = '') => `import { useEffect } from 'react';\nexport const about = { description: 'A stamp', example: { word: 'example word' } };\nexport default function Stamp({ data }) { useEffect(() => { ${body} }, []); return <b>{data.word}</b>; }`;
 const saved = (r) => fs.existsSync(path.join(r.data, 'library'));
 
 test('the card shows the example and for whom it is; it can be commented on, declined and saved', async (t) => {
-  const r = await rig(t, { items: { a: text('hello') } });
+  const r = await rig(t, { offers: true, items: { a: text('hello') } });
   await r.put(undefined, { components: { Stamp: STAMP() } });
   const page = await openPage(t, r);
   const offer = () => r.tool('propose_save', { type: 'component', name: 'Stamp', description: 'Marks what is done' });
@@ -33,7 +33,7 @@ test('the card shows the example and for whom it is; it can be commented on, dec
 
 // Rule: a component is saved with an example only if it draws a kind; a file of parts is saved as it is.
 test('a file that only exports parts is offered by their names, saved, found, and used on a new surface', async (t) => {
-  const r = await rig(t); const { source } = (await r.tool('search_library', { name: 'tabs' })).matches[0];
+  const r = await rig(t, { offers: true }); const { source } = (await r.tool('search_library', { name: 'tabs' })).matches[0];
   await r.put(undefined, { components: { MyTabs: source } }); const page = await openPage(t, r);
   assert.match((await r.tool('propose_save', { type: 'component', name: 'MyTabs', description: ' ' })).error, /what it is for/);
   assert.ok((await r.tool('propose_save', { type: 'component', name: 'MyTabs', description: 'Folders with squared corners' })).proposal);
@@ -49,17 +49,30 @@ test('a file that only exports parts is offered by their names, saved, found, an
 });
 
 test('the card of a template shows its guide, which Save stores with it', async (t) => {
-  const r = await rig(t); const page = await openPage(t, r);
+  const r = await rig(t, { offers: true }); const page = await openPage(t, r);
   await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask **what** to measure.', example: { a: text('example') } });
   await page.locator('.proposal').getByText('Ask what to measure.').waitFor();
 });
 
 test('an offer whose example fails in the browser shows the notice, is told, and the page goes on', async (t) => {
-  const r = await rig(t, { items: { a: text('hello') } });
+  const r = await rig(t, { offers: true, items: { a: text('hello') } });
   await r.put(undefined, { components: { Stamp: STAMP('null.x;') } });
   const page = await openPage(t, r);
   await r.tool('propose_save', { type: 'component', name: 'Stamp', description: 'x' });
   await page.locator('.proposal').getByText("This part doesn't work right now").waitFor();
   assert.match((await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length && p; })).join(), /Stamp\.tsx:3/);
   assert.ok(await page.getByText('hello').isVisible());
+});
+
+// Pins: where an offer shows is the conductor's to say, and what is only an example takes nothing from the page.
+test('an offer shows only where a save-offer item is; the bar in the example of a template does not hide what the page says', async (t) => {
+  const r = await plain(t, { items: { a: text('hello') } }); const page = await openPage(t, r, { wait: false }); await page.getByText('hello').waitFor();
+  const example = { b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask.', example });
+  await settle(); assert.equal((await page.locator('body').innerText()).trim(), 'hello');
+  await r.put({ offers: { kind: 'save-offer' } }); const card = page.locator('.proposal'); await card.locator('.composer').waitFor();
+  const inside = await card.evaluate((c) => { const o = c.getBoundingClientRect(); return [...c.querySelectorAll('.top, .composer')].every((e) => { const b = e.getBoundingClientRect(); return b.top >= o.top && b.bottom <= o.bottom && b.right <= o.right; }); }); assert.ok(inside, 'its bars stay in the example');
+  await r.cc.turn(r.quiet); await settle(); r.cc.set({ status: 'turn' }); r.cc.end({ isError: true, subtype: 'error_during_execution' });
+  await page.locator('.message').getByText('The last turn failed').waitFor();
+  await card.getByRole('button', { name: 'Save', exact: true }).click(); await card.waitFor({ state: 'detached' }); await page.getByText('Saved “measure” for all projects.').waitFor();
 });

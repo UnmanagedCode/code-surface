@@ -153,8 +153,9 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
     /** The surface this session works on now, or null. */
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
     takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
-    /** Whether the session is idle and something here is for the user to decide. */
-    waitsForUser: (s) => tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0,
+    /** Every surface for the list of them, the one changed last first. `waits`: the session is idle and something here is for the user to decide. */
+    list: () => store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: finished(s), waits: tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0, running: !!rowOf(store.meta(s).session),
+      at: Math.max(store.meta(s).at, ...[...store.records(s).values()].map((r) => r.at)) })).sort((a, b) => b.at - a.at),
     async open(s) {
       known(s);
       update(s, (st) => { st.openedAt = Date.now(); });

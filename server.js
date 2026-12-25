@@ -65,10 +65,7 @@ export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollM
     if (!f) return res.status(404).type('text').send('not found');
     return file(res, path.dirname(f), path.basename(f), { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'x-content-type-options': 'nosniff' });
   });
-  app.get('/api/surfaces', (_, res) => res.set('cache-control', 'no-store').json({
-    surfaces: store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: surfaces.finished(s), waits: surfaces.waitsForUser(s), running: surfaces.isLive(store.meta(s).session), at: Math.max(store.meta(s).at, ...[...store.records(s).values()].map((r) => r.at)) })).sort((a, b) => b.at - a.at),
-    unreadable: store.unreadable(),
-  }));
+  app.get('/api/surfaces', (_, res) => res.set('cache-control', 'no-store').json({ surfaces: surfaces.list(), unreadable: store.unreadable() }));
   app.get('/api/events', (req, res) => {
     const s = String(req.query.s ?? '');
     if (!store.exists(s)) return res.status(404).json({ code: 'NO_SURFACE', error: `There is no surface called "${s}".` });

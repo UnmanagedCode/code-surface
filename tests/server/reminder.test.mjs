@@ -1,8 +1,8 @@
 // Rule: a turn ends with an update or "no change", or the conductor gets one reminder; an ask of cc that the surface does
-// not show is reminded too. Nothing is ever sent over an ask that it does show: to cc, a reminder would settle it.
+// not show is reminded too, once. Nothing is sent while an ask that it does show waits: the next step is the user's.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { MARKER } from '../../src/surfaces.js';
+import { MARKER, REMIND_TIMEOUT_MS } from '../../src/surfaces.js';
 import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };
@@ -19,6 +19,45 @@ test('a silent turn gets one reminder, marked as not from the user; a second sil
   await until('the notice', () => r.view().notice); await settle();
   assert.equal(r.cc.prompts().length, 1);
   r.cc.echo('go'); await r.cc.turn('Done.'); await reminded(r, 2);
+});
+
+test("a reminder goes out as the plugin's own message, and what the user sends as the user's", async (t) => {
+  const r = await started(t);
+  await r.cc.turn('Done.'); await reminded(r); await r.cc.turn(r.quiet);
+  assert.equal((await r.submit({ text: 'go on' })).status, 200);
+  assert.deepEqual(r.cc.frames.filter((f) => f.t === 'prompt').map((f) => f.plugin), ['code-surface', undefined]);
+});
+
+/** Answers the reminders in the place of cc, and counts them. */
+const answering = (r, fn) => { const got = { n: 0 }; r.cc.hooks.http = (req) => (req.url === '/mcp/tools/send_prompt' ? (got.n++, fn()) : null); return got; };
+for (const [what, answer] of Object.entries({
+  'refused by the tool, which is a 200': { body: { ok: false, code: 'OVERAGE_STOPPED_UNARMED', reason: 'the limit is reached' } },
+  'refused by a cc that does not know the argument': { status: 400, body: { ok: false, code: 'ARGS_INVALID', reason: 'the limit is reached' } },
+})) test(`a reminder that was ${what}: the page says so, nothing goes out another way, and the question is reminded about later`, async (t) => {
+  const r = await started(t); const got = answering(r, () => answer);
+  await r.cc.turn(r.quiet, () => r.cc.ask([STORE]));
+  await until('the notice', () => /could not be sent.*the limit is reached/.test(r.view().notice?.message)); await settle();
+  assert.equal(got.n, 1); assert.deepEqual(r.cc.prompts(), []);
+  r.cc.hooks.http = null;
+  await r.cc.wake(r.quiet); await settle(); await r.cc.wake(r.quiet); await reminded(r);
+  assert.match(r.cc.prompts()[0], /ended on a question/);
+});
+test('a reminder that cc does not confirm in time is not sent again; the page says that it may not have arrived', async (t) => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms) => timeout(ms === REMIND_TIMEOUT_MS ? 50 : ms));
+  const r = await started(t); const got = answering(r, () => new Promise(() => {}));
+  await r.cc.turn(r.quiet, () => r.cc.ask([STORE]));
+  await until('the notice', () => /may not have arrived/.test(r.view().notice?.message));
+  for (let i = 0; i < 2; i++) { await r.cc.wake(r.quiet); await settle(); }
+  assert.equal(got.n, 1); assert.deepEqual(r.cc.prompts(), []);
+});
+test('what the user sends while a reminder is on its way goes out after it', async (t) => {
+  const r = await started(t); let release; const held = new Promise((done) => { release = done; });
+  const got = answering(r, () => held);
+  await r.cc.turn('Done.'); await until('the reminder', () => got.n);
+  const sent = r.submit({ text: 'go on' }); await settle(); assert.deepEqual(r.cc.prompts(), []);
+  release({ body: { sessionId: 'sess1', status: 'turn' } });
+  assert.equal((await sent).status, 200); assert.deepEqual(r.cc.prompts(), ['go on']);
 });
 
 describe('one fact decides: whether the conductor called the tool, or presented a block, since the last turn ended', { concurrency: 8 }, () => {
@@ -99,6 +138,17 @@ describe('an ask that cc waits on', { concurrency: 8 }, () => {
     await r.cc.wake(() => r.put({ q: choice('Which queue?') })); await reminded(r);
     assert.match(r.cc.prompts()[0], /ended on a question/);
   });
+  test('an unshown question is reminded about once, though cc still waits on it, also after a restart; the next one is reminded about again', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(() => ASKS['a question'][1](r)); await reminded(r);
+    await r.cc.turn(() => r.put({ q: choice('Where do we keep it?') })); await settle();
+    assert.equal(r.cc.row.awaitingUser, 'question');
+    await r.cc.wake(r.quiet); await settle();
+    await r.stop(); await r.boot(); await settle(); await r.cc.wake(r.quiet); await settle();
+    assert.equal(r.cc.prompts().length, 1); assert.equal(r.view().notice, null);
+    await r.cc.wake(r.quiet, () => r.cc.ask([{ ...STORE, question: 'Which cache?' }])); await reminded(r, 2);
+    assert.match(r.cc.prompts()[1], /ended on a question/);
+  });
   test('a plan that was settled within its own turn is not reminded', async (t) => {
     const r = await rig(t);
     await r.cc.turn(() => r.put({ a: text('x') }), () => r.cc.plan('# Unshown'), () => r.cc.echo('go ahead'), 'Done.'); await settle();
@@ -106,7 +156,7 @@ describe('an ask that cc waits on', { concurrency: 8 }, () => {
   });
 });
 
-// A reminder is itself a message to cc, so it goes out only to an idle session whose last turn it is about.
+// A reminder starts a turn, so it goes out only to an idle session whose last turn it is about.
 describe('no reminder', { concurrency: 8 }, () => {
   test('once a new turn has started, also during the very last look at the session', async (t) => {
     const r = await started(t);

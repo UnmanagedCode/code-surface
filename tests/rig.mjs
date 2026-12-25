@@ -20,6 +20,8 @@ export const GRACE = 60;
 /** Longer than the app waits before it judges a finished turn. */
 export const settle = () => sleep(GRACE + 180);
 
+const json = async (req) => { let s = ''; for await (const c of req) s += c; return JSON.parse(s); };
+
 export async function startCc() {
   // `ring`: how many of the latest events a snapshot holds.
   const cc = { ring: Infinity, frames: [], events: [], sockets: new Set(), hooks: {}, n: 0, others: [] };
@@ -31,14 +33,21 @@ export async function startCc() {
     if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
     if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events.slice(-500), hasMore: false, nextBefore: 0 }));
     if (cc.others.some((o) => req.url.startsWith(`/api/instances/${o.id}/events`))) return res.end(JSON.stringify({ events: [], hasMore: false, nextBefore: 0 }));
+    if (req.method === 'POST' && req.url === '/mcp/tools/send_prompt') {
+      const { sessionId, text, plugin } = await json(req);
+      if (sessionId !== row.sessionId || row.status === 'exited') return res.end(JSON.stringify({ ok: false, code: 'SESSION_NOT_LIVE', reason: 'no such live session' }));
+      cc.frames.push({ t: 'prompt', text, plugin }); // beside the socket's frames, so that `prompts` and `acts` keep the order
+      cc.echo(text, plugin ? { author: `plugin:${plugin}` } : {});
+      return res.end(JSON.stringify({ sessionId, status: 'turn' }));
+    }
     res.statusCode = 404; return res.end('{}');
   });
   const wss = new WebSocketServer({ server, path: '/ws' });
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
-  /** A user message, whoever typed it: as cc does, it clears what the session was waiting for, unless cc wrote it itself. */
-  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', ...(/^(\[\[cc:|✅ CodeConductor has restarted)/.test(text) ? {} : { awaitingUser: null, awaitingUserSource: null }) }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
+  /** A message to the session: as cc does, it clears what the session was waiting for, unless cc or a plugin's backend wrote it. */
+  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', ...(extra.author?.startsWith('plugin:') || /^(\[\[cc:|✅ CodeConductor has restarted)/.test(text) ? {} : { awaitingUser: null, awaitingUserSource: null }) }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
   // As cc's correlator: the first message that opens like an answer to the latest question is stamped with it.
   const pairing = (text) => {
     const ask = cc.events.findLast((e) => e.kind === 'user_question');
@@ -84,6 +93,7 @@ export async function startCc() {
   };
   /** One whole turn: strings are said, functions act. */
   cc.turn = async (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') await p(); else cc.say(p); return cc.end(); };
+  /** Every message that reached the session: the user's over the socket, the plugin's own over HTTP. */
   cc.prompts = () => cc.frames.filter((f) => f.t === 'prompt').map((f) => f.text);
   /** The frames that act on the session, in order. */
   cc.acts = () => cc.frames.filter((f) => f.t === 'prompt' || f.t === 'mode').map((f) => (f.t === 'mode' ? `mode:${f.mode}` : 'prompt'));

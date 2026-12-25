@@ -9,6 +9,8 @@ import { problemLine } from './updates.js';
 import { placeIn } from './workshop/positions.js';
 
 export const MARKER = '[Surface app: automatic message, not from the user]';
+/** How long cc may take to confirm a reminder. */
+export const REMIND_TIMEOUT_MS = 10_000;
 const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
 const isAsk = (ev) => (ev.kind === 'plan_request' || (ev.kind === 'user_question' && Array.isArray(ev.questions))) && !ev.parentToolUseId;
 const isPlan = (ev) => ev.kind === 'plan_request';
@@ -30,6 +32,15 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     const r = await fetch(`${ccUrl}${p}`, { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw refusal('OFFLINE', `code-conductor answered ${r.status}`);
     return r.json();
+  };
+  /** Sends the session a message as this plugin's own. Code `UNSURE`: it may have arrived, so it must not be sent again. */
+  const sendAsPlugin = async (sessionId, text) => {
+    let r; let out;
+    try {
+      r = await fetch(`${ccUrl}/mcp/tools/send_prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(REMIND_TIMEOUT_MS), body: JSON.stringify({ sessionId, text, plugin: 'code-surface' }) });
+      out = await r.json();
+    } catch (e) { throw refusal('UNSURE', `code-conductor did not confirm it: ${e.message}`); }
+    if (!r.ok || out?.ok === false) throw refusal('REFUSED', `code-conductor refused: ${out?.reason ?? out?.code ?? r.status}`); // a refusal of the tool itself is a 200
   };
   const locked = (key, fn) => {
     const run = (locks.get(key) ?? Promise.resolve()).then(fn);
@@ -183,8 +194,8 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   }
   /**
    * Sends the session what it must hear, if there is something and it is idle: that its last turn was silent, that it waits on
-   * something the surface does not show, or that a part failed on the page or a plan's block was refused. Nothing over an ask that is shown: to cc a
-   * reminder is a user message, which settles it. A turn that was itself a reminder is followed by a notice instead.
+   * something the surface does not show, or that a part failed on the page or a plan's block was refused. Nothing while an ask that is shown
+   * waits: the next step is the user's. A reminder leaves cc waiting on the ask it is about, so each ask is reminded about once. A turn that was itself a reminder is followed by a notice instead.
    */
   async function remind(t, { silent = false, failed = false, reminded = false } = {}) {
     const { lastEnd } = t; const s = t.name;
@@ -194,8 +205,10 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       rows = await get('/api/instances');
       const row = rowOf(t.sid);
       if (tracked.get(s) !== t || t.lastEnd !== lastEnd || row?.status !== 'idle' || t.row?.status !== 'idle') return;
-      const ask = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
-      if (ask ? isShown(s, row, ask) : !silent && !broken.length) return;
+      const open = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
+      if (open && isShown(s, row, open)) return;
+      const ask = open?.toolUseId === store.state(s).remindedAsk ? null : open;
+      if (!ask && !silent && !broken.length) return;
       const what = ask && (isPlan(ask) ? 'plan' : 'question');
       const why = what ? `The conductor ${what === 'plan' ? 'presented' : 'asked'} a ${what} that is not shown here.` : silent ? 'The last turn ended without an update here.' : 'A part of this surface does not work.';
       const giveUp = (message) => update(s, (st) => { st.notice = { message }; });
@@ -210,7 +223,11 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
         : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
       t.reminded = true;
       if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
-      try { await link.request({ t: 'prompt', id: row.id, text: [MARKER, ...lines, 'Do nothing else for this message.'].join('\n') }); } catch (e) { giveUp(`${why} The reminder could not be sent: ${e.message}`); }
+      try { await sendAsPlugin(t.sid, [MARKER, ...lines, 'Do nothing else for this message.'].join('\n')); } catch (e) {
+        giveUp(`${why} ${e.code === 'UNSURE' ? 'The reminder may not have arrived' : 'The reminder could not be sent'}: ${e.message}`);
+        if (e.code !== 'UNSURE') return;
+      }
+      if (ask) update(s, (st) => { st.remindedAsk = ask.toolUseId; });
     }).catch((e) => console.error('a reminder failed:', e.message));
   }
   const placeOf = (s, stack) => placeIn(cacheDir, (n, v) => store.componentSource(s, n, v), stack);

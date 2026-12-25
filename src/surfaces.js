@@ -13,6 +13,7 @@ const sameStamps = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])
 const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
 const itemOf = (ref) => ref.split('/')[0];
 const LOOK_BACK_PAGES = 20;
+const STOP_MS = 2000;
 /** When a turn ended that is known only to be long over, in ms: before anything was written. */
 const LONG_AGO = 1;
 
@@ -35,7 +36,8 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     return run;
   };
   const changed = (s) => bus.emit('change', s);
-  const save = (s, state) => { store.saveState(s, state); changed(s); };
+  let stopped = false; // what is still under way then must not write any more
+  const save = (s, state) => { if (stopped) return; store.saveState(s, state); changed(s); };
   const update = (s, fn) => { const st = store.state(s); fn(st); save(s, st); return st; };
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
 
@@ -536,6 +538,13 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
       await refreshSoon(); await refreshSoon();
     },
     start() { link.start(); },
-    stop() { for (const timer of timers) clearTimeout(timer); link.stop(); },
+    /** Lets what is being written finish, but does not wait long for it: the next start picks up a plan that was not applied. */
+    async stop() {
+      for (const timer of timers) clearTimeout(timer);
+      link.stop();
+      let timer;
+      await Promise.race([Promise.allSettled([...locks.values()]), new Promise((r) => { timer = setTimeout(r, STOP_MS); })]);
+      clearTimeout(timer); stopped = true;
+    },
   };
 }

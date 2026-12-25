@@ -147,7 +147,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   surfaces.start(); confirm.start(); follower.start();
   return {
     port: server.address().port, surfaces, store, follower, files, workshop, tools,
-    close: () => { follower.stop(); confirm.stop(); surfaces.stop(); if (!given) workshop.close(); for (const r of clients.keys()) r.destroy(); server.closeAllConnections(); return new Promise((r) => server.close(r)); },
+    close: async () => { follower.stop(); confirm.stop(); await surfaces.stop(); if (!given) workshop.close(); for (const r of clients.keys()) r.destroy(); server.closeAllConnections(); return new Promise((r) => server.close(r)); },
   };
 }
 

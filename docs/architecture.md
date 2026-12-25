@@ -21,8 +21,8 @@ user ◄────────────────────────
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions |
-| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `SendStatus.tsx`, what became of a send |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed |
+| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the pill and the counts; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
 
@@ -69,6 +69,18 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
 - An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
 
+### What waits and what changed
+- **What waits is decided by the server** (`needs`, `src/surfaces.js`), so it is the same on every device: open questions, plans that can be decided, and what an item's `needs_you` names (`markedOf`, `src/items.js`). A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided, and not by words written on an older version (`settled` in `submitLocked`). `replied` in the state holds when the item had been sent that was replied to, so the same item sent again waits again. `needs_you` is in no content key: it makes no pick outdated.
+- **What changed is decided by the page** (`state/marks.ts`), against what was last seen in this browser. An item and each entry with an `id` in its data has a hash (`printOf`); white space and the order of keys make no difference. The version of the component that draws an item is part of its hash.
+- **Three snapshots.** `now` is what the surface holds, `seen` what was looked at, `base` what the marks compare with. A mark is `now` against `base`, a count `now` against `seen`. `settle` sets `base` to `seen`: at an update, a send, and when the page is hidden. `seen` is one entry in `localStorage`, shared by the tabs. While it is empty, nothing is marked.
+- **Seen** is an item when each changed place in it was on screen and uncovered for `LOOK_MS`, and the user has moved, scrolled, tapped or typed since it changed (`look`). A place that the user pressed or typed in was seen at once.
+- **A count holds what the conductor sent** (`sentAt`): an item whose content changed without that has the pill only. An item that waits is not in the count of changes.
+- **Where the change is**: the smallest named element that changed, unless only some of its text did; then the paragraph or list entry. `isPlace` and the rules for `.bar` and `.fresh` in `index.css` say the same, and change together.
+- **`take` runs right before the page draws a state**, so a mark comes with its content. Pills and bars are positioned out of the flow, so nothing moves.
+- **Own components** have no mark unless they ask. `Card` and `Part` mark themselves, and the texts of `Md` in them, unless `mark={false}`. `Mark` and `Attention` use only `useMark` and `useAttention`, so both can be rebuilt.
+
+`tests/page/marks.test.mjs` pins these.
+
 ### Reminders
 At the end of a turn the server sends the conductor one message at most (`remind`, `src/surfaces.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
 
@@ -112,13 +124,13 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                 items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, plan, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
 ```
 
-Each save to the library is a new `<n>`, and surfaces hold copies. Drafts are in the browser's `localStorage`, under keys that start with `code-surface:`.
+Each save to the library is a new `<n>`, and surfaces hold copies. Drafts are in the browser's `localStorage`, under keys that start with `code-surface:`; what was last seen of a surface is there too.
 
 ## Accepted gaps
 
@@ -158,6 +170,15 @@ Input and components:
 - When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
 - Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.
 - In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.
+
+Marks:
+- "Changed" is not shared between devices.
+- A change in a closed tab or fold counts as seen with its item.
+- Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
+- What was moved or removed gives its item the pill, and no place in it a bar.
+- An offer in `save-offer` is not counted: nothing waits on it.
+- An id in `needs_you` that nothing on the page has is counted all the same, and a tap shows its item.
+- `useAttention` lists changed items, not the entries that changed in them.
 
 Running it:
 - Stopping the plugin can cut an update that writes several items part-way.

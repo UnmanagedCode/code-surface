@@ -9,6 +9,7 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 - Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a surface from the kinds it lists.
 - Before you first use a kind, look it up with `search_library({name})`: its example is the format.
 - Send only the items that changed. Keep item names and the ids inside them: comments and drafts hang on them.
+- In each update, remove what is done and put what needs the user above what is only there to look up.
 - Ask with a `choice`. If you also call AskUserQuestion, put the `choice` up first and use the same question and labels.
 - To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step: called together, cc submits the old text. Only a plan sent this way can be approved on the surface.
 
@@ -40,7 +41,7 @@ export const about = { description: 'Stops along a line.', example: { stops: [{ 
 // What is wrong with the data, or null.
 export const check = (data) => needList(data, 'stops', ['id', 'name']);
 
-// Card is the frame of the built-in kinds, with title and comment button. Without it a component has no frame, and `h-full` on its root fills the screen.
+// Card is the frame of the built-in kinds, with title, comment button and the marks for what waits on the user or changed. Without it a component has none of these, and `h-full` on its root fills the screen.
 export default function Stops({ data, title }) {
   const [open, setOpen] = useKept('open', true); // like useState, but kept when you change the component
   return <Card title={title}>

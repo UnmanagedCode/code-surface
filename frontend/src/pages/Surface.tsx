@@ -13,6 +13,7 @@ import { goodbye, pageId, post, setSurface } from '@/state/api';
 import { loadAll, useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
 import { enter, useEntry } from '@/state/entries';
+import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
 import { openStream } from '@/state/stream';
 import { itemOf } from '../../../shared/names.js';
@@ -48,7 +49,7 @@ export function Surface({ name }: { name: string }) {
   const s = useSurface((x) => ({ order: x.order, finished: x.finished, point: x.point, pointed: x.pointed, dialog: x.dialog }));
 
   useEffect(() => {
-    setState(EMPTY); setSurface(name); drafts.load(name);
+    setState(EMPTY); setSurface(name); drafts.load(name); const stopMarks = marks.start(name);
     let on = true; let close = () => {}; let retry: ReturnType<typeof setTimeout>; let last: Promise<unknown> = Promise.resolve(); let build: string | null = null;
     const onState = (next: ServerState) => {
       if (build !== null && next.build !== build) { // the plugin was updated: this page is of the old version
@@ -61,7 +62,7 @@ export function Surface({ name }: { name: string }) {
       if (keep && getState().build) return; // what is on screen stays until then
       // What it draws with is there first, so that nothing on screen gives way to "Loading". An item whose download fails tries again by itself.
       const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.flatMap((p) => p.drawn ?? [])].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
-      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
+      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; marks.take(next); setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: (online) => setState({ online }) }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });
@@ -92,7 +93,7 @@ export function Surface({ name }: { name: string }) {
     document.addEventListener('pointerdown', onDown, true); document.addEventListener('click', onTap, true); document.addEventListener('click', onClick, true);
     addEventListener('error', onError); addEventListener('unhandledrejection', onRejection); addEventListener('pagehide', goodbye); addEventListener('pageshow', onShow);
     return () => {
-      on = false; clearTimeout(retry); clearInterval(beat); goodbye(); close();
+      on = false; clearTimeout(retry); clearInterval(beat); stopMarks(); goodbye(); close();
       document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('click', onTap, true); document.removeEventListener('click', onClick, true);
       removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); removeEventListener('pagehide', goodbye); removeEventListener('pageshow', onShow);
     };

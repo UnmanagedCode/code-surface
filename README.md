@@ -24,8 +24,25 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them | `plan` |
 | **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
+| Tap **N waiting on you** or **N changed** | Shows the next one, and after the last the first ([marks](#what-waits-and-what-changed)) | `top-strip` |
 | **Refresh** under an item from another System | Reads its files now | any built-in kind |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
+
+### What waits and what changed
+
+| Mark | Means | Ends |
+|---|---|---|
+| **Waiting on you**: filled, with a frame | A question to answer, a plan to decide, or something the conductor marked | When you have sent an answer, a decision, or for what the conductor marked anything about it. A comment on a question does not answer it |
+| **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting | With the send |
+| **New**, **Changed**: outlined, and a bar beside the paragraph, step, option, section or row | It is not as you last saw it in this browser. Several updates while you were away add up | The count goes down once you have had it on screen for a moment. The mark stays while you read, until the next update, your next send, or when you leave the page |
+
+- On a table row, what waits has the frame alone.
+- An item that waits is not counted as changed as well.
+- What changed only through a file or a new version of a component is marked, but not counted.
+- "Changed" is per browser: a phone and a desktop each keep their own. "Waiting on you" is the same everywhere, and the list of surfaces shows it too.
+- An agent's own component has these marks only where it uses `Card`, `Part` or the marks of `@surface/kit`.
+
+### Sending and changes
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
 - Every pick, tick, decision and save counts only for what was on your screen. If that has changed, nothing is sent, the page says why, and **Send without this** sends the rest. On a plan the button is **Approve without this**, and takes along what you entered since.

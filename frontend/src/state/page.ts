@@ -23,6 +23,10 @@ export type ServerState = {
   plans: Record<string, PlanState>; proposals: Proposal[];
   finished: boolean; problem: string | null; css: string | null;
   sent: { at: number } | null; notice: { message: string } | null;
+  /** Item → when the conductor sent it. */
+  sentAt: Record<string, number>;
+  /** The addresses of what waits on the user. */
+  needs: string[];
 };
 /** One entry of the queue: a section of the drafts and the key in it. */
 export type At = { section: 'text' | 'comments' | 'answers' | 'ticks' | 'fields'; key: string; rev?: string };
@@ -60,7 +64,7 @@ export type PageState = ServerState & {
   statuses: { id: string; docked: boolean }[];
 };
 
-export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null,
+export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null, sentAt: {}, needs: [],
   online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: [] };
 let state: PageState = EMPTY;
 const listeners = new Set<() => void>();
@@ -77,5 +81,5 @@ export function useStable<T>(subscribe: (fn: () => void) => () => void, read: ()
   };
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
-const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const subscribe = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 export const useSurface = <T,>(read: (s: PageState) => T): T => useStable(subscribe, () => read(state));

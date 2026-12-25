@@ -19,7 +19,7 @@ export function List({ go }: { go: (name: string) => void }) {
   const Group = ({ title, rows }: { title: string; rows: Row[] }) => (rows.length ? <section className="mt-6"><h2 className="mb-2 text-sm font-semibold text-muted-foreground">{title}</h2>
     <ul className="space-y-2">{rows.map((s) => <li key={s.name} className="flex items-center gap-2"><a className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3 hover:bg-accent" href={`?s=${s.name}`} onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); go(s.name); }}>
       <span className="min-w-0 flex-1 basis-48"><strong className="block font-semibold [overflow-wrap:anywhere]">{s.title}</strong><span className="text-sm text-muted-foreground">{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span>
-      {s.waits && <Tag tone="ok">Waits for you</Tag>}{!s.finished && !s.running && <Tag tone="warn">Session not running</Tag>}</a>
+      {s.waits && <Tag tone="warn">Waiting on you</Tag>}{!s.finished && !s.running && <Tag tone="warn">Session not running</Tag>}</a>
       {s.finished && <Button type="button" variant="outline" aria-label={`Reopen ${s.title}`} onClick={() => reopen(s.name)}>Reopen</Button>}</li>)}</ul></section> : null);
   return <main className="h-full overflow-y-auto p-4"><div className="mx-auto max-w-2xl">
     <h1 className="text-xl font-semibold">Code Surface</h1>

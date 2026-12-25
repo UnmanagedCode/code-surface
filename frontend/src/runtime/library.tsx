@@ -49,18 +49,20 @@ export function useLibrary<T = any>(url: string, options: Options = {}): { lib: 
     let e = entries.get(key);
     if (e?.state === 'ready') return undefined;
     if (!e || e.state === 'failed') { e = start(key, url, options, attempt); draw(); }
-    const go = gate?.wait();
-    e.done.then(async () => { await go?.(); if (on) draw(); }, (err) => {
+    const wait = gate?.wait();
+    e.done.then(async () => { await wait?.go(); if (on) draw(); wait?.done(); }, (err) => {
       gate?.note(`${url} could not be loaded in the user's browser: ${err instanceof Error ? err.message : err}`);
       if (on) draw();
+      wait?.done();
     });
     return () => { on = false; };
   }, [key, attempt]);
   const e = entries.get(key);
   if (e?.state === 'ready') return { lib: e.lib, status: null };
+  const failed = e?.state === 'failed';
   return {
     lib: null,
-    status: e?.state === 'failed'
+    status: failed
       ? <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">Something this part needs could not be downloaded.<Button type="button" variant="outline" size="sm" onClick={again}>Try again</Button></div>
       : <p role="status" className="text-sm text-muted-foreground">Loading…</p>,
   };

@@ -1,0 +1,93 @@
+// The tools a conductor session calls. Each answers `{structured, text}`; refusals carry a code.
+import { NAME_RE } from '../shared/names.js';
+import { problemLine } from './updates.js';
+import { refusal } from './refusals.js';
+
+export function createTools({ store, surfaces, updates, confirm, library, files, linkOf, pages }) {
+  /** The caller's session, which must be a top-level conductor. */
+  async function conductor(caller) {
+    const sid = caller?.sessionId;
+    const row = sid ? await surfaces.session(sid) : null;
+    if (!row) throw refusal('NOT_CONDUCTOR', 'Only a running conductor session can work with a surface.');
+    if (row.conducted) throw refusal('NOT_CONDUCTOR', 'A worker cannot use a surface: report to your conductor, which can name the files you write on its surface.');
+    return sid;
+  }
+  function named(name) {
+    if (!NAME_RE.test(name)) throw refusal('INVALID', `"${name}" is no surface name: use lower-case letters, digits and dashes.`);
+    return store.exists(name);
+  }
+  const report = (s, notes = []) => {
+    const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
+    const outcomes = library.takeOutcomes(s);
+    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, library: outcomes };
+  };
+  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...r.library.map((l) => `Library: ${l}`)].join('\n');
+
+  const tools = {
+    async update_surface(a, caller) {
+      const sid = await conductor(caller);
+      const active = surfaces.activeOf(sid);
+      const s = a.surface ?? active;
+      if (!s) throw refusal('NO_SURFACE', 'This session has no active surface. Name one in "surface", with a "title" to create it.');
+      const exists = named(s);
+      const { session } = exists ? store.meta(s) : {};
+      if (active && active !== s) throw refusal('HAS_SURFACE', `This session is working on the surface "${active}". Finish it first, with finished: true.`, { surface: active });
+      if (exists && session === sid && surfaces.finished(s)) throw refusal('FINISHED', `The surface "${s}" is finished. The user can reopen it on its page: ${linkOf(s)}`);
+      if (exists && session !== sid && surfaces.isLive(session) && !surfaces.finished(s)) throw refusal('OTHER_SESSION', `Another running session works on the surface "${s}".`, { session });
+      if (!exists && !a.title?.trim()) throw refusal('NO_SURFACE', `There is no surface "${s}". Give a "title" to create it.`);
+      if (a.project !== undefined) await library.checkProject(a.project);
+      if (a.template !== undefined && !library.find('template', a.template, a.project ?? (exists ? store.meta(s).project : null))) throw refusal('INVALID', `There is no template "${a.template}".`);
+      const changes = ['title', 'items', 'order', 'components', 'template', 'project'].some((k) => a[k] !== undefined);
+      if (exists && session === sid && !changes && !a.no_change && !a.finished) throw refusal('INVALID', 'This call changes nothing. Send what changed, or no_change: true.');
+      return surfaces.locked(s, async () => {
+        const fresh = !store.exists(s);
+        if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
+        let notes = []; let unconfirmed = [];
+        try {
+          if (changes) ({ notes, unconfirmed } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
+        } catch (e) { if (fresh) store.remove(s); throw e; }
+        if (session !== sid) {
+          store.patchMeta(s, { session: sid });
+          if (!fresh) surfaces.update(s, (st) => { for (const k of ['asked', 'letGo', 'sent', 'notice', 'finishedFor', 'applied']) delete st[k]; });
+        }
+        surfaces.spoke(s, { updated: changes });
+        if (a.finished) await surfaces.setFinished(s, true);
+        else if (session !== sid) await surfaces.refresh();
+        await confirm.wait(s, unconfirmed);
+        const r = report(s, notes);
+        return { structured: r, text: text(r) };
+      });
+    },
+    async read_surface(a, caller) {
+      const sid = await conductor(caller);
+      const s = a.surface ?? surfaces.activeOf(sid);
+      if (!s) throw refusal('NO_SURFACE', `This session has no active surface. ${store.list().length ? `There are: ${store.list().join(', ')}.` : 'There are none yet.'}`);
+      if (!named(s)) throw refusal('NO_SURFACE', `There is no surface "${s}".`);
+      const meta = store.meta(s); const view = surfaces.view(s); const shown = store.read(s);
+      const missing = [...(a.items ?? []).filter((n) => !store.record(s, n)), ...(a.components ?? []).filter((n) => !meta.components[n])];
+      if (missing.length) throw refusal('INVALID', `The surface has no ${missing.map((n) => `"${n}"`).join(', ')}.`);
+      const outline = {
+        ...report(s), title: meta.title, session: meta.session, project: meta.project, template: meta.template,
+        order: shown.order.map((n) => ({ name: n, kind: shown.items[n].kind ?? 'file', title: shown.items[n].title ?? '' })), components: Object.keys(meta.components),
+        questions: Object.entries(view.questions).map(([ref, q]) => ({ ref, answer: q.said ?? (q.answered ? 'answered in chat' : '') })),
+        plan: Object.entries(view.plans).map(([ref, p]) => ({ ref, open: !p.problem })), proposals: store.proposals(s).map((p) => `${p.type} ${p.name}`),
+      };
+      const full = { items: Object.fromEntries((a.items ?? []).map((n) => [n, JSON.stringify(store.record(s, n).item)])), components: Object.fromEntries((a.components ?? []).map((n) => [n, store.componentSource(s, n, meta.components[n])])) };
+      const lines = [text(outline), `Title: ${meta.title}`, ...(meta.template ? [`Template: ${meta.template}`] : []),
+        `Items in order: ${outline.order.map((i) => `${i.name} (${i.kind})`).join(', ') || 'none'}`,
+        ...(outline.components.length ? [`Components: ${outline.components.join(', ')}`] : []),
+        ...outline.questions.map((q) => `Question ${q.ref}: ${q.answer || 'open'}`), ...outline.plan.map((p) => `Plan ${p.ref}: ${p.open ? 'waiting for the user' : 'not open'}`),
+        ...outline.proposals.map((p) => `Offered for the library: ${p}`),
+        ...Object.entries(full.items).map(([n, v]) => `\nItem ${n}:\n${v}`), ...Object.entries(full.components).map(([n, v]) => `\nComponent ${n}:\n${v}`)];
+      return { structured: { ...outline, full }, text: lines.join('\n') };
+    },
+    async search_library(a, caller) { await conductor(caller); return library.search(a, surfaces.activeOf(caller.sessionId)); },
+    async propose_save(a, caller) {
+      const sid = await conductor(caller);
+      const s = surfaces.activeOf(sid);
+      if (!s) throw refusal('NO_SURFACE', 'This session has no active surface to show the proposal on.');
+      return surfaces.locked(s, async () => { const r = await library.propose(s, a); surfaces.changed(s); return r; });
+    },
+  };
+  return tools;
+}

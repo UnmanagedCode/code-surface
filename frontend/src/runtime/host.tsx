@@ -18,8 +18,8 @@ export const Address = createContext('');
 export const Versions = createContext<Record<string, string>>({});
 /** What the item being drawn can tell the page that draws it. */
 export type GateApi = {
-  /** Drawing goes on once something from outside has arrived. Call the result when it has, before showing it. */
-  wait(): () => Promise<void>;
+  /** Drawing goes on once something has been downloaded. Await `go` before using it, and call `done` when it is drawn. */
+  wait(): { go(): Promise<void>; done(): void };
   /** The item cannot be drawn. */
   fail(error: unknown): void;
   /** Something is wrong that leaves the item standing. */
@@ -55,12 +55,11 @@ class Boundary extends Component<{ data: unknown; gate: GateApi | null; children
   state = { failed: false, data: this.props.data };
   static getDerivedStateFromError() { return { failed: true }; }
   static getDerivedStateFromProps(p: { data: unknown }, s: { data: unknown }) { return p.data === s.data ? null : { failed: false, data: p.data }; }
-  componentDidCatch(error: unknown) { this.props.gate?.fail(error); }
+  componentDidCatch(error: unknown) { if (this.props.gate) this.props.gate.fail(error); else console.error(error); }
   render() { return this.state.failed ? <NotReady /> : this.props.children; }
 }
-function Refused({ problem, gate }: { problem: string; gate: GateApi | null }): ReactNode {
-  throw Object.assign(new Error(problem), { gate });
-}
+/** Reports like any other failure, through the boundary around it. */
+function Refused({ problem }: { problem: string }): ReactNode { throw new Error(problem); }
 
 /** Draws one `{kind, data}` with the component of that kind. */
 export function Draw({ kind, version, data, title }: Spec) {
@@ -69,7 +68,7 @@ export function Draw({ kind, version, data, title }: Spec) {
   let found: ReturnType<typeof prepare>;
   try { found = prepare({ kind, version, data }, versions); } catch (e) { found = { problem: e instanceof Error ? e.message : String(e) }; }
   return <Boundary data={data} gate={gate}>
-    {'problem' in found ? <Refused problem={found.problem} gate={gate} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>}
+    {'problem' in found ? <Refused problem={found.problem} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>}
   </Boundary>;
 }
 

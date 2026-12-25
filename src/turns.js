@@ -1,5 +1,5 @@
 // Reads code-conductor's event stream: what one turn contained, and why an ask stopped being the pending one.
-import { parseMarkdown } from './blocks.js';
+import { readBlocks } from './blocks.js';
 
 export const MARKER = '[Surface app: automatic message, not from the user]';
 
@@ -49,10 +49,10 @@ export function readTurn(events, end, from) {
   const since = evs.slice(evs.findLastIndex(isUserMessage) + 1).map(messageText).filter(Boolean);
   const plan = evs.findLast((ev) => isPlan(ev) && !ev.autoApproved) ?? null;
   const question = evs.findLast(isQuestion) ?? null;
-  // The "no change" line may close the turn, so the ask is looked for in what is left without it.
-  const last = (since.at(-1) ?? '').replace(/^\s*\[surface: no change\]\s*$/gim, '');
+  const last = since.at(-1) ?? '';
   return {
-    noChange: texts.some((t) => parseMarkdown(t).noChange) || parseMarkdown(plan?.plan).noChange,
+    /** A surface block in a reply: nobody reads those. */
+    replyBlock: texts.some((x) => x.includes('surface') && readBlocks(x).length > 0),
     plan, question,
     textAsk: isTextAsk(last),
     /** cc waits on these too, though the user misses nothing when the surface does not show them. */

@@ -1,11 +1,15 @@
-// A stub code-conductor speaking the frames the app uses, and the app started against it.
-// harness/e2e.mjs repeats the acting tests against a real code-conductor.
+// A stub code-conductor speaking the frames the backend uses, and the backend started against it. The session's tools are
+// called over HTTP, as cc does. harness/e2e.mjs repeats the acting tests against a real code-conductor.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { after } from 'node:test';
 import { WebSocketServer } from 'ws';
+import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.js';
+import { createStore } from '../src/store.js';
+import { createWorkshop } from '../src/workshop/index.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function until(what, fn, ms = 5000) {
@@ -18,12 +22,13 @@ export const settle = () => sleep(GRACE + 180);
 
 export async function startCc() {
   // `ring`: how many of the latest events a snapshot holds; `page`: how many one page of history holds.
-  const cc = { ring: Infinity, page: 500, frames: [], events: [], sockets: new Set(), hooks: {}, n: 0 };
+  const cc = { ring: Infinity, page: 500, frames: [], events: [], sockets: new Set(), hooks: {}, n: 0, others: [] };
   const row = cc.row = { id: 'inst-1', sessionId: 'sess1', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null };
   const server = http.createServer(async (req, res) => {
     await cc.hooks.read?.(req.url);
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/api/instances') return res.end(JSON.stringify([row]));
+    if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others]));
+    if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
     if (req.url.startsWith(`/api/instances/${row.id}/lineage-events`)) {
       if (cc.hooks.page?.() === 'fail') { res.statusCode = 500; return res.end('{}'); }
       // Disk holds no turn ends. `cc.renewed` is the transcript before a context renewal, with its own numbering.
@@ -59,7 +64,7 @@ export async function startCc() {
   cc.renew = () => { cc.renewed = cc.events.map((e, i) => ({ ...e, _seq: i })); cc.events = [{ kind: 'system', subtype: 'init', _seq: 0 }]; };
   cc.replay = () => { cc.events = [...cc.events.filter((e) => e.kind !== 'turn_end'), { kind: 'system', subtype: 'history_replayed' }].map((e, i) => ({ ...e, _seq: i })); };
   /** A turn a worker's wake-up starts. */
-  cc.wake = (...parts) => { cc.echo('[[cc:wake-callback]] A worker finished its turn.'); return cc.turn(...parts); };
+  cc.wake = async (...parts) => { cc.echo('[[cc:wake-callback]] A worker finished its turn.'); return cc.turn(...parts); };
   // What a replay puts in the ring: numbered from 0, with no turn ends, and texts in a shape that is no assistant_message.
   const replayed = (events) => events.filter((e) => !['turn_end', 'assistant_message', 'message_start'].includes(e.kind) && e.subtype !== 'history_replayed').map((e, i) => ({ ...e, _seq: i }));
   const mark = () => cc.emit({ kind: 'system', subtype: 'history_replayed' });
@@ -93,7 +98,7 @@ export async function startCc() {
     const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e;
   };
   /** One whole turn: strings are said, functions act. */
-  cc.turn = (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') p(); else cc.say(p); return cc.end(); };
+  cc.turn = async (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') await p(); else cc.say(p); return cc.end(); };
   cc.prompts = () => cc.frames.filter((f) => f.t === 'prompt').map((f) => f.text);
   /** The frames that act on the session, in order. */
   cc.acts = () => cc.frames.filter((f) => f.t === 'prompt' || f.t === 'mode').map((f) => (f.t === 'mode' ? `mode:${f.mode}` : 'prompt'));
@@ -123,19 +128,52 @@ export async function startCc() {
   return cc;
 }
 
-export async function rig(t, { open = true, files = {} } = {}) {
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+let shared = null;
+/** One workshop per test file: what it knows is keyed by content, so tests cannot disturb each other. */
+export function sharedWorkshop() {
+  if (shared) return shared;
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-cache-'));
+  shared = Object.assign(createWorkshop({ nodeDir: path.join(ROOT, 'frontend/dist-node'), srcDir: path.join(ROOT, 'frontend/src'), cacheDir }), { cacheDir });
+  after(() => { shared.close(); fs.rmSync(cacheDir, { recursive: true, force: true }); });
+  return shared;
+}
+sharedWorkshop();
+
+export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-test-'));
   const cc = await startCc();
-  const surfaceDir = path.join(dir, 'projects/.conduct/surfaces/demo');
-  const r = { cc, dir, surfaceDir, projects: path.join(dir, 'projects') };
-  r.write = (name, v) => { fs.mkdirSync(path.dirname(path.join(surfaceDir, name)), { recursive: true }); fs.writeFileSync(path.join(surfaceDir, name), typeof v === 'string' ? v : JSON.stringify(v)); };
-  r.write('surface.json', { title: 'Demo', session: 'sess1' });
-  for (const [n, v] of Object.entries(files)) r.write(n, v);
-  r.boot = async (port = 0) => {
-    r.app = await startServer({ port, ccUrl: cc.url, projectsRoot: r.projects, dataDir: path.join(dir, 'data'), graceMs: GRACE, pollMs: 40 });
-    r.url = `http://127.0.0.1:${r.app.port}/`;
-    if (open) { await r.post('open'); await until('the session to be followed', () => r.app.surfaces.tracked.get('demo')?.live); }
+  const r = { cc, dir, data: path.join(dir, 'data') };
+  /** Calls a tool as the session does. */
+  r.tool = async (tool, args = {}, { sessionId = 'sess1', format = 'json' } = {}) => {
+    const res = await fetch(`${r.url}api/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tool, arguments: args, caller: { sessionId, project: null }, format }) });
+    const v = await res.json();
+    return v.structured ?? v;
   };
+  const good = (v) => { if (v.error) throw new Error(v.error); return v; };
+  /** An update from a script (run_code), which leaves no event of its own in the session. */
+  r.put = async (its, more = {}) => good(await r.tool('update_surface', { surface: 'demo', items: its, ...more }));
+  /** The same as a tool call of the session, with the events cc emits for it. */
+  r.call = async (its, more = {}) => {
+    const input = { items: its, ...more }; const toolUseId = `call${++cc.n}`;
+    cc.emit({ kind: 'tool_use', toolUseId, name: 'mcp__code-conductor__code-surface__update_surface', input });
+    const v = await r.tool('update_surface', { surface: 'demo', ...input });
+    cc.emit({ kind: 'tool_result', toolUseId, content: v.error ?? 'ok', isError: !!v.error });
+    return v;
+  };
+  /** The session says that nothing needs to change. While the backend is stopped it cannot. */
+  r.quiet = async () => r.app.stopped || good(await r.tool('update_surface', { surface: 'demo', no_change: true }));
+  /** A file outside the surface, and the item that shows it. */
+  r.file = (name, v) => { fs.writeFileSync(path.join(dir, name), typeof v === 'string' ? v : JSON.stringify(v)); return { file: { path: path.join(dir, name) } }; };
+  /** Writes an item while the backend is stopped, as an update shortly before the stop would have. */
+  r.offline = (name, item) => createStore({ dataDir: r.data }).putItem('demo', name, { item, components: {} });
+  r.stop = async () => { r.app.stopped = true; await r.app.close(); };
+  r.boot = async (port = 0) => {
+    r.app = await startServer({ port, ccUrl: cc.url, dataDir: r.data, graceMs: GRACE, pollMs: 40, workshop: sharedWorkshop(), ...options });
+    r.url = `http://127.0.0.1:${r.app.port}/`;
+    if (open) await r.open();
+  };
+  r.open = async () => { if (!r.app.store.exists('demo')) return; await r.post('open'); await until('the session to be followed', () => r.app.surfaces.tracked.get('demo')?.live); };
   r.post = async (p, body = {}) => {
     const res = await fetch(`${r.url}api/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'demo', ...body }) });
     return { status: res.status, ...(await res.json()) };
@@ -144,22 +182,25 @@ export async function rig(t, { open = true, files = {} } = {}) {
   r.submit = (body) => r.post('submit', { submitId: `submit-${++n}`, ...body });
   r.view = () => r.app.surfaces.view('demo');
   r.hash = (ref) => r.view().questions[ref].hash;
+  const wasOpen = open; open = false;
   await r.boot();
-  t.after(async () => { await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  good(await r.tool('update_surface', { surface: 'demo', title: 'Demo', items }));
+  open = wasOpen; if (open) await r.open();
+  t.after(async () => { if (!r.app.stopped) await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   return r;
 }
 
-export const text = (s) => ({ kind: 'text', version: 1, data: { text: s } });
-export const choice = (prompt = 'Which store?', labels = ['SQLite', 'Files'], extra = {}) => ({ kind: 'choice', version: 1, data: { prompt, options: labels.map((l) => ({ id: l.toLowerCase(), label: l })), ...extra } });
-export const plan = (title = 'Step one') => ({ kind: 'plan', version: 1, title: 'The plan', data: { items: [{ id: 'one', title, verified: true }, { id: 'two', title: 'Step two' }] } });
+export const text = (s) => ({ kind: 'text', data: { text: s } });
+export const choice = (prompt = 'Which store?', labels = ['SQLite', 'Files'], extra = {}) => ({ kind: 'choice', data: { prompt, options: labels.map((l) => ({ id: l.toLowerCase(), label: l })), ...extra } });
+export const plan = (title = 'Step one') => ({ kind: 'plan', title: 'The plan', data: { items: [{ id: 'one', title, verified: true }, { id: 'two', title: 'Step two' }] } });
 export const block = (v) => `\n\`\`\`surface\n${JSON.stringify(v)}\n\`\`\`\n`;
 /** A plan put up and approved in an earlier turn. */
-export const approvedLongAgo = (r) => {
-  r.cc.turn(() => r.cc.plan('# An old plan')); r.cc.echo('I approve the plan.'); r.cc.say('Working.'); r.cc.end();
+export const approvedLongAgo = async (r) => {
+  await r.cc.turn(() => r.cc.plan('# An old plan')); r.cc.echo('I approve the plan.'); r.cc.say('Working.'); r.cc.end();
 };
 /** cc restarts: the app follows the replayed history from its start. */
 export async function restart(r) {
-  await r.app.close();
+  await r.stop();
   r.cc.replay();
   await r.boot(); await settle();
 }

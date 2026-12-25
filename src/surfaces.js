@@ -1,26 +1,28 @@
-// The core: follows each open surface's session, applies its blocks, reminds it, and sends the user's submits.
+// The core: follows each open surface's session, applies its updates, reminds it, and sends the user's submits.
 import { EventEmitter } from 'node:events';
-import { NAME_RE, parseMarkdown } from './blocks.js';
+import { readBlocks } from './blocks.js';
 import { askFor, askState, matters, pendingAsk, pendingPlan, writtenAfter } from './asks.js';
 import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
-import { hash, plansOf, questionsOf } from './store.js';
-import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, messageText, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
+import { hash, questionsOf } from './items.js';
+import { refusal } from './refusals.js';
+import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** Whether two readings of what the conductor wrote are equal, apart from when it last said that nothing needs to change. */
+const sameStamps = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => k === 'said' || a[k] === b[k]);
 const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
-export const refusal = (code, message) => Object.assign(new Error(message), { code });
 const itemOf = (ref) => ref.split('/')[0];
 const LOOK_BACK_PAGES = 20;
-/** When a turn ended that is known only to be long over, in ms: before any file was written. */
+/** When a turn ended that is known only to be long over, in ms: before anything was written. */
 const LONG_AGO = 1;
 
-export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400, guide = 'docs/authoring.md' }) {
+export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
   const bus = new EventEmitter();
   const tracked = new Map(); // surface name → tracker
   const locks = new Map();
+  const underWay = new Set(); // plans being applied
   const timers = new Set(); // of the checks still to come
   let rows = [];
-  let pollTimer = null;
 
   const get = async (p) => {
     const r = await fetch(`${ccUrl}${p}`, { signal: AbortSignal.timeout(8000) });
@@ -37,21 +39,35 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const update = (s, fn) => { const st = store.state(s); fn(st); save(s, st); return st; };
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
 
+  const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
+  /** What the agent should hear and has not: it goes with the next tool answer. */
+  const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((q) => same(p, q))), ...problems].slice(-50); });
+
+  /**
+   * What the conductor has written so far. A plan's block takes a moment to apply; what it writes then still belongs to
+   * every reading taken meanwhile, so those are kept in `readings` and completed.
+   */
+  function stampsOf(t) {
+    const stamps = { ...store.ownStamps(t.name), said: store.state(t.name).saidAt ?? 0 };
+    if (t.applying) t.readings.push(stamps);
+    return stamps;
+  }
+
   // ── Which surfaces to follow ──
   /**
    * Forgets what was read of the session: another process, or a history that cc numbers from 0 again. What the turns so far
-   * did to the files is settled with it, and `epoch` stops every check and read of older events still under way.
+   * did to the surface is settled with it, and `epoch` stops every check and read of older events still under way.
    */
   function startOver(t, { live = false, liveAfter = Infinity } = {}) {
-    const stamps = store.ownStamps(t.name);
-    Object.assign(t, { events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, epoch: t.epoch + 1 });
+    const stamps = stampsOf(t);
+    Object.assign(t, { turn: {}, events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, epoch: t.epoch + 1 });
   }
   async function refresh() {
     rows = await get('/api/instances');
     const bySession = new Map();
     for (const s of store.list()) {
-      const st = store.state(s); const { session } = store.read(s);
-      if (!session || !st.openedAt || st.closedFor === session) continue;
+      const st = store.state(s); const { session } = store.meta(s);
+      if (!session || !st.openedAt || st.finishedFor === session) continue;
       const other = bySession.get(session);
       if (!other || store.state(other).openedAt < st.openedAt) bySession.set(session, s);
     }
@@ -59,7 +75,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     for (const [sid, name] of bySession) {
       const row = rowOf(sid);
       let t = tracked.get(name);
-      if (!t) { t = { name, sid, row: null, instId: null, blockError: null, epoch: 0, seenStamps: store.ownStamps(name) }; startOver(t); tracked.set(name, t); }
+      if (!t) { t = { name, sid, row: null, instId: null, blockError: null, epoch: 0, applying: null, readings: [] }; startOver(t); tracked.set(name, t); }
       t.row = row;
       if (row && !row.conducted && (row.id !== t.instId || t.resubscribe)) {
         if (row.id !== t.instId) { startOver(t); t.instId = row.id; }
@@ -121,20 +137,19 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       const end = t.events.find((e) => isTurnEnd(e) && e._seq > ev._seq);
       return end ? end.endedAt ?? 0 : null;
     };
-    const text = messageText(ev);
-    if (text) applyMarkdown(t, text, `${ev.msgId}:${ev.blockIdx}`, endedAt());
-    if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
+    if (isPlan(ev)) { applyPlan(t, ev, endedAt()); changed(t.name); }
     if (isQuestion(ev) || isEcho(ev)) changed(t.name);
     if (!late && isUserMessage(ev)) { const { asked, notice } = store.state(t.name); if (asked || notice?.asked) update(t.name, (st) => { st.asked = null; if (notice?.asked) st.notice = null; }); }
     // A turn that ended while nobody watched is a baseline, never a reason to remind.
     if (isTurnEnd(ev)) {
-      const stamps = watched ? store.ownStamps(t.name) : null;
-      // Noted here as well as in the check, which may find that the next turn wrote the files again.
+      const stamps = watched ? stampsOf(t) : null;
+      // Noted here as well as in the check, which may find that the next turn wrote again.
       if (readTurn(t.events, ev, t.from).invites) update(t.name, (st) => noteTextAsk(t, st, store.read(t.name), ev, stamps, t.left));
+      t.lastEnd = ev;
       if (watched) turnEnded(t, ev, stamps);
     }
     // What the app itself wrote while it caught up is no later turn's work.
-    if (!watched && (isTurnEnd(ev) || isReplayMark(ev))) { const now = store.ownStamps(t.name); Object.assign(t, { base: now, left: now, touched: false }); }
+    if (!watched && (isTurnEnd(ev) || isReplayMark(ev))) { const now = stampsOf(t); Object.assign(t, { base: now, left: now, touched: false, turn: {} }); }
   }
 
   /**
@@ -170,36 +185,44 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   /** A question asked in chat stays announced until the surface is updated: "no change" does not answer it. */
   function conductorSpoke(st, updated = true) { st.sent = null; if (updated || !st.notice?.asked) st.notice = null; }
 
-  function applyMarkdown(t, text, key, endedAt, plan = null) {
-    const { blocks, noChange } = parseMarkdown(text);
-    if (!blocks.length && !noChange) return;
-    const st = store.state(t.name);
-    if (st.applied?.includes(key)) return;
-    remember(st, key);
-    const old = endedAt !== null && st.sent && endedAt < st.sent.at;
-    if (noChange && !old) conductorSpoke(st, false);
-    const planItems = {};
-    for (const b of blocks) {
-      const error = b.error ?? (b.value.surface && b.value.surface !== t.name ? `it names the surface "${b.value.surface}", but this session's surface is "${t.name}"` : null);
-      if (error) { st.blockError = { message: error, raw: b.raw }; t.blockError = error; continue; }
-      try {
-        const written = store.applyBlock(t.name, b.value, { endedAt });
-        const now = store.read(t.name).items;
-        for (const n of written) if (now[n]) for (const ref of plansOf(n, now[n])) planItems[ref] = now[n].stamp;
-      } catch (e) { st.blockError = { message: e.message, raw: b.raw }; t.blockError = e.message; continue; }
-      st.blockError = null; t.blockError = null; t.touched = true;
-      if (!old) conductorSpoke(st);
-    }
-    if (plan && Object.keys(planItems).length) st.plan = { toolUseId: plan.toolUseId, items: planItems, text: plan.plan ?? '' };
-    t.seenStamps = store.ownStamps(t.name);
-    save(t.name, st);
+  /** Applies a plan's surface block. `evaluate` waits for `t.applying`. */
+  function applyPlan(t, ev, endedAt) {
+    const blocks = readBlocks(ev.plan);
+    const key = `plan:${ev.toolUseId}`;
+    if (!blocks.length || store.state(t.name).applied?.includes(key) || underWay.has(`${t.name} ${key}`)) return;
+    underWay.add(`${t.name} ${key}`);
+    const { turn } = t;
+    const job = locked(`surface:${t.name}`, async () => {
+      const before = store.ownStamps(t.name);
+      const plans = {}; const problems = []; let done = 0;
+      for (const b of blocks) {
+        const error = b.error ?? (b.value.surface && b.value.surface !== t.name ? `it names the surface "${b.value.surface}", but this session's surface is "${t.name}"` : null);
+        if (error) { problems.push({ at: 'plan', message: error }); continue; }
+        try {
+          const r = await updates.apply(t.name, b.value, { endedAt });
+          Object.assign(plans, r.plans); problems.push(...r.notes); done++;
+        } catch (e) { problems.push({ at: 'plan', message: e.message }); }
+      }
+      const after = store.ownStamps(t.name);
+      for (const reading of t.readings) for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) if (before[k] !== after[k]) { if (after[k] === undefined) delete reading[k]; else reading[k] = after[k]; }
+      if (done && t.turn === turn) t.touched = true;
+      t.blockError = problems.length ? problems.map((p) => p.message).join('\n') : null;
+      if (problems.length) tell(t.name, problems);
+      update(t.name, (st) => {
+        remember(st, key);
+        if (done && !(endedAt !== null && st.sent && endedAt < st.sent.at)) conductorSpoke(st);
+        if (Object.keys(plans).length) st.plan = { toolUseId: ev.toolUseId, items: plans, text: ev.plan ?? '' };
+      });
+    }).catch((e) => console.error('a plan could not be applied:', e)).finally(() => underWay.delete(`${t.name} ${key}`));
+    t.applying = job;
+    job.then(() => { if (t.applying === job) { t.applying = null; t.readings = []; } });
   }
 
   // ── Questions and plans: what is still open ──
   function planProblem(st, surface, row, events, { toolUseId, item }) {
     const p = st.plan;
     if (!p || p.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
-    if (!p.items[item] || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
+    if (!p.items[item] || surface.items[itemOf(item)]?.gap || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
     if (!row) return 'The conductor session is not running.';
     if (pendingPlan(row, events)?.toolUseId === toolUseId) return null;
     return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
@@ -207,7 +230,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
 
   function questionProblem(st, surface, t, row, events, ref, seenHash) {
     const item = surface.items[itemOf(ref)];
-    const data = item && questionsOf(itemOf(ref), item)[ref];
+    const data = item && !item.gap && questionsOf(itemOf(ref), item)[ref];
     if (!data) return 'This question is no longer on the surface.';
     if (seenHash !== undefined && questionHash(data) !== seenHash) return `The question "${data.prompt}" changed after you answered it.`;
     if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
@@ -215,7 +238,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   }
 
   const stateOf = (st, surface, t, row, events, ref, prompt) => askState({ surface: surface.name, name: itemOf(ref), item: surface.items[itemOf(ref)], prompt }, { events, from: t.from, row, letGo: st.letGo, slack: graceMs });
-  const allQuestions = (surface) => Object.entries(surface.items).flatMap(([n, i]) => Object.entries(questionsOf(n, i)));
+  const allQuestions = (surface) => Object.entries(surface.items).flatMap(([n, i]) => (i.gap ? [] : Object.entries(questionsOf(n, i))));
 
   const openQuestions = (t, st, surface) => allQuestions(surface)
     .filter(([ref]) => !questionProblem(st, surface, t, t.row, t.events, ref));
@@ -227,7 +250,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   /**
    * The choices that show the plain-text question on which the turn `end` closes: those the turn itself put up and that are
    * still open. Kept in `st.asked` with the user's last message, since the next one settles the question. `stamps` and `left`:
-   * the files as this turn and the one before it left them, when the app watched it.
+   * what this turn and the one before it left written, when the app watched it.
    */
   function noteTextAsk(t, st, surface, end, stamps, left) {
     const events = t.events.filter((e) => e._seq <= end._seq);
@@ -269,13 +292,15 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (gone()) return;
     await refreshSoon();
     await t.history?.catch(() => {});
+    while (t.applying) await t.applying;
     if (gone()) return;
     const started = () => t.events.some((e) => e._seq > end._seq && startsTurn(e));
-    const stamps = started() ? endStamps : store.ownStamps(t.name);
+    const stamps = started() ? endStamps : stampsOf(t);
     const turn = readTurn(t.events, end, t.from);
-    const updated = t.touched || !same(t.base, stamps);
+    const updated = t.touched || !sameStamps(t.base, stamps);
     const st = store.state(t.name);
-    if (updated || turn.noChange) conductorSpoke(st, updated);
+    const noChange = t.base.said !== stamps.said;
+    if (updated || noChange) conductorSpoke(st, updated);
     const surface = store.read(t.name);
     // cc says whether a tool's ask still waits: one that was settled within its own turn needs no reminder.
     const toolAsk = (row) => (turn.plan && pendingPlan(row, t.events) === turn.plan ? 'plan' : turn.question && pendingAsk(row, t.events) === turn.question ? 'question' : null);
@@ -286,7 +311,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const unshown = waiting === 'plan' ? (planShown ? null : 'plan')
       : waiting === 'question' ? (askShown ? null : 'question')
       : turn.textAsk && !textShown ? 'question' : null;
-    const problem = unshown ?? (!updated && !turn.noChange ? 'nothing' : null);
+    const problem = unshown ?? (!updated && !noChange ? 'nothing' : null);
     const { blockError } = t;
     Object.assign(t, { base: stamps, touched: false, blockError: null });
     save(t.name, st);
@@ -300,28 +325,46 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (shownAskWaits(t, t.row)) return;
     if (turn.reminded) return void giveUp(what);
 
-    await locked(t.sid, async () => {
-      rows = await get('/api/instances');
-      const row = rowOf(t.sid);
-      if (gone() || store.state(t.name).closedFor === t.sid) return;
-      if (!row || row.status !== 'idle' || started()) return;
-      if (shownAskWaits(t, row) || (waiting && unshown && !toolAsk(row))) return;
-      if (row.overageStoppedUnarmed || row.overageActive) return void giveUp(what);
-      const text = [
-        MARKER,
+    await remind(t, {
+      still: () => !gone() && !started() && !(waiting && unshown && !toolAsk(rowOf(t.sid))),
+      giveUp: (why) => giveUp(why ? `${what} ${why}` : what),
+      lines: [
         problem === 'nothing'
           ? `Your last turn ended without updating the surface "${t.name}", which is where the user is looking.`
           : `Your last turn ended on a ${problem} that the surface "${t.name}" does not show, so the user cannot see it. This message is NOT the user's answer${problem === 'plan' ? ' or approval' : ''}.`,
-        ...(blockError ? [`Your surface block could not be read: ${blockError}`] : []),
+        ...(blockError ? [`The surface block in your plan could not be used: ${blockError}`] : []),
+        ...(turn.replyBlock ? ['A surface block in a reply is not read: blocks count in plans only.'] : []),
         problem === 'nothing'
-          ? 'Update the surface now, or reply with only this line: [surface: no change]'
+          ? 'Call update_surface now with what changed, or with no_change: true.'
           : problem === 'plan'
             ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
             : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
-        'Do nothing else for this message.',
-      ].join('\n');
-      try { await link.request({ t: 'prompt', id: row.id, text }); } catch (e) { giveUp(`${what} The reminder could not be sent: ${e.message}`); }
+      ],
     });
+  }
+
+  /** The one place that sends a reminder. A turn gets one at most: `t.turn` says whether the last one had it. */
+  async function remind(t, { still, giveUp, lines }) {
+    await locked(t.sid, async () => {
+      rows = await get('/api/instances');
+      const row = rowOf(t.sid);
+      if (!still() || t.turn.reminded || tracked.get(t.name) !== t || finished(t.name)) return;
+      if (!row || row.status !== 'idle' || shownAskWaits(t, row)) return;
+      if (row.overageStoppedUnarmed || row.overageActive) return void giveUp();
+      t.turn.reminded = true;
+      const text = [MARKER, ...lines, 'Do nothing else for this message.'].join('\n');
+      try { await link.request({ t: 'prompt', id: row.id, text }); } catch (e) { giveUp(`The reminder could not be sent: ${e.message}`); }
+    });
+  }
+
+  /** Something the conductor sent turned out not to work once a page drew it, and nothing of it can be shown. */
+  async function remindLate(s, lines) {
+    const t = tracked.get(s); const end = t?.lastEnd;
+    if (!t || !end || t.events.some((e) => e._seq > end._seq && startsTurn(e))) return;
+    const turn = readTurn(t.events, end, t.from);
+    if (turn.reminded || turn.failed) return;
+    const { epoch } = t;
+    await remind(t, { still: () => t.epoch === epoch && !t.events.some((e) => e._seq > end._seq && startsTurn(e)), giveUp: () => {}, lines });
   }
 
   // ── The user's submit ──
@@ -344,7 +387,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const had = ['answers', 'comments', 'ticks', 'fields'].reduce((n, k) => n + (body[k]?.length ?? 0), 0);
     if (!plan && !drafts.length && !rest.text?.trim() && (had || gone.has(body.textRev))) return { ok: true, repeated: true };
     const t = tracked.get(s);
-    if (!t) throw refusal('SESSION', store.state(s).closedFor === sid ? 'This surface is closed. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
+    if (!t) throw refusal('SESSION', finished(s) ? 'This surface is finished. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
 
     if (answers.length) {
       // Whether a question was answered in chat shows only in the session's events.
@@ -407,7 +450,6 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
         throw refusal(e.code, `Nothing was sent: ${e.message}. What you wrote is still here.`);
       }
     }
-    t.seenStamps = sentStamps;
     update(s, (st) => {
       const items = store.read(s).items;
       for (const a of full) {
@@ -419,7 +461,8 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       for (const ref of Object.keys(st.answered ?? {})) if (!items[itemOf(ref)]) { delete st.answered[ref]; delete st.said?.[ref]; }
       st.sentDrafts = [...(st.sentDrafts ?? []), ...drafts.map((x) => x.rev), body.textRev].filter(Boolean).slice(-1000);
       st.submits = [...(st.submits ?? []), submitId].slice(-50);
-      st.sent = { at: Date.now(), text };
+      // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.
+      st.sent = sameStamps(store.ownStamps(s), sentStamps) ? { at: Date.now(), text } : null;
       st.notice = null;
     });
     refreshSoon();
@@ -437,47 +480,62 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     }
     const plans = {};
     for (const item of Object.keys(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, problem: t?.live ? planProblem(st, surface, row, events, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
-    const closed = !!surface.session && st.closedFor === surface.session;
-    const problem = !surface.session ? 'No conductor session is named for this surface.'
-      : closed ? null
+    const done = finished(s);
+    const problem = done ? null
       : !link.isOpen() ? 'Reconnecting to code-conductor.'
-      : !t ? 'Another surface is following this session.'
-      : !row ? `Session ${surface.session} is not running.`
-      : row.conducted ? `Session ${surface.session} is a worker. A surface works with a top-level conductor.` : null;
+      : !t ? (st.openedAt ? 'Another surface is following this session.' : null)
+      : !row ? `The conductor session of this surface is not running. To go on, ask a conductor to continue the surface "${s}".`
+      : row.conducted ? 'The session of this surface is a worker. A surface works with a top-level conductor.' : null;
     return {
-      name: s, title: surface.title, session: surface.session, order: surface.order, error: surface.error,
-      items: Object.fromEntries(Object.entries(surface.items).map(([n, { kind, version, title, data, error, raw, stamp }]) => [n, error ? { error, raw, stamp } : { kind, version, title, data, stamp }])),
-      questions, plans, components: store.components(), closed, problem,
-      sent: st.sent ?? null, notice: st.notice ?? null, blockError: st.blockError ?? null,
+      name: s, title: surface.title, session: surface.session, order: surface.order,
+      items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
+      questions, plans, finished: done, proposals: store.proposals(s).map((p) => proposalView(s, p)), problem, css: updates.ready(s),
+      sent: st.sent ?? null, notice: st.notice ? { message: st.notice.message } : null,
     };
   }
-
-  function poll() {
-    for (const [s, t] of tracked) {
-      const now = store.ownStamps(s);
-      if (!same(now, t.seenStamps)) { t.seenStamps = now; if (store.state(s).sent) update(s, conductorSpoke); }
-    }
-    bus.emit('poll');
+  /** A template's example items are drawn as the parts of one page. */
+  function proposalView(s, p) {
+    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
+    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, scope: p.project ? `the project ${p.project}` : 'all projects',
+      drawn: { key: p.hash, kind: spec.kind, version: spec.version ?? 1, title: spec.title, data: spec.data ?? {}, components: p.components, ...(p.unconfirmed ? { unconfirmed: p.unconfirmed } : {}) } };
+  }
+  /** What a page draws of an item. `key` changes whenever it must be drawn again. */
+  function shown(s, name, item) {
+    const r = store.record(s, name);
+    const drawn = ({ kind, version = 1, title, data = {} }, components, key) => ({ key: hash([key, components]), kind, version, title, data, components });
+    return { ...drawn(item, r.components ?? {}, item.stamp),
+      ...(r.unconfirmed ? { unconfirmed: r.unconfirmed } : {}), ...(item.gap ? { gap: true } : {}), ...(item.waiting ? { waiting: item.waiting } : {}), ...(item.sources.length ? { sources: item.sources } : {}),
+      ...(r.last ? { last: drawn(r.last.item, r.last.components ?? {}, `${hash(r.last.item)}-${r.last.at}`) } : {}) };
   }
 
+  const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {
-    bus, view, submit, tracked,
-    async open(s, session) {
-      if (!NAME_RE.test(s)) throw refusal('INVALID', 'That is not a surface name.');
-      if (!store.exists(s)) {
-        if (!session) throw refusal('UNKNOWN', `There is no surface called "${s}".`);
-      }
-      if (session && !store.read(s).session) store.patchMeta(s, { session });
+    bus, view, submit, tracked, tell, finished, changed, remindLate, update, refresh: refreshSoon,
+    locked: (s, fn) => locked(`surface:${s}`, fn),
+    /** The row of a live session, read afresh. */
+    async session(sid) { rows = await get('/api/instances'); return rowOf(sid); },
+    isLive: (sid) => !!rowOf(sid),
+    /** The surface this session works on now, or null. */
+    activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
+    /** The conductor called the tool: it wrote something, or said that nothing needs to change. */
+    spoke(s, { updated }) { update(s, (st) => { if (!updated) st.saidAt = Math.max(Date.now(), (st.saidAt ?? 0) + 1); conductorSpoke(st, updated); }); },
+    takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
+    waitsForUser(s) { const t = tracked.get(s); return !!t?.row && t.row.status === 'idle' && shownAskWaits(t, t.row); },
+    async open(s) {
+      known(s);
       update(s, (st) => { st.openedAt = Date.now(); });
       await refreshSoon();
       if (!tracked.has(s)) await refreshSoon();
     },
-    async setClosed(s, closed) {
-      if (!store.exists(s)) throw refusal('UNKNOWN', `There is no surface called "${s}".`);
-      update(s, (st) => { st.closedFor = closed ? store.read(s).session : null; st.openedAt = Date.now(); st.notice = null; });
-      await refresh();
+    async setFinished(s, done) {
+      known(s);
+      const { session } = store.meta(s);
+      const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
+      if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
+      update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });
+      await refreshSoon(); await refreshSoon();
     },
-    start() { link.start(); pollTimer = setInterval(poll, pollMs); },
-    stop() { clearInterval(pollTimer); for (const timer of timers) clearTimeout(timer); link.stop(); },
+    start() { link.start(); },
+    stop() { for (const timer of timers) clearTimeout(timer); link.stop(); },
   };
 }

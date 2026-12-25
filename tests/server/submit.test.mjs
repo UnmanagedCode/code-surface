@@ -1,32 +1,33 @@
 // Criteria 3, 10, 11 and 12: what goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { block, choice, plan, rig, settle, sleep, text, until } from './rig.mjs';
+import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
 
 test('a message goes out as the user typed it, once per submit id, and is marked sent until the conductor updates', async (t) => {
   const r = await rig(t);
+  await r.put({ w: r.file('w.json', text('worker')) });
   await r.post('submit', { submitId: 'x', text: 'hello' });
   const again = await r.post('submit', { submitId: 'x', text: 'hello' });
   assert.equal(again.repeated, true);
   assert.deepEqual(r.cc.prompts(), ['hello']);
   assert.ok(r.view().sent);
-  r.write('../../../w.json', text('worker')); await sleep(120);
+  r.file('w.json', text('later')); await until('the file', () => r.view().items.w.data.text === 'later');
   assert.ok(r.view().sent, "a worker's file does not clear it");
-  r.write('a.json', text('answer'));
+  await r.put({ a: text('answer') });
   await until('the mark to clear', () => !r.view().sent);
 });
 
 test('"no change" also clears the sent mark', async (t) => {
   const r = await rig(t);
   await r.submit({ text: 'hello' });
-  r.cc.say('[surface: no change]'); r.cc.end();
+  await r.quiet();
   await until('the mark to clear', () => !r.view().sent);
 });
 
 test('comments, answers, ticks and fields go out as one message that names each element', async (t) => {
-  const r = await rig(t, { files: { 'q.json': choice() } });
+  const r = await rig(t, { items: { q: choice() } });
   const res = await r.submit({ text: 'Overall fine.', answers: [{ ref: 'q', hash: r.hash('q'), picks: ['sqlite'], note: 'for now' }],
     comments: [{ ref: 'opts/a', label: 'Option A', text: 'too slow' }, { ref: 'opts', label: 'Options', quote: 'third row', text: 'why?' }],
     ticks: [{ ref: 'tbl', label: 'Risks', rows: ['Lock-in'] }], fields: [{ ref: 'f', label: 'Name', value: 'Bob' }] });
@@ -52,14 +53,14 @@ test('a refused or lost send says so; one that arrived unconfirmed counts as sen
 
 test('with an AskUserQuestion pending the answer is in cc\'s own format, whatever else goes with it', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => r.write('q.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
   await r.submit({ text: 'Thanks', answers: [{ ref: 'q', hash: r.hash('q'), picks: ['sqlite'], note: 'for now' }] });
   assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks');
 });
 
 test('several pending questions are answered together; one without an answer says so', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => { r.write('q1.json', choice()); r.write('q2.json', choice('Which tags?', ['A', 'B'], { multi: true })); },
+  await r.cc.turn(() => r.put({ q1: choice(), q2: choice('Which tags?', ['A', 'B'], { multi: true }) }),
     () => r.cc.ask([QUESTION, { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }, { question: 'Other?', options: [] }])); await settle();
   await r.submit({ answers: [{ ref: 'q2', hash: r.hash('q2'), picks: ['a', 'b'] }, { ref: 'q1', hash: r.hash('q1'), picks: [], other: 'Redis' }] });
   assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)');
@@ -67,7 +68,7 @@ test('several pending questions are answered together; one without an answer say
 
 test('without one pending the answer is plain text naming the question, and cannot be given twice', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => r.write('q.json', choice())); await settle();
+  await r.cc.turn(() => r.put({ q: choice() })); await settle();
   const answer = { answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] };
   await r.submit(answer);
   assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): Files');
@@ -75,45 +76,45 @@ test('without one pending the answer is plain text naming the question, and cann
   assert.equal(twice.code, 'STALE');
   assert.match(twice.error, /already answered/);
   assert.equal(r.cc.prompts().length, 1);
-  r.cc.end(); r.cc.turn(() => r.write('q.json', choice())); await settle();
+  r.cc.end(); await r.cc.turn(() => r.put({ q: choice() })); await settle();
   assert.equal((await r.submit(answer)).ok, true, 'the same question asked again can be answered again');
 });
 
 test('a question that changed, went away or was answered in chat is refused, and nothing in that submit is sent', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => r.write('q.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
   const hash = r.hash('q');
   const send = () => r.submit({ text: 'also this', answers: [{ ref: 'q', hash, picks: ['files'] }] });
-  r.write('q.json', choice('Which store?', ['SQLite', 'Postgres']));
+  await r.put({ q: choice('Which store?', ['SQLite', 'Postgres']) });
   assert.match((await send()).error, /changed after you answered it/);
-  r.write('q.json', choice());
+  await r.put({ q: choice() });
   await until('the original question', () => r.hash('q') === hash);
   r.cc.end(); await settle();
   const ask = r.cc.events.find((e) => e.kind === 'user_question').toolUseId;
   r.app.surfaces.bus.emit('change', 'demo');
-  r.cc.turn(() => r.write('q.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
   const second = r.cc.events.findLast((e) => e.kind === 'user_question').toolUseId;
   assert.notEqual(ask, second);
   r.cc.echo('Answer to "Which store?": "SQLite"');
   assert.match((await send()).error, /already answered/);
-  r.write('q.json', text('gone'));
+  await r.put({ q: text('gone') });
   assert.match((await send()).error, /no longer on the surface/);
   assert.deepEqual(r.cc.prompts(), []);
 });
 
 test('a message without the answer leaves the question open, as plain text', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => r.write('q.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
   await r.submit({ text: 'What is the difference?' });
-  r.cc.say('Speed.\n\n[surface: no change]'); r.cc.end(); await settle();
+  r.cc.say('Speed.'); await r.quiet(); r.cc.end(); await settle();
   await r.submit({ answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] });
   assert.equal(r.cc.prompts().at(-1), 'My answer to "Which store?" (q): Files');
 });
 
 test('criterion 10: cc\'s answer format carries only an answer to that very question; the one left unanswered stays open, as plain text', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => r.write('tests.json', choice('Which tests?', ['Unit', 'E2E']))); await settle();
-  r.cc.turn(() => r.write('store.json', choice()), () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ tests: choice('Which tests?', ['Unit', 'E2E']) })); await settle();
+  await r.cc.turn(() => r.put({ store: choice() }), () => r.cc.ask([QUESTION])); await settle();
   await r.submit({ answers: [{ ref: 'tests', hash: r.hash('tests'), picks: ['unit'] }] });
   assert.equal(r.cc.prompts().at(-1), 'My answer to "Which tests?" (tests): Unit');
   assert.equal(r.view().questions.store.answered, false);
@@ -125,7 +126,7 @@ test('criterion 10: cc\'s answer format carries only an answer to that very ques
 
 test('answers to the pending question and to another one go out together, each under its own question', async (t) => {
   const r = await rig(t);
-  r.cc.turn(() => { r.write('tests.json', choice('Which tests?', ['Unit', 'E2E'])); r.write('store.json', choice()); }, () => r.cc.ask([QUESTION])); await settle();
+  await r.cc.turn(() => r.put({ tests: choice('Which tests?', ['Unit', 'E2E']), store: choice() }), () => r.cc.ask([QUESTION])); await settle();
   await r.submit({ answers: [{ ref: 'tests', hash: r.hash('tests'), picks: ['unit'] }, { ref: 'store', hash: r.hash('store'), picks: ['files'] }] });
   assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"\n\nMy answer to "Which tests?" (tests): Unit');
 });
@@ -148,7 +149,7 @@ test('criterion 3: a draft that already went out is left out of a later message,
 async function planned(t) {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
-  let id; r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
+  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
   await settle();
   return { r, id, decide: (action, more = {}) => r.submit({ plan: { action, toolUseId: id, item: 'p' }, ...more }) };
 }
@@ -173,12 +174,12 @@ for (const [why, act, message] of [
   ['replaced by one without a block', (r) => { r.cc.set({ status: 'turn' }); r.cc.plan('bare'); }, /replaced by a newer/],
   ['approved in chat', (r) => r.cc.echo('I approve the plan. Please proceed with the implementation.'), /already approved/],
   ['followed by a chat message', (r) => r.cc.echo('hm, wait'), /new turn started/],
-  ['edited on disk', (r) => r.write('p.json', plan('Something else')), /no longer the plan/],
+  ['overwritten by a later update', (r) => r.put({ p: plan('Something else') }), /no longer the plan/],
   ['in an ended session', (r) => r.cc.set({ status: 'exited' }), /not running/],
 ]) {
   test(`a plan ${why} cannot be approved or sent back: nothing is sent and the mode stays`, async (t) => {
     const { r, decide } = await planned(t);
-    act(r);
+    await act(r);
     for (const action of ['approve', 'reject']) assert.match((await decide(action, { text: 'note' })).error, message);
     assert.deepEqual(r.cc.acts(), []);
     assert.equal(r.cc.row.mode, 'plan');
@@ -202,9 +203,9 @@ test('an approval that cannot be delivered restores plan mode', async (t) => {
 });
 
 test('criterion 11: a plan that is a part of another item is approved and sent back like any other, and refused when stale', async (t) => {
-  const part = (title) => block({ items: { p: { kind: 'page', version: 1, data: { parts: [{ id: 'steps', kind: 'plan', data: plan(title).data }] } } } });
+  const part = (title) => block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan(title).data }] } } } });
   const r = await rig(t);
-  const show = async (title) => { r.cc.row.mode = 'plan'; let id; r.cc.turn(() => { id = r.cc.plan(part(title)); }); await settle(); return (action) => r.submit({ plan: { action, toolUseId: id, item: 'p/steps' } }); };
+  const show = async (title) => { r.cc.row.mode = 'plan'; let id; await r.cc.turn(() => { id = r.cc.plan(part(title)); }); await settle(); return (action) => r.submit({ plan: { action, toolUseId: id, item: 'p/steps' } }); };
   const first = await show('One');
   assert.equal((await first('reject')).ok, true);
   r.cc.end();

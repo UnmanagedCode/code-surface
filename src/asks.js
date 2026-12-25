@@ -1,22 +1,20 @@
 // Where a choice stands with the AskUserQuestion that asks the same thing: worked out from cc's events and the item as
 // it is now, every time. Nothing is recorded, so the order in which the app learned of them cannot matter.
-import path from 'node:path';
-import { parseMarkdown } from './blocks.js';
 import { answersQuestion, questionIndex } from './message.js';
-import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, messageText, whyStale } from './turns.js';
+import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, whyStale } from './turns.js';
+import { readBlocks } from './blocks.js';
 
-const WRITES = new Set(['Write', 'Edit', 'MultiEdit']);
-const blocks = new WeakMap(); // event → the values of its surface blocks
+const UPDATE_TOOL = /__code-surface__update_surface$/;
+const blocks = new WeakMap(); // event → the values of the surface blocks in its plan
 function blocksOf(ev) {
-  if (!blocks.has(ev)) {
-    const text = messageText(ev) || (isPlan(ev) ? ev.plan ?? '' : '');
-    blocks.set(ev, text.includes('surface') ? parseMarkdown(text).blocks.flatMap((b) => (b.value ? [b.value] : [])) : []);
-  }
+  if (!isPlan(ev)) return [];
+  if (!blocks.has(ev)) blocks.set(ev, readBlocks(ev.plan).flatMap((b) => (b.value ? [b.value] : [])));
   return blocks.get(ev);
 }
-const writtenBy = (ev) => (ev.kind === 'tool_use' && WRITES.has(ev.name) && typeof ev.input?.file_path === 'string' ? path.resolve(ev.input.file_path) : null);
+const isUpdate = (ev) => ev.kind === 'tool_use' && !ev.parentToolUseId && UPDATE_TOOL.test(ev.name ?? '');
+const isFailure = (ev) => ev.kind === 'tool_result' && ev.isError === true;
 /** Whether this file must keep an event to answer later: everything else may be forgotten. */
-export const matters = (ev) => isQuestion(ev) || isPlan(ev) || isEcho(ev) || isTurnEnd(ev) || isReplayMark(ev) || !!writtenBy(ev) || blocksOf(ev).length > 0;
+export const matters = (ev) => isQuestion(ev) || isPlan(ev) || isEcho(ev) || isTurnEnd(ev) || isReplayMark(ev) || isUpdate(ev) || isFailure(ev);
 
 /** The question cc is waiting on. */
 export const pendingAsk = (row, events) => (row?.awaitingUser === 'question' && row.awaitingUserSource === 'tool' ? events.findLast(isQuestion) ?? null : null);
@@ -29,7 +27,7 @@ export const askFor = (events, prompt) => events.findLast((ev) => isQuestion(ev)
  * `{ask, answered, problem}` for one choice. `answered`: the user answered it in chat. `problem`: why it cannot be
  * answered now, or null. `choice` is `{surface, name, item, prompt}`; `history` is `{events, from, row, letGo, slack}`:
  * events before `from` were read back from disk, `letGo` is the ask the user's last surface message left unanswered,
- * and `slack` is how long after a turn's end its files may still land.
+ * and `slack` is how long after a turn's end its updates may still land.
  */
 export function askState(choice, { events, from = 0, row, letGo, slack }) {
   const open = (ask) => ({ ask, answered: false, problem: null });
@@ -59,13 +57,13 @@ export function askState(choice, { events, from = 0, row, letGo, slack }) {
   return over ? open(ask) : { ask, answered: false, problem: why };
 }
 
-/** Whether the conductor's own events show that it wrote the item after event `seq`. */
-export function writtenAfter({ surface, name, item }, events, seq) {
-  let block = -Infinity;
-  for (const ev of events) for (const v of blocksOf(ev)) if (v.items?.[name] && (v.surface ?? surface) === surface) block = ev._seq;
-  return block > seq || events.some((ev) => ev._seq > seq && writtenBy(ev) === item.file);
+/** Whether the conductor's own events show that it wrote the item after event `seq`: in a plan, or by calling the tool. */
+export function writtenAfter({ surface, name }, events, seq) {
+  const here = (v) => !!v?.items?.[name] && (v.surface ?? surface) === surface;
+  return events.some((ev) => ev._seq > seq && (blocksOf(ev).some(here)
+    || (isUpdate(ev) && here(ev.input) && !events.some((r) => isFailure(r) && r.toolUseId === ev.toolUseId))));
 }
-/** Whether the item was written after event `seq`. The conductor's own events tell; for other writes, the file's time. */
+/** Whether the item was written after event `seq`. The conductor's own events tell; a call from a script leaves none, and there the item's own time does. */
 function putUpAfter(choice, events, seq, slack) {
   if (writtenAfter(choice, events, seq)) return true;
   const ends = events.filter((ev) => isTurnEnd(ev) && ev.endedAt);

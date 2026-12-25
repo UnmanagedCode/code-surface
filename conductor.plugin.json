@@ -3,6 +3,457 @@
   "name": "Code Surface",
   "version": "0.1.0",
   "pluginApi": 1,
-  "backend": { "start": "npm start", "healthPath": "/health" },
-  "frontend": { "path": "/", "navLabel": "Surface", "category": "Plan & track", "icon": "wand-sparkles" }
+  "backend": {
+    "start": "npm start",
+    "healthPath": "/health"
+  },
+  "frontend": {
+    "path": "/",
+    "navLabel": "Surface",
+    "category": "Plan & track",
+    "icon": "wand-sparkles"
+  },
+  "mcp": {
+    "endpoint": "/api/mcp",
+    "timeoutMs": 30000,
+    "tools": [
+      {
+        "name": "update_surface",
+        "description": "Create or change a surface, the full-screen page where the user works with you instead of in chat. Call it before you end every turn on a surface, with `no_change: true` if nothing on it needs to change. All of a call applies or none of it. Give the user the `link` it returns.",
+        "audience": "conductor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Its name: lower-case letters, digits and dashes. Default: this session's active surface."
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Shown to the user. Required for a new surface."
+            },
+            "items": {
+              "type": "object",
+              "description": "Item name → item `{kind, version?, title?, data?, files?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file."
+            },
+            "order": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Item names from top to bottom."
+            },
+            "components": {
+              "type": "object",
+              "description": "Component name (`PriceChart` draws kind `price-chart`) → its TSX source, or null to remove it."
+            },
+            "template": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The library template you follow."
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Project whose own library entries are used first."
+            },
+            "no_change": {
+              "type": "boolean",
+              "description": "Nothing on the surface needs to change after this turn."
+            },
+            "finished": {
+              "type": "boolean",
+              "description": "The job is done. Only the user can reopen the surface."
+            }
+          },
+          "required": []
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string"
+            },
+            "link": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "active",
+                "finished"
+              ]
+            },
+            "page": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "library": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "surface",
+            "link",
+            "state",
+            "page",
+            "problems",
+            "library"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "read_surface",
+        "description": "What a surface holds now. Use it after a context renewal and before taking over a surface.",
+        "audience": "conductor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Default: this session's active surface."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Items to return in full."
+            },
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Components to return with their source."
+            }
+          },
+          "required": []
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "surface": {
+              "type": "string"
+            },
+            "link": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "active",
+                "finished"
+              ]
+            },
+            "page": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "library": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "title": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "project": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "template": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "order": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "kind",
+                  "title"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "answer": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "answer"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "plan": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "open": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "open"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "proposals": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "full": {
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "components": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "items",
+                "components"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "surface",
+            "link",
+            "state",
+            "page",
+            "problems",
+            "library",
+            "title",
+            "session",
+            "project",
+            "template",
+            "order",
+            "components",
+            "questions",
+            "plan",
+            "proposals",
+            "full"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "search_library",
+        "description": "Find templates and components by what they are for. With `name`, returns that one in full, including its data format.",
+        "audience": "conductor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "What it is for. Leave out to list everything."
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "One template or kind."
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Look in this project's entries too. Default: the surface's project."
+            }
+          },
+          "required": []
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "matches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "scope": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "format": {
+                    "type": "string"
+                  },
+                  "guide": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type",
+                  "name",
+                  "scope",
+                  "description",
+                  "format",
+                  "guide",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "matches"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "propose_save",
+        "description": "Offer the user a component or template for the library. It appears on the surface; nothing is saved until they choose Save.",
+        "audience": "conductor",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "component",
+                "template"
+              ]
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The surface's component, or a name for the template."
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What it is for: search_library finds it by this."
+            },
+            "example": {
+              "type": "object",
+              "description": "Component: example `data`; default its `about.example`. Template: item name → example item."
+            },
+            "guide": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Template only: when it fits, what to ask first, how to update it, when it is finished."
+            },
+            "order": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Template only: item names from top to bottom."
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Save it for this project only. Default: for all projects."
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "description"
+          ]
+        },
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "proposal": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "proposal"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ]
+  }
 }

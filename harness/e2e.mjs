@@ -547,6 +547,41 @@ export default function Verdict({ data }) {
       await list.getByText(name).click(); await list.getByRole('button', { name: 'Yes', exact: true }).click(); await list.getByText('and it went on').waitFor();
     }
   });
+
+  part = 6;
+  const count = async (f, words) => Number((await f.getByRole('button', { name: words }).allInnerTexts()).join().match(/\d+/)?.[0] ?? 0);
+  const long = text(Array(30).fill('A line that stays.').join('\n\n'));
+  await step('three items changed while the page was closed are counted when it opens, and the taps reach them', async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `changed-${size}`; const sid = await session(name, [], { first: { items: { a: text('one'), f1: long, b: text('two'), f2: long, c: text('three') } } });
+      const f = await open(name, viewport); await f.getByText('three').waitFor(); await sleep(300); assert.equal(await f.locator('.mark, .count').count(), 0, 'a first visit marks nothing');
+      await f.goto('about:blank'); await update(sid, { items: { a: text('one now'), b: text('two now') } }); await update(sid, { items: { c: text('three now') } });
+      await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const g = await ready(await frameOf()); await until('the count', async () => await count(g, /changed\. Go/) === 3); await shot(`changed-${size}`);
+      for (const [words, left] of [['one now', 2], ['two now', 1], ['three now', 0]]) {
+        await g.getByRole('button', { name: /changed\. Go/ }).click(); await until(`${words} to be in view`, () => g.getByText(words).evaluate((e) => { const b = e.getBoundingClientRect(); const m = document.querySelector('main').getBoundingClientRect(); return b.top >= m.top && b.bottom <= m.bottom; }));
+        await until(`${left} to be left`, async () => await count(g, /changed\. Go/) === left);
+      }
+    }
+  });
+
+  await step('a question of cc waits on the surface and in the list; one tap and Send answer it', async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `waits-${size}`; const sid = await session(name, [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { does: { START: { items: { q: store } }, 'Answer to': QUIET }, first: { items: { a: long } } });
+      const f = await open(name, viewport); await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+      const waits = async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name).waits;
+      await until('the count', async () => await count(f, /waiting on you/) === 1); await until('the list to agree', waits); await f.getByRole('button', { name: /waiting on you/ }).click(); await sleep(700); await shot(`waits-${size}`);
+      const from = mark(); await f.getByLabel('Files', { exact: true }).click(); await f.getByText('Not sent yet').waitFor(); assert.equal(await count(f, /waiting on you/), 0); await f.getByRole('button', { name: 'Send', exact: true }).click();
+      await f.getByText('You answered: Files').waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']); await until('the marks to go', async () => !(await f.locator('.item[data-ref=q] .mark').count())); assert.equal(await waits(), false);
+    }
+  });
+
+  await step('an update that arrives while the page is folded into the side rail is still counted when it is unfolded', async () => {
+    const sid = await session('rail-marks', [], { first: { items: { a: text('before') } } }); const f = await open('rail-marks'); await f.getByText('before').waitFor(); await sleep(300);
+    await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300); await update(sid, { items: { a: text('after') } });
+    for (let i = 0; i < 12; i++) { await page.mouse.move(500 + 9 * i, 300); await sleep(200); }
+    await page.getByRole('button', { name: 'Expand plugin dock' }).click(); await f.getByText('after').waitFor(); assert.equal(await count(f, /changed\. Go/), 1);
+    let x = 600; await until('it to be seen', async () => { x += 4; await page.mouse.move(x, 400); return await count(f, /changed\. Go/) === 0; }); assert.equal(await f.locator('.item[data-ref=a] > .mark').innerText(), 'Changed');
+  });
   console.log(`${passed.length} passed`);
 } catch (e) {
   console.error('FAILED after:', passed); console.error(e);

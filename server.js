@@ -57,6 +57,8 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     c.last = data;
     res.write(`event: state\ndata: ${data}\n\n`);
   };
+  /** Its problems go to the conductor, who alone can do something about them. */
+  const prepare = async (s) => { const problems = await updates.prepare(s); if (problems.length) surfaces.tell(s, problems); surfaces.changed(s); };
   const preparing = new Set();
   surfaces.bus.on('change', (s) => {
     if (!store.exists(s)) return;
@@ -64,7 +66,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     // Which component versions are in use also changes when a proposal goes: that needs another stylesheet.
     if (!pages.isOpen(s) || preparing.has(s) || !updates.sheetOf(s) || updates.ready(s)) return;
     preparing.add(s);
-    updates.prepare(s).then(() => { preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+    prepare(s).then(() => { preparing.delete(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
   });
 
   const app = express();
@@ -96,7 +98,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     const c = { surface: s, page: String(req.query.page ?? ''), last: null, heard: Date.now() };
     clients.set(res, c);
     push(res, c);
-    updates.prepare(s).then(() => surfaces.changed(s)).catch((e) => console.error(`preparing ${s}:`, e.message));
+    prepare(s).catch((e) => console.error(`preparing ${s}:`, e.message));
     follower.check(s).catch((e) => console.error(`files of ${s}:`, e.message));
     const ping = setInterval(() => { if (Date.now() - c.heard > goneMs) res.end(); else res.write(': ping\n\n'); }, Math.min(KEEPALIVE_MS, goneMs / 2));
     res.on('close', () => { clearInterval(ping); clients.delete(res); });
@@ -142,7 +144,10 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     }
   });
   app.use((_, res) => res.status(404).type('text').send('not found'));
-  app.use((e, _, res, __) => res.status(e.status ?? 500).json({ code: 'INVALID', error: e.message }));
+  app.use((e, _, res, __) => {
+    if (!e.status) console.error(e);
+    res.status(e.status ?? 500).json({ code: e.status ? 'INVALID' : 'ERROR', error: e.message });
+  });
 
   const server = await new Promise((resolve, reject) => { const x = app.listen(port, host, (e) => (e ? reject(e) : resolve(x))); });
   surfaces.start(); follower.start();

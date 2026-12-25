@@ -102,3 +102,15 @@ test('a stylesheet that fails to load leaves the one before it, and the conducto
   const told = await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length ? p.join('\n') : null; });
   assert.match(told, /stylesheet .*could not be loaded/); assert.equal(await page.evaluate(() => [...document.querySelectorAll('link[data-surface]')].filter((l) => l.sheet).length), 1);
 });
+
+test('the conductor is told of a part that fails also when the plugin could not be reached at that moment', async (t) => {
+  const r = await rig(t); await r.put(item, { components: { Clock: effect } }); let tries = 0;
+  const page = await openPage(t, r, { init: (p) => p.route('**/api/failed', (route) => (++tries === 1 ? route.abort() : route.continue())) });
+  await page.getByText(NOTICE).waitFor(); const told = await until('the problem', async () => (await r.quiet()).problems.join('\n')); assert.match(told, /Clock\.tsx:3/); assert.ok(tries > 1);
+});
+
+test('a Refresh that fails says so', async (t) => {
+  const r = await rig(t); r.cc.hooks.http = (req) => (/\/location$/.test(req.url) ? { body: { system: 'box', path: '/x' } } : req.url === '/api/exec' ? { body: { exitCode: 0, stdout: Buffer.from('1 5\nhello').toString('base64') } } : null);
+  await r.put({ n: { kind: 'text', files: { text: { project: 'far', path: 'n.md' } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
+  await page.route('**/api/refresh', (route) => route.abort()); await page.getByRole('button', { name: 'Refresh' }).click(); await page.getByRole('alert').getByText('The plugin could not be reached').waitFor();
+});

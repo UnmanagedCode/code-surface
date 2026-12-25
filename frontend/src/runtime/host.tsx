@@ -59,6 +59,13 @@ export function prepare({ kind, data = {} }: Spec, versions: Record<string, stri
 const Broken = () => <p role="note" className="stand-in rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part doesn't work right now. The conductor has been told.</p>;
 export const Loading = () => <p className="stand-in text-sm text-muted-foreground">Loading…</p>;
 
+/** Tells the conductor, as `Broken` says: while the plugin cannot be reached, it is tried again. */
+async function report(what: object) {
+  for (let wait = 1000; ; wait = Math.min(wait * 2, 30_000)) {
+    try { await post('failed', what); return; } catch (e: any) { if (['NO_SURFACE', 'INVALID', 'ERROR'].includes(e.code)) return; }
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
 /** A part that fails is replaced by a notice, until its data or component changes; the conductor hears of it. */
 class Boundary extends Component<{ of: unknown; at: string; children: ReactNode }, { failed: boolean; of: unknown }> {
   static contextType = OnScreen;
@@ -68,7 +75,7 @@ class Boundary extends Component<{ of: unknown; at: string; children: ReactNode 
   static getDerivedStateFromProps(p: { of: unknown }, s: { of: unknown }) { return p.of === s.of ? null : { failed: false, of: p.of }; }
   componentDidCatch(error: unknown) {
     const e = error instanceof Error ? error : new Error(String(error));
-    if (this.context) post('failed', { at: this.props.at, key: this.context.keys[this.context.name], message: e.message, stack: e.stack }).catch(() => {});
+    if (this.context) void report({ at: this.props.at, key: this.context.keys[this.context.name], message: e.message, stack: e.stack });
   }
   render() { return this.state.failed ? <Broken /> : this.props.children; }
 }

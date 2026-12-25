@@ -110,7 +110,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
     store.patchMeta(s, patch);
     store.dropUnused(s);
-    await prepare(s);
+    notes.push(...await prepare(s));
     const shown = store.read(s).items;
     return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes };
   }
@@ -126,17 +126,21 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const inUse = store.versionsInUse(s).map((e) => e.join('.')).sort();
     return inUse.length ? `page-${hash(inUse)}.css` : null;
   }
-  /** Makes what the page needs of this surface, if the cache does not hold it. */
+  /** Makes what the page needs of this surface, if the cache does not hold it. Resolves to the problems of components that the page cannot draw. */
   async function prepare(s) {
+    const problems = [];
     const missing = store.versionsInUse(s).filter(([n, v]) => !cached(n, v, 'js'));
     while (missing.length) {
       const now = new Map();
       for (const e of [...missing]) if (!now.has(e[0])) { now.set(e[0], e[1]); missing.splice(missing.indexOf(e), 1); }
       const components = Object.fromEntries([...now].map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) ?? '' }]));
-      await workshop.tryOut({ components, known: store.versionsInUse(s).map(([n]) => n) });
+      problems.push(...Object.entries(components).filter(([, c]) => !c.source).map(([n]) => ({ at: `${n}.tsx`, message: 'Its source cannot be found.' })));
+      problems.push(...(await workshop.tryOut({ components, known: store.versionsInUse(s).map(([n]) => n) })).problems);
     }
+    for (const p of problems) console.error(`preparing ${s}: ${problemLine(p)}`);
     const sheet = sheetOf(s);
     if (sheet && !fs.existsSync(path.join(cacheDir, sheet))) await workshop.styles({ file: sheet, sources: store.versionsInUse(s).map(([n, v]) => store.componentSource(s, n, v) ?? '') });
+    return problems.map((p) => ({ ...p, message: `${p.message} What uses this component cannot be shown until you send it again.` }));
   }
   return { apply, lacks, prepare, sheetOf, versionsOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }

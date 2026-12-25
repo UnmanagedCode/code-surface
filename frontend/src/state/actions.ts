@@ -127,8 +127,10 @@ export async function retry(id: number) {
   return now?.label ? submit(now.rest, r) : false;
 }
 
-const act = (route: string) => { say(null); return post(route).then(() => {}, (e) => say(e.message)); };
+const act = (route: string) => { say(null); return post(route).then(() => {}, (e) => say(e instanceof TypeError ? 'The plugin could not be reached.' : e.message)); };
 export const finish = () => act('finish');
 export const reopen = () => act('reopen');
+/** Reads the files on other Systems now. */
+export const refresh = () => act('refresh');
 export const openSession = (id?: string | null) => setState({ dialog: id === null ? null : typeof id === 'string' ? id : getState().session });
 export function showList() { history.pushState(null, '', '.'); dispatchEvent(new PopStateEvent('popstate')); }

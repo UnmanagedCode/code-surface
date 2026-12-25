@@ -212,7 +212,7 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
           // A file that vanished leaves what was last read.
           if (next.waiting && old.key !== 'unread' && !old.waiting) continue;
           bad.delete(id);
-          if (JSON.stringify(versions) !== JSON.stringify(r.components)) { store.putRecord(s, name, { ...r, components: versions }); await updates.prepare(s); }
+          if (JSON.stringify(versions) !== JSON.stringify(r.components)) { store.putRecord(s, name, { ...r, components: versions }); const broken = await updates.prepare(s); if (broken.length) surfaces.tell(s, broken); }
           show();
           continue;
         }

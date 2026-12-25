@@ -9,7 +9,7 @@ import { writeAtomic } from './store.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
 
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 /** A project name is also a directory name in the library. */
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
 const PLURAL = { component: 'components', template: 'templates' };
@@ -131,7 +131,8 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       for (const p of store.proposals(s)) if (p.type === a.type && p.name === name) store.removeProposal(s, p.id);
       const id = crypto.randomUUID().slice(0, 8);
       store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
-      await updates.prepare(s);
+      const broken = await updates.prepare(s);
+      if (broken.length) surfaces.tell(s, broken);
       return { structured: { proposal: id }, text: `Offered (${id}). Whether the user saved it comes with a later tool answer.` };
     },
     /** The user pressed Save on exactly this. The only way into the library. */

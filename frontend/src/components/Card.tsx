@@ -2,7 +2,7 @@
 import { useContext, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Address, Framed, Marked } from '@/runtime/host';
-import { post } from '@/state/api';
+import { refresh } from '@/state/actions';
 import { useMarkAt } from '@/state/marks';
 import { useSurface, type ItemState } from '@/state/page';
 import { useComment } from './CommentBox';
@@ -16,7 +16,7 @@ function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
   const [busy, setBusy] = useState(false);
   return <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
     {list.map((s) => <span key={s.project + s.system}>{s.unreachable ? `${s.system} cannot be reached. ${s.at ? `Showing what was read at ${when(s.at)}.` : ''}` : `From ${s.project} on ${s.system}, read ${when(s.at)}`}</span>)}
-    <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); post('refresh').catch(() => {}).finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
+    <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
 }
 
 type Props = { title?: string; mark?: boolean; className?: string; children?: ReactNode };

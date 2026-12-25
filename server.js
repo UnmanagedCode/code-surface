@@ -30,7 +30,7 @@ const csp = (importMap) => [
   "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
-export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, graceMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}` }) {
+export async function startServer({ port, host = '127.0.0.1', ccUrl, mcpUrl, dataDir, graceMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}` }) {
   const built = fs.existsSync(path.join(NODE, 'about.json')) && fs.existsSync(path.join(DIST, 'index.html'));
   const { build, abouts } = built ? JSON.parse(fs.readFileSync(path.join(NODE, 'about.json'), 'utf8')) : { build: 'none', abouts: {} };
   const cacheDir = given?.cacheDir ?? path.join(dataDir, 'cache', build);
@@ -39,14 +39,14 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
 
   const clients = new Map(); // response → {surface, page, last, heard}
   const pages = { isOpen: (s) => [...clients.values()].some((c) => c.surface === s) };
-  const cc = createCc(ccUrl);
+  const cc = createCc({ ccUrl, mcpUrl });
   let files; // reads what the store's items name, and so needs the store
   const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null});
   files = createFiles({ store, cc, cacheDir, now });
   const workshop = given ?? createWorkshop({ nodeDir: NODE, srcDir: path.join(HERE, 'frontend', 'src'), cacheDir });
   let library; // needs `updates`, which asks it for components
   const updates = createUpdates({ store, workshop, cacheDir, files, library: { component: (...a) => library.component(...a) } });
-  const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), ccUrl, cacheDir, graceMs });
+  const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), cc, cacheDir, graceMs });
   library = createLibrary({ dataDir, shippedDir: path.join(HERE, 'library'), srcDir: path.join(HERE, 'frontend', 'src'), abouts, store, surfaces, updates, workshop, cc });
   const follower = createFollower({ store, files, updates, workshop, surfaces, pages, pollMs, now });
   const tools = createTools({ store, surfaces, updates, library, linkOf, pages });
@@ -160,10 +160,10 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { PORT, CONDUCTOR_URL, CONDUCTOR_PLUGIN_DATA_DIR } = process.env;
-  const missing = Object.entries({ PORT, CONDUCTOR_URL, CONDUCTOR_PLUGIN_DATA_DIR }).filter(([, v]) => !v).map(([k]) => k);
+  const { PORT, CONDUCTOR_URL, CONDUCTOR_MCP_URL, CONDUCTOR_PLUGIN_DATA_DIR } = process.env;
+  const missing = Object.entries({ PORT, CONDUCTOR_URL, CONDUCTOR_MCP_URL, CONDUCTOR_PLUGIN_DATA_DIR }).filter(([, v]) => !v).map(([k]) => k);
   if (missing.length) { console.error(`code-surface: missing from the environment: ${missing.join(', ')}. code-conductor sets them when it starts the plugin.`); process.exit(1); }
-  const s = await startServer({ port: Number(PORT), ccUrl: CONDUCTOR_URL.replace(/\/+$/, ''), dataDir: CONDUCTOR_PLUGIN_DATA_DIR });
+  const s = await startServer({ port: Number(PORT), ccUrl: CONDUCTOR_URL.replace(/\/+$/, ''), mcpUrl: CONDUCTOR_MCP_URL.replace(/\/+$/, ''), dataDir: CONDUCTOR_PLUGIN_DATA_DIR });
   console.log(`code-surface: listening on ${s.port}`);
   for (const sig of ['SIGTERM', 'SIGINT']) process.once(sig, () => { s.close().finally(() => process.exit(0)); });
 }

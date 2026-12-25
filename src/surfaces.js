@@ -9,8 +9,6 @@ import { problemLine } from './updates.js';
 import { placeIn } from './workshop/positions.js';
 
 export const MARKER = '[Surface app: automatic message, not from the user]';
-/** How long cc may take to confirm a reminder. */
-export const REMIND_TIMEOUT_MS = 10_000;
 const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
 const isAsk = (ev) => (ev.kind === 'plan_request' || (ev.kind === 'user_question' && Array.isArray(ev.questions))) && !ev.parentToolUseId;
 const isPlan = (ev) => ev.kind === 'plan_request';
@@ -21,27 +19,13 @@ const str = (v) => (v === undefined || v === null ? '' : typeof v === 'object' ?
 /** What a refusal calls the things it is about; a few are enough to find them. */
 const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 
-export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs = 800 }) {
+export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 800 }) {
   const bus = new EventEmitter();
   /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
   const tracked = new Map();
   const locks = new Map();
   let rows = [];
 
-  const get = async (p) => {
-    const r = await fetch(`${ccUrl}${p}`, { signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw refusal('OFFLINE', `code-conductor answered ${r.status}`);
-    return r.json();
-  };
-  /** Sends the session a message as this plugin's own. Code `UNSURE`: it may have arrived, so it must not be sent again. */
-  const sendAsPlugin = async (sessionId, text) => {
-    let r; let out;
-    try {
-      r = await fetch(`${ccUrl}/mcp/tools/send_prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(REMIND_TIMEOUT_MS), body: JSON.stringify({ sessionId, text, plugin: 'code-surface' }) });
-      out = await r.json();
-    } catch (e) { throw refusal('UNSURE', `code-conductor did not confirm it: ${e.message}`); }
-    if (!r.ok || out?.ok === false) throw refusal('REFUSED', `code-conductor refused: ${out?.reason ?? out?.code ?? r.status}`); // a refusal of the tool itself is a 200
-  };
   const locked = (key, fn) => {
     const run = (locks.get(key) ?? Promise.resolve()).then(fn);
     locks.set(key, run.catch(() => {}));
@@ -62,7 +46,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   /** Where the conductor spoke says nothing in events that are numbered anew. */
   const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
   async function refresh() {
-    rows = await get('/api/instances');
+    rows = await cc.sessions();
     const bySession = new Map();
     for (const s of store.list()) {
       const st = store.state(s); const { session } = store.meta(s);
@@ -202,7 +186,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     await t.applying;
     await locked(t.sid, async () => {
       if (!link.isOpen()) return;
-      rows = await get('/api/instances');
+      rows = await cc.sessions();
       const row = rowOf(t.sid);
       if (tracked.get(s) !== t || t.lastEnd !== lastEnd || row?.status !== 'idle' || t.row?.status !== 'idle') return;
       const open = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
@@ -223,7 +207,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
         : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
       t.reminded = true;
       if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
-      try { await sendAsPlugin(t.sid, [MARKER, ...lines, 'Do nothing else for this message.'].join('\n')); } catch (e) {
+      try { await cc.sendAsPlugin(t.sid, [MARKER, ...lines, 'Do nothing else for this message.'].join('\n')); } catch (e) {
         giveUp(`${why} ${e.code === 'UNSURE' ? 'The reminder may not have arrived' : 'The reminder could not be sent'}: ${e.message}`);
         if (e.code !== 'UNSURE') { t.reminded = false; return; } // it starts no turn
       }
@@ -260,10 +244,10 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     if (!t) throw refusal('SESSION', finished(s) ? 'This surface is finished. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
 
     // Read afresh from code-conductor, which does not check any of this itself.
-    rows = await get('/api/instances');
+    rows = await cc.sessions();
     const row = rowOf(sid);
     if (!row) throw refusal('SESSION', 'The conductor session is not running.');
-    const latest = (await get(`/api/instances/${row.id}/events`)).events.findLast(isAsk) ?? t.ask;
+    const latest = (await cc.events(row.id)).findLast(isAsk) ?? t.ask;
     const st = store.state(s); const keys = allKeys(s); const asked = new Map(questions(s).map((x) => [x.ref, x]));
 
     if (plan) {
@@ -282,10 +266,10 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' })).filter((a) => a.labels.length || a.words);
     const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
     const ask = pending(row, latest);
-    const cc = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
+    const paired = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
     const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
-    const plain = plainParts({ text, answers: cc.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
-    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [cc.text, plain].filter(Boolean).join('\n\n');
+    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
     // What is sent settles the marks it is about, if it was entered on what the conductor sent last: what a file changed since makes no difference.
@@ -354,9 +338,9 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       return locked(sid, () => submitLocked(s, sid, body));
     },
     /** The row of a live session, read afresh. */
-    async session(sid) { rows = await get('/api/instances'); return rowOf(sid); },
+    async session(sid) { rows = await cc.sessions(); return rowOf(sid); },
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
-    async place(sid) { const { id } = rowOf(sid); return { id, seq: (await get(`/api/instances/${id}/events?limit=1`)).events.at(-1)?._seq ?? -1 }; },
+    async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),
     /** The surface this session works on now, or null. */
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,

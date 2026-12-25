@@ -1,7 +1,12 @@
 // Requests to code-conductor's HTTP API.
 import { refusal } from './refusals.js';
 
-export function createCc(ccUrl) {
+/** How long cc may take to confirm a reminder. */
+export const REMIND_TIMEOUT_MS = 10_000;
+
+/** `mcpUrl`: where its tools are called. */
+export function createCc({ ccUrl, mcpUrl }) {
+  /** Null when there is no such thing. */
   async function get(p) {
     let r;
     try { r = await fetch(`${ccUrl}${p}`, { signal: AbortSignal.timeout(8000) }); } catch (e) { throw refusal('OFFLINE', `code-conductor could not be reached: ${e.message}`); }
@@ -29,5 +34,26 @@ export function createCc(ccUrl) {
     if (r.status !== 200) throw refusal('UNREACHABLE', `${place.system} could not run the command (${out?.code ?? r.status}: ${out?.error ?? 'no reason given'})`);
     return { code: out.exitCode, stdout: Buffer.from(out.stdout ?? '', 'base64') };
   }
-  return { get, locate, exec };
+  /** The rows of all sessions. */
+  async function sessions() {
+    const rows = await get('/api/instances');
+    if (!rows) throw refusal('OFFLINE', 'code-conductor does not list its sessions');
+    return rows;
+  }
+  /** The latest events of a running session, `limit` of them at most. */
+  async function events(id, limit) {
+    const r = await get(`/api/instances/${id}/events${limit ? `?limit=${limit}` : ''}`);
+    if (!r) throw refusal('SESSION', 'The conductor session is not running.');
+    return r.events;
+  }
+  /** Sends the session a message as this plugin's own. Code `UNSURE`: it may have arrived, so it must not be sent again. */
+  async function sendAsPlugin(sessionId, text) {
+    let r; let out;
+    try {
+      r = await fetch(`${mcpUrl}/tools/send_prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(REMIND_TIMEOUT_MS), body: JSON.stringify({ sessionId, text, plugin: 'code-surface' }) });
+      out = await r.json();
+    } catch (e) { throw refusal('UNSURE', `code-conductor did not confirm it: ${e.message}`); }
+    if (!r.ok || out?.ok === false) throw refusal('REFUSED', `code-conductor refused: ${out?.reason ?? out?.code ?? r.status}`); // a refusal of the tool itself is a 200
+  }
+  return { sessions, events, locate, exec, sendAsPlugin };
 }

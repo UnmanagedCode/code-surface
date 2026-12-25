@@ -41,6 +41,12 @@ test('a refused or lost send says so; one that arrived without its confirmation 
   assert.equal(lost.code, 'UNSURE'); assert.match(lost.error, /may or may not.*Check the session/);
 });
 
+test('while code-conductor cannot be reached, a send and a tool call say so', async (t) => {
+  const r = await rig(t); await r.cc.close();
+  const said = await r.submit({ text: 'hello' }); assert.deepEqual([said.status, said.code], [503, 'OFFLINE']); assert.match(said.error, /code-conductor could not be reached/);
+  const read = await r.tool('read_surface'); assert.equal(read.code, 'OFFLINE'); assert.match(read.error, /code-conductor could not be reached/);
+});
+
 // Rule: a choice is open until it is answered here, or the conductor changes or removes it.
 describe('an answer', { concurrency: 8 }, () => {
   test("to cc's pending question goes out in cc's own format, whatever else goes with it", async (t) => {

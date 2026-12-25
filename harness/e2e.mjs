@@ -58,7 +58,7 @@ try {
   }
   const frameOf = () => until('the plugin\'s frame', () => page.frames().find((f) => f !== page.mainFrame() && new URL(f.url(), 'http://x').pathname.endsWith('/plugins/code-surface/')));
   async function ready(frame) {
-    await frame.locator('.composer').waitFor();
+    await frame.locator('[data-dock] footer').waitFor();
     frame.say = async (t) => { await frame.getByLabel('Message to the conductor').fill(t); await frame.getByRole('button', { name: 'Send', exact: true }).click(); };
     return frame;
   }

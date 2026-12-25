@@ -1,6 +1,7 @@
 // What became of what the user sent: refused and why, on its way, or answered by a turn that failed.
-import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { Docked } from './Dock';
 import { OnScreen } from '@/runtime/host';
 import { dismiss, openSession, retry, useRefusals, type Standing } from '@/state/actions';
 import { getState, setState, useSurface } from '@/state/page';
@@ -26,15 +27,18 @@ function Refusal({ r }: { r: Standing }) {
 }
 const Notice = ({ message, children }: { message: string; children?: ReactNode }) => <Note status>{message} <Session />{children}</Note>;
 
+/** One that is docked is always in view, so it speaks for all: the others on the surface then show nothing. */
 export function SendStatus() {
   const previewed = !!useContext(OnScreen)?.name.startsWith('proposal:'); // the example of an offer shows nothing to the user
   const { sent, notice, problem } = useSurface((s) => ({ sent: s.sent, notice: s.notice, problem: s.problem }));
   const refusals = useRefusals();
-  useEffect(() => {
+  const id = useId(); const docked = useContext(Docked); const speaker = useSurface((s) => s.statuses.find((x) => x.docked)?.id);
+  useLayoutEffect(() => { // before anything is painted, so that none shows for a moment
     if (previewed) return undefined;
-    setState({ statuses: getState().statuses + 1 });
-    return () => setState({ statuses: getState().statuses - 1 });
-  }, [previewed]);
+    setState({ statuses: [...getState().statuses, { id, docked }] });
+    return () => setState({ statuses: getState().statuses.filter((x) => x.id !== id) });
+  }, [previewed, id, docked]);
+  if (previewed || (speaker && speaker !== id)) return null;
   if (!refusals.length && !sent && !notice && !problem) return null;
   return <div className="space-y-2" data-ui>
     {problem && <Note>{problem}</Note>}
@@ -46,7 +50,7 @@ export function SendStatus() {
 
 /** What the page itself shows of it, over its bottom edge, when nothing on the surface does. */
 export function Message() {
-  const { notice, alone } = useSurface((s) => ({ notice: s.notice, alone: !s.statuses }));
+  const { notice, alone } = useSurface((s) => ({ notice: s.notice, alone: !s.statuses.length }));
   const refusals = useRefusals();
   const [seen, setSeen] = useState(false);
   useEffect(() => { if (!notice) setSeen(false); }, [notice]);

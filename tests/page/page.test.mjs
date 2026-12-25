@@ -122,7 +122,7 @@ test('a plan that was only sent as an item cannot be approved', async (t) => {
 
 // Rule: free HTML is drawn apart: nothing in it runs, and nothing in it shows or acts outside of its card.
 test('free HTML keeps only passive content, and its styles reach nothing but itself', async (t) => {
-  const bad = `<style>body, .composer, .item, p { display: none !important } :host, .free { position: fixed !important; inset: 0; z-index: 999; background: red }</style>
+  const bad = `<style>body, footer, .item, p { display: none !important } :host, .free { position: fixed !important; inset: 0; z-index: 999; background: red }</style>
     <b id="own" style="position:fixed;inset:0;z-index:999">own words</b><script>window.ran = 1</script><img src="x" onerror="window.ran = 2"><svg onload="window.ran = 3"></svg><a href="javascript:window.ran = 4">link</a><a href="https://example.com/">out</a>
     <iframe srcdoc="<script>parent.ran = 5</script>"></iframe><form action="https://example.com/"><button>go</button></form>`;
   const r = await rig(t, { items: { a: text('neighbour'), h: { kind: 'html', data: { html: bad } } } }); const page = await openPage(t, r);
@@ -130,7 +130,7 @@ test('free HTML keeps only passive content, and its styles reach nothing but its
   assert.equal(await page.evaluate(() => window.ran), undefined);
   const kept = await page.locator('.free').evaluate((e) => [e.querySelectorAll('script, iframe, [onerror], [onload], [href^=javascript]').length, e.querySelector('a[href^=https]').target]); assert.deepEqual(kept, [0, '_blank']);
   const card = await page.locator('.item[data-ref=h]').boundingBox(); assert.ok(card.y > 0);
-  for (const at of ['.top', '.composer', '.item[data-ref=a]']) assert.ok(await page.locator(at).evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), `${at} is not covered`);
+  for (const at of ['[data-dock] header', '[data-dock] footer', '.item[data-ref=a]']) assert.ok(await page.locator(at).evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), `${at} is not covered`);
 });
 
 test('free HTML, an agent-made component and a picture from a file work, and any element can be pointed at', async (t) => {
@@ -195,7 +195,7 @@ test('with two tabs open no draft is lost and none goes out twice', async (t) =>
   const r = await rig(t, { items: { q: choice(), h: { kind: 'html', data: { html: '<input data-field="size">' } }, p: plan() } });
   const a = await openPage(t, r);
   const b = await a.context().newPage(); b.setDefaultTimeout(5000);
-  await b.goto(`${r.url}?s=demo`); await b.locator('.composer').waitFor();
+  await b.goto(`${r.url}?s=demo`); await b.locator('[data-dock] footer').waitFor();
   const box = (p) => p.getByLabel('Message to the conductor');
   await box(a).fill('from A');
   await b.getByText('Files').click();
@@ -206,7 +206,7 @@ test('with two tabs open no draft is lost and none goes out twice', async (t) =>
     await until('the drafts of both', async () => (await box(p).inputValue()) === 'from A' && (await p.locator('[data-field=size]').inputValue()) === 'XL'
       && (await p.getByLabel('Your comment on Step two').inputValue().catch(() => '')) === 'why' && (await p.getByLabel('Files').isChecked()));
   }
-  await a.reload(); await a.locator('.composer').waitFor();
+  await a.reload(); await a.locator('[data-dock] footer').waitFor();
   assert.equal(await box(a).inputValue(), 'from A');
   // Both tabs send while the first message is still on its way.
   let release; const held = new Promise((done) => { release = done; });
@@ -360,7 +360,7 @@ test('positioned free HTML takes no tap from a comment button, and the page\'s o
       }, layer);
       assert.equal(over, 0, `${layer} at ${width} px`);
     }
-    const bars = await page.evaluate(() => { document.querySelectorAll('.pointed, .dialog').forEach((e) => { e.style.display = 'none'; }); const m = document.querySelector('main'); let wrong = 0; for (let y = 0; y <= m.scrollHeight; y += 7) { m.scrollTop = y; for (const b of document.querySelectorAll('.comment-btn')) { const q = b.getBoundingClientRect(); for (const s of ['.top', '.composer']) { const c = document.querySelector(s).getBoundingClientRect(); const py = Math.max(q.top, c.top) + 2; if (py < Math.min(q.bottom, c.bottom) - 2 && b.contains(document.elementFromPoint(q.left + q.width / 2, py))) wrong++; } } } return wrong; });
+    const bars = await page.evaluate(() => { document.querySelectorAll('.pointed, .dialog').forEach((e) => { e.style.display = 'none'; }); const m = document.querySelector('main'); let wrong = 0; for (let y = 0; y <= m.scrollHeight; y += 7) { m.scrollTop = y; for (const b of document.querySelectorAll('.comment-btn')) { const q = b.getBoundingClientRect(); for (const s of ['[data-dock] header', '[data-dock] footer']) { const c = document.querySelector(s).getBoundingClientRect(); const py = Math.max(q.top, c.top) + 2; if (py < Math.min(q.bottom, c.bottom) - 2 && b.contains(document.elementFromPoint(q.left + q.width / 2, py))) wrong++; } } } return wrong; });
     assert.equal(bars, 0, `the bars at ${width} px`);
   }
 });

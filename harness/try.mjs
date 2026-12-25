@@ -30,7 +30,7 @@ try {
         const page = await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
         await page.goto(link);
         const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));
-        await frame.locator('.composer').waitFor();
+        await frame.locator('[data-dock] footer').waitFor();
         if (scheme === 'light' && size === 'desktop') {
           await frame.getByLabel('Message to the conductor').fill('START'); await frame.getByRole('button', { name: 'Send', exact: true }).click();
           await frame.getByRole('button', { name: 'Comment on Switch the reader' }).waitFor();

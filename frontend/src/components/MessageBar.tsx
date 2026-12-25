@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { send, SendStatus, usePoint, useQueue, useSurface } from '@surface/kit';
+import { Dock, send, SendStatus, usePoint, useQueue, useSurface } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -23,8 +23,7 @@ export default function MessageBar() {
     setBusy(true);
     try { if (await send()) setOpen(false); } finally { setBusy(false); }
   };
-  // `composer` keeps a focused field clear of the bar.
-  return <footer data-ui className="composer sticky bottom-0 z-2 order-last mt-auto flex-none border-t bg-card px-2.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:px-4">
+  return <Dock><footer data-ui className="border-t bg-card px-2.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:px-4">
     <div className="mx-auto max-w-(--cc-session-width,72rem) space-y-2">
       <SendStatus />
       {open && others.length > 0 && <ul className="tray max-h-[30vh] overflow-y-auto">{others.map((e) => {
@@ -45,5 +44,5 @@ export default function MessageBar() {
         <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={!entries.length || busy} onClick={submit}>{busy ? 'Sending…' : 'Send'}</Button>
       </div>
     </div>
-  </footer>;
+  </footer></Dock>;
 }

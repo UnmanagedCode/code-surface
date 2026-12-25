@@ -82,13 +82,10 @@
   .free :is(input:not([type=checkbox], [type=radio]), select, textarea) { @apply rounded-md border border-input bg-background px-2.5 py-1.5; }
   .free button { @apply rounded-md border border-input bg-card px-3 py-1.5; }
   /* What stands in for a component that is not drawn, where no card gives it room. */
-  .item.contents > .stand-in { @apply m-2.5 flex-none md:m-4; }
-  /* A field that gets the focus is scrolled clear of the bars that stick to the edges. */
-  main:has(.top) { scroll-padding-top: 4.5rem; }
-  main:has(.composer) { scroll-padding-bottom: 9rem; }
-  .pointing main, .pointing main * { cursor: crosshair !important; }
-  .pointing main [data-ui], .pointing main [data-ui] * { cursor: auto !important; }
-  .pointing main [data-ref]:hover { outline: 2px solid var(--primary); outline-offset: 2px; }
-  .pointing main .contents[data-ref]:hover > :not([data-ui], [data-ref]) { outline: 2px solid var(--primary); outline-offset: -2px; }
+  .item.contents > .stand-in { @apply m-2.5 md:m-4; }
+  .pointing .canvas, .pointing .canvas * { cursor: crosshair !important; }
+  .pointing .canvas [data-ui], .pointing .canvas [data-ui] * { cursor: auto !important; }
+  .pointing .canvas [data-ref]:hover { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .pointing .canvas .contents[data-ref]:hover > :not([data-ui], [data-ref]) { outline: 2px solid var(--primary); outline-offset: -2px; }
 }
 @media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

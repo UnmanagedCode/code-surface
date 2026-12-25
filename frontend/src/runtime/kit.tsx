@@ -19,8 +19,10 @@ export { Draw, useLibrary };
 
 /** `<Card title>`: the frame of the built-in kinds, with a title and a comment button. In a layout of your own, `className` changes its width and margins. */
 export { Card } from '@/components/Card';
+/** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it. */
+export { Dock } from '@/components/Dock';
 /** `<SendStatus />` says what became of what the user sent: refused and why, with a way to send it after all, or on its way.
- *  Put it where the user presses. Without one on the surface, the page shows a refusal over its bottom edge. */
+ *  Put it where the user presses. One in a `Dock` speaks for the whole surface, and the others then show nothing. Without any, the page shows a refusal over its bottom edge. */
 export { SendStatus } from '@/components/SendStatus';
 /** `send()` sends everything queued as one message; `send((entry) => …)` only the entries of `useQueue` for which it returns true, and the rest stays queued.
  *  Resolves to whether it went; if not, all of it is still queued. For one press at once use the `send` that `useDraft` gives: a comment on the same element stays queued. */

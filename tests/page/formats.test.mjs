@@ -25,7 +25,7 @@ test('a surface in format 1 shows its items and nothing beside them, and its com
   const page = await openPage(t, r, { wait: false });
   for (const s of ['kept text', 'effects ran', 'Low mark', 'a part', 'You answered:']) await page.getByText(s).first().waitFor();
   assert.deepEqual([r.view().order, r.said('q')], [['a', 'q', 'm', 'p'], 'SQLite']);
-  assert.deepEqual([await page.locator('.composer, .top, .proposal').count(), r.view().proposals.length], [0, 1], 'what no item asks for is not there');
+  assert.deepEqual([await page.locator('[data-dock] *, .proposal').count(), r.view().proposals.length], [0, 1], 'what no item asks for is not there');
   assert.equal(await page.getByText("This part doesn't work").count(), 0);
 });
 

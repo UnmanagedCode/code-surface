@@ -22,7 +22,7 @@ user ◄────────────────────────
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
 | `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions |
-| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `SendStatus.tsx`, what became of a send |
+| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
 
@@ -32,10 +32,11 @@ user ◄────────────────────────
 
 The page draws the items and nothing of its own (`pages/Surface.tsx`). What a surface looks like is what its items look like.
 
-- **The column.** `<main>` is a flex column as high as the screen, which scrolls and has no padding. Each item's wrapper has `display: contents`, so the root element of a component is itself a child of that column: `h-full` or `flex-1` on it fills the screen from edge to edge.
-- **Docking.** The strip and the bar stick to the edges by their own classes: `order-first sticky top-0`, and `order-last mt-auto sticky bottom-0`. So they dock wherever they stand in the surface's `order`. The classes `top` and `composer` on them give the column scroll padding (`index.css`), so that a focused field is not under them.
+- **The canvas** is as high as the screen: a part that scrolls (`<main>`), between two rows that have no height until something is docked in them.
+- **The part that scrolls** is an ordinary block without padding, and so is what is in it: what a component draws has the width and height it would have on any page. Each item's wrapper has `display: contents`, so the root element of a component stands directly in that part, and `h-full` on it fills the screen from edge to edge, or what docked bars leave of it.
+- **Docking.** `Dock` (`components/Dock.tsx`, in the kit) draws its content in the upper or lower row with a React portal, wherever the item stands in the surface's `order`. The strip and the bar use it too. The rows are beside the part that scrolls, not over it, so nothing in the page is ever behind them. In the workshop and in the example of an offer there are no rows, and the content is drawn in place.
 - **`Card`** is the look of the built-in kinds: border, title, comment button, where files came from. The page puts it around a built-in kind unless that kind exports `bare` (`isFramed`, `runtime/host.tsx`). An agent's component gets none of it, and can import it from the kit.
-- **What the page adds** are layers over the column: the comment box of Point and the session dialog, when the user opens them, and a message when a send was refused or the conductor's turn failed and no item says so. `isolate` on the column keeps whatever an item draws, at any `z-index`, below them.
+- **What the page adds** are layers over the canvas: the comment box of Point and the session dialog, when the user opens them, and a message when a send was refused or the conductor's turn failed and no item says so. `isolate` on the canvas keeps whatever an item draws, at any `z-index`, below them.
 - **In place of a component** that is not drawn stands a line: a file is not there yet, it is loading, or it failed.
 - **Point mode** takes every tap except inside an element with `data-ui`.
 - **A kind whose source is shown** (`shown`, `src/library.js`) imports only `@surface/kit` and files that `@surface/ui` holds, so an agent can send its copy unchanged.
@@ -56,7 +57,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when its element has another key or is gone.
 - **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
 - **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part, and the `send` of a `useDraft` that one draft. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
-- **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
+- **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands; one that is docked is always in view, so while there is one the others show nothing. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
 - **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay (`clearSent`, `state/drafts.ts`).
 - **A message calls things by what the page shows**, each on one line. Ids inside an item have the form `ID_RE` (`shared/names.js`).
 
@@ -144,8 +145,10 @@ Input and components:
 - **Point** cannot name something inside an open select or popover: those are drawn outside the card.
 - On a surface without a way to send, comments and other drafts wait unsent.
 - A handler that fails in an agent's own bar is told to the conductor, but the user sees no notice.
-- The keyboard goes through the items in `order`, not by where the strip and the bar are docked.
-- A component whose root scrolls or clips its own content (`overflow-*`) can be squeezed to nothing on a surface that is longer than the screen, as in any flex column. `flex-none` on it prevents that.
+- Two bars docked at the same edge stand in the order in which they were first drawn, not in `order`.
+- `fixed` or `sticky` on a component's own bar works as on any page: `fixed` covers what is behind it. `Dock` does not.
+- Without a bar, each `SendStatus` on a surface says the same.
+- The message of the page can cover a docked bar that has no `SendStatus`, until what it names is sent or removed.
 - `Card` is also the name of a component in `@surface/ui`, which has no comment button. The import tells them apart, and a search for the name gives both.
 - The same button that sends at once, pressed in two tabs within milliseconds, sends twice.
 - A reload forgets that a send was refused. What was entered stays queued, but on a surface without a bar or another list of the queue nothing says so.

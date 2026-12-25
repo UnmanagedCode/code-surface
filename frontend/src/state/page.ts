@@ -55,11 +55,11 @@ export type PageState = ServerState & {
   dialog: string | null;
   refusals: Refusal[];
   /** How many `SendStatus` are on the page. Without one the page shows a refusal itself. */
-  statuses: number;
+  statuses: { id: string; docked: boolean }[];
 };
 
 export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null,
-  online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: 0 };
+  online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: [] };
 let state: PageState = EMPTY;
 const listeners = new Set<() => void>();
 export const getState = () => state;

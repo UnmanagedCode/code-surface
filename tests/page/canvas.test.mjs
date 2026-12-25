@@ -54,8 +54,8 @@ for (const size of SIZES) {
     const box = () => page.getByTestId('full').boundingBox(); await page.getByTestId('full').waitFor();
     assert.deepEqual(await box(), { x: 0, y: 0, ...size });
     assert.equal((await page.locator('body').innerText()).trim(), 'mine'); assert.equal(await page.locator('main button, main section').count(), 0);
-    await r.put({ s: strip, b: bar }); await page.locator('.composer').waitFor();
-    const [f, top, low] = [await box(), await page.locator('.top').boundingBox(), await page.locator('.composer').boundingBox()];
+    await r.put({ s: strip, b: bar }); await page.locator('[data-dock] footer').waitFor();
+    const [f, top, low] = [await box(), await page.locator('[data-dock] header').boundingBox(), await page.locator('[data-dock] footer').boundingBox()];
     assert.ok(Math.abs(f.y - top.height) < 1 && Math.abs(f.y + f.height - low.y) < 1 && f.width === size.width, JSON.stringify([f, top, low]));
   });
 
@@ -64,7 +64,7 @@ for (const size of SIZES) {
     const r = await plain(t, { items: { b: bar, a: note, s: strip } }); await r.put({ later: text('sent later') });
     const page = await openPage(t, r, size); const box = (l) => l.boundingBox();
     const docked = async () => {
-      const [top, low] = [await box(page.locator('.top')), await box(page.locator('.composer'))];
+      const [top, low] = [await box(page.locator('[data-dock] header')), await box(page.locator('[data-dock] footer'))];
       assert.deepEqual([top.x, top.y, top.width, low.x, Math.round(low.y + low.height), low.width], [0, 0, size.width, 0, size.height, size.width]); return [top.height, low.y];
     };
     const [from, to] = await docked(); const later = await box(page.getByText('sent later')); assert.ok(later.y >= from && later.y + later.height <= to, 'short: the later item is between them');
@@ -77,7 +77,51 @@ for (const size of SIZES) {
     }
     assert.ok(reached > 20, `${reached} fields were reached`); await docked();
     await page.locator('main').evaluate((m) => { m.scrollTop = m.scrollHeight; }); await docked();
-    const last = await box(page.locator('.item[data-ref=n13]')); assert.ok(last.y + last.height <= (await box(page.locator('.composer'))).y, 'the last item can be scrolled free of the bar');
+    const last = await box(page.locator('.item[data-ref=n13]')); assert.ok(last.y + last.height <= (await box(page.locator('[data-dock] footer'))).y, 'the last item can be scrolled free of the bar');
+  });
+
+  // Pins: a component written as for any page is drawn as on any page: it keeps its height on a long surface, and its width.
+  test(`what scrolls, clips or only draws another kind keeps its height on a long page, and a centred page its width${at(size)}`, async (t) => {
+    const lines = Array.from({ length: 15 }, (_, i) => `Line ${i}`); const body = `{${JSON.stringify(lines)}.map((l) => <p key={l} className="whitespace-nowrap">{l} {'wide '.repeat(60)}</p>)}`;
+    const Root = (cls) => `export default () => <div data-testid="${cls}" className="${cls}">${body}</div>;`;
+    const table = { columns: [{ id: 'n', label: 'N' }], rows: lines.map((n, i) => ({ id: `r${i}`, n })) };
+    const r = await plain(t); await r.put({ s: { kind: 'side' }, c: { kind: 'clip' }, d: { kind: 'only', data: table }, w: { kind: 'wide' }, long: text(Array(60).fill('A line.').join('\n\n')), b: bar },
+      { components: { Side: Root('m-2 overflow-x-auto rounded border'), Clip: Root('overflow-hidden'), Wide: 'export default () => <div data-testid="page" className="mx-auto max-w-3xl p-4">short</div>;', Only: `import { Draw } from '@surface/kit';\nexport default ({ data }) => <Draw kind="table" data={data} />;` } });
+    const page = await openPage(t, r, size); await page.getByTestId('page').waitFor();
+    assert.ok(await page.locator('main').evaluate((m) => m.scrollHeight > 2 * m.clientHeight), 'the page is long');
+    for (const id of ['m-2 overflow-x-auto rounded border', 'overflow-hidden']) assert.ok(await page.getByTestId(id).evaluate((e) => e.clientHeight >= 15 * 20 && e.scrollHeight <= e.clientHeight), id);
+    assert.ok((await page.locator('.item[data-ref=d] .overflow-x-auto').boundingBox()).height > 15 * 20, 'the table is whole');
+    assert.equal((await page.getByTestId('page').boundingBox()).width, Math.min(768, size.width));
+  });
+
+  // Pins: a bar or strip of the agent, written with `Dock`, is right on a short and on a long page, and hides nothing.
+  test(`an own bar and strip in a Dock are at the edges on a short and on a long page, and hide nothing${at(size)}`, async (t) => {
+    const Own = `import { Dock } from '@surface/kit';
+export default () => <><p>in the page</p><Dock><div data-testid="low" className="border-t p-6">my bar <input aria-label="Mine" /></div></Dock><Dock edge="top"><div data-testid="high" className="border-b p-6">my strip</div></Dock></>;`;
+    const r = await plain(t); await r.put({ o: { kind: 'own' } }, { components: { Own } }); await r.put({ later: text('sent later') });
+    const page = await openPage(t, r, { ...size, wait: false }); const box = (id) => page.getByTestId(id).boundingBox(); await page.getByText('sent later').waitFor();
+    const docked = async () => { const [h, l] = [await box('high'), await box('low')]; assert.deepEqual([h.x, h.y, h.width, l.x, Math.round(l.y + l.height), l.width], [0, 0, size.width, 0, size.height, size.width]); return [h.height, l.y]; };
+    const inView = async (l) => { const [from, to] = await docked(); const b = await l.boundingBox(); assert.ok(b.y >= from - 1 && b.y + b.height <= to + 1, JSON.stringify([b, from, to])); };
+    await inView(page.getByText('in the page')); await inView(page.getByText('sent later'));
+    await r.put({ ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [`n${i}`, { kind: 'comment', data: { prompt: `Question ${i}` } }])), end: { kind: 'last' } }, { components: { Last: 'export default () => <p>the last line</p>;' } });
+    await page.getByText('the last line').waitFor(); await docked(); await page.locator('main').evaluate((m) => { m.scrollTop = m.scrollHeight; }); await inView(page.getByText('the last line'));
+    let reached = 0; await page.locator('main').evaluate((m) => { m.scrollTop = 0; }); await page.getByRole('textbox', { name: 'Question 0', exact: true }).focus();
+    for (const key of ['Tab', 'Shift+Tab']) for (let i = 0; i < 25; i++) { await page.keyboard.press(key); if (await page.evaluate(() => document.activeElement.matches('main textarea'))) { reached++; await inView(page.locator('main textarea:focus')); } }
+    assert.ok(reached > 20, `${reached} fields were reached`);
+  });
+
+  // Pins: Point can name what is docked, though it is drawn outside of its item.
+  test(`Point names the item of a docked element${at(size)}`, async (t) => {
+    const r = await plain(t); await r.put({ o: { kind: 'own', title: 'My bar' }, b: bar }, { components: { Own: `import { Dock } from '@surface/kit';\nexport default () => <Dock><p>the total</p></Dock>;` } });
+    const page = await openPage(t, r, size); await press(page, 'Point'); await page.getByText('the total').click(); await page.getByText('On “the total” in My bar').waitFor();
+  });
+
+  // Pins: one status for a surface that has a bar, whoever else can say it; and it is the one that is always in view.
+  test(`beside a bar another SendStatus does not say the same again${at(size)}`, async (t) => {
+    const r = await plain(t); await r.put({ v: { kind: 'verdict' }, b: bar }, { components: { Verdict: VERDICT() } }); const page = await openPage(t, r, size);
+    r.cc.hooks.prompt = () => 'refuse'; await press(page, 'Yes'); await page.locator('footer').getByRole('alert').waitFor(); await settle(); assert.equal(await alert(page).count(), 1);
+    r.cc.hooks.prompt = null; await press(page, 'Send again'); await page.locator('footer').getByText('Waiting for the next update').waitFor(); await settle();
+    assert.equal(await page.getByText('Waiting for the next update').count(), 1); assert.equal(await page.locator('.message').count(), 0);
   });
 
   // Pins: a direct send is one draft sent alone.
@@ -188,7 +232,7 @@ for (const size of SIZES) {
 
   // Pins: a bar of the agent that breaks costs only the bar.
   test(`an own bar that throws in an effect leaves the notice in its place and the rest working, and is told once${at(size)}`, async (t) => {
-    const r = await plain(t, { items: { a: text('neighbour') } }); await r.put({ v: { kind: 'verdict' }, mine: { kind: 'mine' } }, { components: { Verdict: VERDICT(), Mine: `import { useEffect } from 'react';\nexport default () => { useEffect(() => { null.x; }, []); return <footer className="sticky bottom-0">my bar</footer>; };` } });
+    const r = await plain(t, { items: { a: text('neighbour') } }); await r.put({ v: { kind: 'verdict' }, mine: { kind: 'mine' } }, { components: { Verdict: VERDICT(), Mine: `import { useEffect } from 'react'; import { Dock } from '@surface/kit';\nexport default () => { useEffect(() => { null.x; }, []); return <Dock><footer>my bar</footer></Dock>; };` } });
     await r.cc.turn(r.quiet); await settle();
     const page = await openPage(t, r, { ...size, wait: false }); await page.locator('.item[data-ref=mine]').getByText("This part doesn't work right now").waitFor();
     await until('the message', () => r.cc.prompts().length); await settle(); assert.equal(r.cc.prompts().length, 1); assert.match(r.cc.prompts()[0], /Mine\.tsx:2:/);
@@ -215,7 +259,7 @@ export default () => { const [on, set] = usePoint(); const { finished, dialog, t
   test(`the shown source of message-bar and top-strip, sent as own components, looks and sends like the original${at(size)}`, async (t) => {
     const r = await withBars(t, { items: { n: note } }); const source = async (name) => (await r.tool('search_library', { name })).matches[0].source;
     const look = async (page) => { await noteOf(page).fill('words'); await page.getByText('1 to send').click(); await page.mouse.move(size.width / 2, size.height / 2); await page.evaluate(() => document.activeElement.blur()); await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
-      return page.locator('.top, .top *, .composer, .composer *').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return { tag: e.tagName, x: b.x, y: b.y, width: b.width, height: b.height, ...Object.fromEntries([...s].map((k) => [k, s.getPropertyValue(k)])) }; })); };
+      return page.locator('[data-dock] *').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return { tag: e.tagName, x: b.x, y: b.y, width: b.width, height: b.height, ...Object.fromEntries([...s].map((k) => [k, s.getPropertyValue(k)])) }; })); };
     const theirs = await look(await openPage(t, r, size));
     assert.deepEqual((await r.put({ 'the-top': { kind: 'own-strip' }, 'the-bar': { kind: 'own-bar' } }, { components: { OwnBar: await source('message-bar'), OwnStrip: await source('top-strip') } })).problems, []);
     const page = await openPage(t, r, size); const mine = await look(page);
@@ -240,12 +284,12 @@ export default () => { const [on, set] = usePoint(); const { finished, dialog, t
 
 // Pins: what `useQueue` says and does is enough for a bar of one's own.
 test('an own bar shows, edits and removes what is queued, and sends the message alone', async (t) => {
-  const Mine = `import { send, SendStatus, useQueue } from '@surface/kit';
+  const Mine = `import { Dock, send, SendStatus, useQueue } from '@surface/kit';
 import { Button, Input } from '@surface/ui';
 export default function Mine() { const { text, setText, entries } = useQueue();
-  return <div className="sticky bottom-0 order-last mt-auto" data-ui><SendStatus />
+  return <Dock><div data-ui><SendStatus />
     <ul>{entries.map((e) => <li key={e.section + e.key}>{[e.section, e.ref, e.label, e.says, e.old ? 'old' : 'new'].join('; ')} <button aria-label={'Edit ' + e.section} onClick={() => e.edit(e.says + '!')}>+</button><button aria-label={'Drop ' + e.section} onClick={e.remove}>x</button></li>)}</ul>
-    <Input aria-label="Ask" value={text} onChange={(e) => setText(e.target.value)} /><Button onClick={() => send((e) => e.section === 'text')}>Ask now</Button><Button onClick={() => send()}>Send all {entries.length}</Button></div>; }`;
+    <Input aria-label="Ask" value={text} onChange={(e) => setText(e.target.value)} /><Button onClick={() => send((e) => e.section === 'text')}>Ask now</Button><Button onClick={() => send()}>Send all {entries.length}</Button></div></Dock>; }`;
   const rows = (name) => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: name }] } });
   const r = await plain(t, { items: { n: note, tab: rows('Loss') } }); await r.put({ mine: { kind: 'mine' } }, { components: { Mine } });
   const page = await openPage(t, r, { wait: false }); const lines = async () => (await page.locator('li').allInnerTexts()).map((s) => s.split(' +')[0]);

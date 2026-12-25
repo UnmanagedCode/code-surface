@@ -1,5 +1,5 @@
-// Draws one item as it is now. Its wrapper takes no part in the layout: what a component draws is itself a child of the
-// column that fills the screen (pages/Surface.tsx).
+// Draws one item as it is now. Its wrapper takes no part in the layout: what a component draws stands itself in the part of
+// the surface that scrolls (pages/Surface.tsx), so that `h-full` on it is the height of that part.
 import { memo, useEffect, useMemo, useReducer } from 'react';
 import { Address, Draw, isFramed, Loading, OnScreen, Versions } from '@/runtime/host';
 import { loadAll, missing } from '@/state/assets';

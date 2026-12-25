@@ -7,7 +7,7 @@ import { useSurface, type ItemState } from '@/state/page';
 import { useComment } from './CommentBox';
 
 /** As wide as cc's own column, and a little in from the edges of the screen. */
-export const CARD = 'part mx-auto my-2 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) flex-none rounded-xl border bg-card p-3 md:w-[calc(100%-2rem)] md:p-4';
+export const CARD = 'part mx-auto mt-2 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 md:w-[calc(100%-2rem)] md:p-4';
 const when = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {

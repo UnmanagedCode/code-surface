@@ -50,7 +50,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 ### Components from an agent
 
-A conductor can send a component as TSX source. It gets no frame and can fill the screen, and it can send, point, open the session and finish as the built-in bar and strip do. It runs in the page with cc's origin and is **not sandboxed**: agents in cc already have full access. It may load any library and data from the web; `useLibrary` is the supported way ([convention](conventions/use-a-surface.md)). A download that fails is said in that component only, with a **Try again** button.
+A conductor can send a component as TSX source. It gets no frame, can fill the screen or dock a bar at an edge of it, and it can send, point, open the session and finish as the built-in bar and strip do. It runs in the page with cc's origin and is **not sandboxed**: agents in cc already have full access. It may load any library and data from the web; `useLibrary` is the supported way ([convention](conventions/use-a-surface.md)). A download that fails is said in that component only, with a **Try again** button.
 
 ## Install
 

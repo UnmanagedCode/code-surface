@@ -1,6 +1,8 @@
-// A surface: a column as high as the screen that scrolls and holds the items, and nothing else. What the page adds shows only
+// A surface: the items in ordinary page flow in a part that scrolls, between two rows that are empty until something is docked
+// in them (components/Dock.tsx), and nothing else. What the page adds shows only
 // when the user asked for it, or when something they did went wrong and nothing on the surface says so.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Rows } from '@/components/Dock';
 import { Item } from '@/components/Item';
 import { Message } from '@/components/SendStatus';
 import { Button } from '@/components/ui/button';
@@ -41,6 +43,8 @@ const typing = () => !!document.activeElement?.matches('textarea, input, select'
 export function Surface({ name }: { name: string }) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [canvas, setCanvas] = useState<HTMLElement | null>(null);
+  const rows = useMemo(() => canvas && { top: canvas.firstElementChild!, bottom: canvas.lastElementChild! }, [canvas]);
   const s = useSurface((x) => ({ order: x.order, finished: x.finished, point: x.point, pointed: x.pointed, dialog: x.dialog }));
 
   useEffect(() => {
@@ -98,7 +102,13 @@ export function Surface({ name }: { name: string }) {
   if (!ready) return failed ? <main className="mx-auto mt-[10vh] max-w-xl p-4"><p>{failed}</p><button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" onClick={showList}>All surfaces</button></main> : null;
   return <div className={cn(s.point && 'pointing', s.finished && '[&_.comment-btn]:hidden')}>
     {/* `isolate` keeps whatever an item draws, at any z-index, below the page's own layers. */}
-    <main className="isolate flex h-dvh flex-col overflow-y-auto">{s.order.map((id) => <Item key={id} name={id} />)}</main>
+    <div ref={setCanvas} className="canvas isolate flex h-dvh flex-col">
+      <div data-dock="top" className="relative z-2 flex-none" />
+      {/* The items wait for the rows: moved into one later, a bar would start anew.
+          A browser scrolls to the caret of a field, not to all of it: the scroll padding leaves room for the rest. */}
+      <main className="min-h-0 flex-1 scroll-py-16 overflow-y-auto">{rows && <Rows.Provider value={rows}>{s.order.map((id) => <Item key={id} name={id} />)}</Rows.Provider>}</main>
+      <div data-dock="bottom" className="relative z-2 flex-none" />
+    </div>
     <Message />
     {s.pointed && <PointedBox key={s.pointed} id={s.pointed} close={() => setState({ pointed: null })} />}
     {s.dialog && <Dialog session={s.dialog} close={() => setState({ dialog: null })} />}

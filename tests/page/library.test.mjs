@@ -70,8 +70,8 @@ test('an offer shows only where a save-offer item is; the bar in the example of 
   const example = { b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
   await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask.', example });
   await settle(); assert.equal((await page.locator('body').innerText()).trim(), 'hello');
-  await r.put({ offers: { kind: 'save-offer' } }); const card = page.locator('.proposal'); await card.locator('.composer').waitFor();
-  const inside = await card.evaluate((c) => { const o = c.getBoundingClientRect(); return [...c.querySelectorAll('.top, .composer')].every((e) => { const b = e.getBoundingClientRect(); return b.top >= o.top && b.bottom <= o.bottom && b.right <= o.right; }); }); assert.ok(inside, 'its bars stay in the example');
+  await r.put({ offers: { kind: 'save-offer' } }); const card = page.locator('.proposal'); await card.locator('footer').waitFor();
+  const inside = await card.evaluate((c) => { const o = c.getBoundingClientRect(); return [...c.querySelectorAll('header, footer')].every((e) => { const b = e.getBoundingClientRect(); return b.top >= o.top && b.bottom <= o.bottom && b.right <= o.right; }); }); assert.ok(inside, 'its bars stay in the example');
   await r.cc.turn(r.quiet); await settle(); r.cc.set({ status: 'turn' }); r.cc.end({ isError: true, subtype: 'error_during_execution' });
   await page.locator('.message').getByText('The last turn failed').waitFor();
   await card.getByRole('button', { name: 'Save', exact: true }).click(); await card.waitFor({ state: 'detached' }); await page.getByText('Saved “measure” for all projects.').waitFor();

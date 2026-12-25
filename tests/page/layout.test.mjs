@@ -113,7 +113,7 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
     assert.equal(await page.getByText(/Waiting for|Connecting|Reconnecting|not running/).count(), 0);
     assert.equal(await page.getByRole('button', { name: /^(Approve|Send)/ }).count(), 0);
   }
-  await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('.composer').waitFor();
+  await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('[data-dock] footer').waitFor();
 });
 
 test('on a finished surface nothing can be entered; reopened, it takes input again and has the drafts', async (t) => {
@@ -127,7 +127,7 @@ test('on a finished surface nothing can be entered; reopened, it takes input aga
   for (const f of [fields.why, fields.size, fields.row, ...boxes]) assert.ok(await f.isDisabled());
   await fields.own.fill('changed').catch(() => {}); assert.equal(await fields.own.inputValue(), 'own', "an agent's own field takes nothing either");
   await page.getByText('Row', { exact: true }).click(); assert.equal(await page.getByLabel('Your comment', { exact: true }).count(), 0, 'pointing ended too');
-  await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('.composer').waitFor();
+  await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('[data-dock] footer').waitFor();
   for (const [k, f] of Object.entries(fields)) { assert.equal(await f.inputValue(), k); await f.fill(`${k}!`); } for (const b of boxes) assert.ok(await b.isChecked());
   await page.send(); await until('the message', () => r.cc.prompts().length); for (const w of ['why!', 'size!', 'row!', 'own!', 'Ticked']) assert.ok(r.cc.prompts()[0].includes(w), w);
 });

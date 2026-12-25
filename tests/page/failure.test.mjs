@@ -87,3 +87,11 @@ test('data from a file follows the file; content that does not draw leaves what 
   write(5); await until('the bad content to be told', async () => (await r.quiet()).problems.length); assert.ok(await page.getByText('rows: ONE').isVisible());
   write('two'); await page.getByText('rows: TWO').waitFor();
 });
+
+test('while the plugin is down the list keeps what it had and says so, and it goes on by itself afterwards', async (t) => {
+  const r = await rig(t); const page = await openPage(t, r); const again = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.goto(r.url); await page.getByText('Demo').waitFor();
+  await page.route('**/api/surfaces', (route) => route.fulfill({ status: 503, json: { error: 'plugin is not running' } }));
+  await again(); await page.getByRole('alert').getByText('The plugin cannot be reached').waitFor(); assert.ok(await page.getByText('Demo').isVisible());
+  await page.unroute('**/api/surfaces'); await again(); await page.getByRole('alert').waitFor({ state: 'detached' }); assert.ok(await page.getByText('Demo').isVisible());
+});

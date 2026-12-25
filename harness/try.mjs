@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { components, items, order, PLAN_TEXT } from './samples.mjs';
+import { components, items, order, PLAN_TEXT, VERDICT } from './samples.mjs';
 import { bootScratch, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
@@ -15,6 +15,9 @@ try {
   const row = await cc.conductor([turn('START', [{ plan: PLAN_TEXT }]), ...['I approve', "I'd like to revise", ''].map((t) => turn(t, ['Noted.']))]);
   const sid = row.sessionId ?? await until('the session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
   await cc.tool(sid, 'update_surface', { surface: 'pick-a-store', title: 'Pick a store', items, components });
+  // Another session's, with nothing but one component of its own: no strip and no bar.
+  const second = await cc.conductor([turn('', ['Noted.'])]); const sid2 = second.sessionId ?? await until('the second session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === second.id)?.sessionId);
+  await cc.tool(sid2, 'update_surface', { surface: 'ship-it', title: 'Ship it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }, components: { Verdict: VERDICT } });
   await cc.tool(sid, 'update_surface', { order: order.filter((n) => n !== 'plan') });
   const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
   const { chromium } = shots ? await import('playwright') : {};
@@ -42,6 +45,12 @@ try {
         }
         await frame.getByRole('button', { name: 'Enlarge' }).click(); await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-diagram-large.png`) });
+        await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=ship-it`);
+        const alone = await until('the second surface', () => page.frames().find((f) => f.url().includes('?s=ship-it') && f !== page.mainFrame()));
+        await alone.getByRole('button', { name: 'Yes' }).waitFor(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, `${size}-${scheme}-own-canvas.png`) });
+        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', items: { ask: null } }); await alone.getByRole('button', { name: 'Yes' }).waitFor({ state: 'detached' });
+        await page.screenshot({ path: path.join(shots, `${size}-${scheme}-empty.png`) });
+        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } } });
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/`); await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
         await page.context().close();

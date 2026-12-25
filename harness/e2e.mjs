@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { turn } from './fake.mjs';
-import { block } from './samples.mjs';
+import { bars, block } from './samples.mjs';
 import { bootScratch, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
@@ -43,10 +43,10 @@ try {
   // What reached the CLI after `from`: prompt texts and mode changes, in order.
   const inbox = (from = 0) => cc.received().slice(from).flatMap((l) => (promptOf(l) !== null ? [promptOf(l)] : l.request?.subtype === 'set_permission_mode' ? [`mode:${l.request.mode}`] : []));
   const mark = () => cc.received().length;
-  /** A conductor with a surface. `does`: words in a prompt → the update the session makes in the turn it starts. */
-  async function session(name, turns, { mode, does = {}, row, first = {} } = {}) {
+  /** A conductor with a surface, which has the strip and the bar unless `bare`. `does`: words in a prompt → the update the session makes in the turn it starts. */
+  async function session(name, turns, { mode, does = {}, row, first = {}, bare = false } = {}) {
     const sid = await sidOf(row ?? await cc.conductor(turns, { mode }));
-    if (name) await update(sid, { surface: name, title: name, ...first });
+    if (name) await update(sid, { surface: name, title: name, ...first, items: { ...(bare ? {} : bars), ...first.items } });
     acts.push(...Object.entries(does).map(([on, input]) => ({ on, sid, input })));
     return sid;
   }
@@ -62,9 +62,9 @@ try {
     frame.say = async (t) => { await frame.getByLabel('Message to the conductor').fill(t); await frame.getByRole('button', { name: 'Send', exact: true }).click(); };
     return frame;
   }
-  async function open(name, viewport) {
+  async function open(name, viewport, bare = false) {
     await show(`#plugin/code-surface/?s=${name}`, viewport);
-    const f = await ready(await frameOf());
+    const f = bare ? await frameOf() : await ready(await frameOf());
     await until('the session to be followed', async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name)?.running);
     return f;
   }
@@ -434,7 +434,7 @@ export default function Gauge({ data }) {
   });
 
   await step('a component is offered, saved by the user, and used on a surface of another session', async () => {
-    const sid = await session('offer-demo', [], { first: { components: { Gauge: gauge('saved') }, items: { a: text('hello') } } });
+    const sid = await session('offer-demo', [], { first: { components: { Gauge: gauge('saved') }, items: { a: text('hello'), offers: { kind: 'save-offer' } } } });
     const f = await open('offer-demo');
     await cc.tool(sid, 'propose_save', { type: 'component', name: 'Gauge', description: 'A number that can be hidden' });
     await f.getByText('A component for all projects').waitFor(); await f.getByText('saved 5').waitFor(); await shot('proposal');
@@ -472,6 +472,80 @@ export default function Gauge({ data }) {
     await f.getByText('after').waitFor({ timeout: 20000 });
     await until('it to be connected', async () => !(await f.getByText('Reconnecting…').count()));
     assert.equal(await f.getByLabel('Message to the conductor').inputValue(), 'half a sen');
+  });
+
+  part = 5;
+  const SIZES = [['desktop', { width: 1280, height: 850 }], ['phone', { width: 390, height: 844 }]];
+  /** Two buttons over the whole screen, each of which sends at once. `once`: they are off until the surface is updated. */
+  const verdict = (once) => `import { send, SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
+import { Button } from '@surface/ui';
+export default function Verdict({ data }) {
+  const ref = useAddress(); const [, enter] = useDraft('fields', ref); const off = useSurface((s) => s.finished || !!s.sent)${once ? '' : ' && false'};
+  const press = (value) => { enter({ label: data.question, value }); send((e) => e.ref === ref); };
+  return <div className="grid h-full place-content-center gap-3 p-6 text-center"><h1 className="text-xl font-semibold">{data.question}</h1>
+    <Button disabled={off} onClick={() => press('Yes')}>Yes</Button><Button disabled={off} variant="outline" onClick={() => press('No')}>No</Button><SendStatus /></div>;
+}`;
+  const alone = (question, once = true) => ({ bare: true, first: { items: { v: { kind: 'verdict', data: { question } } }, components: { Verdict: verdict(once) } } });
+  /** Opens the surface as its link in the session's chat does: with that session selected in cc. */
+  async function openFrom(sid, name, viewport) {
+    await show(`#session=${sid}`, viewport); await page.locator('textarea').first().waitFor();
+    await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); return frameOf();
+  }
+
+  await step('a surface of two buttons only: a press reaches the conductor once and alone, and its update replaces the surface', async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `buttons-${size}`; const question = `Ship it from the ${size}?`;
+      await session(name, [slow(question, ['Shipping.'])], { does: { [question]: { items: { v: null, done: text('It is on its way.') } } }, ...alone(question) });
+      const f = await open(name, viewport, true); await f.getByRole('button', { name: 'Yes', exact: true }).waitFor(); await shot(`buttons-${size}`);
+      assert.deepEqual(await f.evaluate(() => { const b = document.querySelector('main .grid').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }), await f.evaluate(() => [0, 0, innerWidth, innerHeight]), 'it has the whole frame');
+      const from = mark(); await f.getByRole('button', { name: 'Yes', exact: true }).click();
+      await f.getByText('It is on its way.').waitFor(); assert.equal(await f.getByRole('button', { name: 'Yes', exact: true }).count(), 0);
+      await sleep(500); assert.deepEqual(inbox(from), [`"${question}" (v): Yes`]);
+    }
+  });
+
+  await step('two quick presses into a running turn both arrive, in order and once', async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `quick-${size}`; const long = turn(`LONG ${size}`, ['One.', 'Two.', 'Three.'], { delay_ms: 250 });
+      const sid = await session(name, [long, slow('Yes', ['Noted.']), slow('No', ['Noted.'])], { does: { [`LONG ${size}`]: QUIET, '(v): Yes': QUIET, '(v): No': QUIET }, ...alone('Go on?', false) });
+      const f = await open(name, viewport, true); await f.getByRole('button', { name: 'Yes', exact: true }).waitFor();
+      const from = mark(); await chat(sid, `LONG ${size}`); await until('the turn to run', async () => (await rowOf(sid)).status === 'turn');
+      await f.getByRole('button', { name: 'Yes', exact: true }).click(); await f.getByRole('button', { name: 'No', exact: true }).click();
+      assert.equal((await rowOf(sid)).status, 'turn', 'the turn still runs');
+      // cc puts words of its own before a message that arrives during a turn.
+      const arrived = () => inbox(from).flatMap((x) => (/"Go on\?" \(v\): \w+$/.exec(x) ?? [])); await until('both', () => arrived().length > 1); await sleep(800);
+      assert.deepEqual(arrived(), ['"Go on?" (v): Yes', '"Go on?" (v): No']);
+    }
+  });
+
+  await step("a surface whose own bar breaks: the notice shows, and cc's own bar leads to a chat in which a message arrives", async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `broken-bar-${size}`; const words = `fix your bar on the ${size}`;
+      const sid = await session(name, [slow(MARKER, ['Sorry.']), slow(words, ['Yes.'])], { does: { [MARKER]: QUIET, [words]: QUIET }, bare: true, first: { items: { a: text('The plan is ready.'), mine: { kind: 'mine' } },
+        components: { Mine: "import { useEffect } from 'react';\nexport default () => { useEffect(() => { throw new Error('bar broken on purpose'); }, []); return <footer>my bar</footer>; };" } } });
+      const f = await openFrom(sid, name, viewport);
+      await f.getByText("This part doesn't work right now. The conductor has been told.").waitFor(); assert.ok(await f.getByText('The plan is ready.').isVisible());
+      await until('the conductor to be told', () => inbox().some((x) => x.startsWith(MARKER) && x.includes('bar broken on purpose'))); await sleep(300); await idle(sid); await shot(`broken-bar-${size}`);
+      await page.getByRole('button', { name: size === 'phone' ? 'Close plugin' : 'Dock to side' }).click();
+      const from = mark(); await page.locator('textarea').first().fill(words); await shot(`broken-bar-chat-${size}`); await page.getByRole('button', { name: /^send/i }).first().click();
+      await until('the message', () => inbox(from).includes(words)); assert.equal((await rowOf(sid)).sessionId, sid);
+      if (size === 'desktop') assert.ok(await f.getByText('The plan is ready.').isVisible(), 'the surface stays beside the chat');
+    }
+  });
+
+  await step('a surface finished without a strip is reopened from the list, and goes on', async () => {
+    for (const [size, viewport] of SIZES) {
+      const name = `stripless-${size}`; const sid = await session(name, [slow('Go on', ['Good.'])], { does: { 'Go on': { items: { v: null, a: text('and it went on') } } }, ...alone('Go on now?') });
+      const f = await openFrom(sid, name, viewport); await f.getByRole('button', { name: 'Yes', exact: true }).waitFor(); await update(sid, { finished: true });
+      await until('its buttons to be off', () => f.getByRole('button', { name: 'Yes', exact: true }).isDisabled());
+      // On a desktop cc offers Collapse here; its app switcher leaves the page on both.
+      if (size === 'phone') await page.getByRole('button', { name: 'Close plugin' }).click(); else { await page.getByRole('button', { name: 'Switch app' }).last().click(); await page.getByRole('menuitemradio', { name: 'Conductor' }).click(); }
+      await page.locator('textarea').first().waitFor(); if (size === 'phone') await page.getByRole('button', { name: 'Open sidebar' }).first().click();
+      await page.getByRole('button', { name: 'Switch app' }).first().click(); await page.locator('[data-app-id=code-surface]').click();
+      const list = await frameOf(); await list.getByRole('heading', { name: 'Code Surface' }).waitFor(); await sleep(300); await shot(`list-finished-${size}`);
+      await list.getByRole('button', { name: `Reopen ${name}` }).click(); await list.getByRole('button', { name: `Reopen ${name}` }).waitFor({ state: 'detached' });
+      await list.getByText(name).click(); await list.getByRole('button', { name: 'Yes', exact: true }).click(); await list.getByText('and it went on').waitFor();
+    }
   });
   console.log(`${passed.length} passed`);
 } catch (e) {

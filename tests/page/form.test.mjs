@@ -62,8 +62,7 @@ describe('what was sent ends', { concurrency: 4 }, () => {
   test('not with an update of another item', async (t) => { const { r, page } = await change(t, { x: form() }); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); });
   test('with a changed file, for good; not when the plugin starts again', async (t) => {
     const { r, page, shows } = await change(t, (x) => ({ x: x.file('form.json', form()) }));
-    await r.stop(); await r.boot(r.app.port); await until('the page to be back', () => r.app.surfaces.view('demo').items.x.keys.x && r.app.follower && page.evaluate(() => fetch('health').then((h) => h.ok, () => false)), 15000);
-    await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor({ timeout: 15000 }); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
+    await r.stop(); await r.boot(r.app.port); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor({ timeout: 15000 }); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
     r.file('form.json', form({ owner: { value: 'Ada L.' } })); await shows('Ada L.');
     r.file('form.json', form()); await shows('Kim');
   });

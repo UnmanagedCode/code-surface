@@ -18,7 +18,8 @@ test('each directory holds a component of its name and a description', () => {
 });
 
 /** What of the item is outside its card, or cannot be told from what is behind it. */
-const faults = (page) => page.locator('.item[data-ref=x]').evaluate((root) => {
+const faults = (page) => page.locator('.item[data-ref=x]').evaluate(async (root) => {
+  await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))); // colours change with a transition
   const card = root.querySelector('section'); const edge = card.getBoundingClientRect(); const out = [];
   const brush = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
   // Painted one over the other, as the browser does, so that any form of colour and transparency counts.

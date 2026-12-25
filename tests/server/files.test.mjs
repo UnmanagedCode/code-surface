@@ -187,17 +187,18 @@ test("a whole item from a worker's file is shown without a field that its kind d
 
 // Rule: a file may name any kind that an item may, also one that came with the plugin or was saved after the item was sent; that does not count as an update.
 test('a kind that a file names later is taken from the library, and the item keeps the time it was sent; wrong data for it is told once', async (t) => {
-  const r = await rig(t); const line = (title) => ({ kind: 'timeline', data: { events: [{ id: 'a', title, at: '2026' }] } });
+  const r = await world(t); const line = (title) => ({ kind: 'timeline', data: { events: [{ id: 'a', title, at: '2026' }] } });
   await r.put({ w: r.file('w.json', text('one')), p: { kind: 'page', data: { parts: [{ id: 'in', ...r.file('p.json', text('one')) }] } } });
   const { sentAt } = r.view(); const { spoke } = r.app.store.state('demo');
   r.file('w.json', { kind: 'timeline', data: { events: 'none' } });
-  const told = []; await until('the problem', async () => { told.push(...r.app.surfaces.takeProblems('demo')); return told.length; }); await sleep(300);
-  assert.match(told[0].message, /"events" must be a list.*keeps the last content/); assert.deepEqual([told.length, r.app.surfaces.takeProblems('demo'), r.view().items.w.data.text], [1, [], 'one']);
-  r.file('w.json', line('Copy')); r.file('p.json', line('Switch'));
-  await until('both', () => r.view().items.w.kind === 'timeline' && r.view().items.p.data.parts[0].kind === 'timeline');
+  for (const ms of [400, 1100, 1100]) await r.later(ms);
+  const told = r.app.surfaces.takeProblems('demo'); assert.equal(told.length, 1); assert.match(told[0].message, /"events" must be a list.*keeps the last content/); assert.equal(r.view().items.w.data.text, 'one');
+  r.file('w.json', line('Copy')); r.file('p.json', line('Switch')); await r.later(400);
+  assert.deepEqual([r.view().items.w.kind, r.view().items.p.data.parts[0].kind], ['timeline', 'timeline']);
   assert.deepEqual([r.view().sentAt, r.app.store.state('demo').spoke], [sentAt, spoke]);
   assert.deepEqual([Object.keys(r.view().items.w.components), Object.keys(r.view().items.p.components), (await r.quiet()).problems], [['Timeline'], ['Timeline'], []]);
-  r.file('w.json', { kind: 'nonsense' }); await until('the other problem', async () => /"nonsense"/.test((await r.quiet()).problems.join()));
+  r.file('w.json', { kind: 'nonsense' }); for (const ms of [400, 1100]) await r.later(ms);
+  assert.match((await r.quiet()).problems.join(), /"nonsense"/, 'a kind that the library does not have either');
 });
 
 // Rule: `fields` means the same in every component: the conductor's stray field is refused, a worker's is left out.

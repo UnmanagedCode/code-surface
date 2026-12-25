@@ -49,6 +49,28 @@ test('the text of a wide diagram stays readable, the diagram scrolls in its card
   }
 });
 
+test('a short word stays whole in a tight row, and a very long one breaks inside its card, in every built-in kind', async (t) => {
+  const long = 'x'.repeat(70);
+  const r = await rig(t, { items: {
+    row: { kind: 'html', data: { html: '<div style="display:flex;gap:12px"><div style="width:90%">bar</div><span class="n">88</span></div>' } },
+    text: text(`${long}\n\n- ${long}`), q: { kind: 'choice', data: { prompt: long, options: [{ id: 'a', label: long, description: long }, { id: 'b', label: 'B' }] } },
+    plan: { kind: 'plan', data: { summary: long, items: [{ id: 'a', title: long, text: long, basis: long }] } },
+    cmp: { kind: 'compare', data: { criteria: [{ id: 'k', label: long }], options: [{ id: 'a', title: long, summary: long, values: { k: long }, pros: [long], cons: [long] }] } },
+    idea: { kind: 'idea', data: { pitch: long, sections: [{ id: 'a', title: long, text: long, status: 'assumption' }] } },
+    note: { kind: 'comment', data: { prompt: long } },
+    titled: { ...text('short'), title: long },
+  } });
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width }); await page.locator('.n').waitFor();
+    assert.deepEqual(await broken(page.locator('.n')), []);
+    const out = await page.locator('.item').evaluateAll((all) => all.flatMap((card) => { const edge = card.getBoundingClientRect(); const walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT); const bad = new Set();
+      while (walk.nextNode()) { const e = walk.currentNode; if (!e.data.includes('xxx')) continue; const g = document.createRange(); g.selectNodeContents(e); for (const b of g.getClientRects()) if (b.right > edge.right + 1 && !e.parentElement.closest('.overflow-x-auto')) bad.add(`${card.dataset.ref}: ${e.parentElement.outerHTML.slice(0, 90)}`); }
+      return [...bad]; }));
+    assert.deepEqual(out, [], `at ${width} px`);
+    assert.ok(await inside(page), `the page itself does not scroll sideways at ${width} px`);
+  }
+});
+
 test('a long button label wraps inside its card', async (t) => {
   const label = `Watch the worker that is moving the old invoices ${'x'.repeat(60)}`;
   const r = await rig(t, { items: { s: { kind: 'session-dialog', data: { label } } } });

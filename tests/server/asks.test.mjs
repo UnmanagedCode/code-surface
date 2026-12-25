@@ -1,4 +1,4 @@
-// Criteria 10 and 12: whether a choice can be answered follows from what happened in the session, not from when the app saw it.
+// Whether a choice can be answered follows from what happened in the session, not from when the app saw it.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { answersQuestion, questionIndex } from '../../src/message.js';

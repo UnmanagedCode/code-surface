@@ -17,15 +17,17 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet |
 | **Point**, then tap anything | A comment on that element |
+| **Enlarge** under a diagram | Shows it over the whole page, with zoom. In its card a wide diagram or table scrolls sideways |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
 | **Save** / **Not now** on a proposal | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
-| **Finish** / **Reopen** | Finishing stops the reminders and disables sending. Closing the tab does not |
+| **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read: how each plan and question ended, and nothing to send. Closing the tab does not. What you had not sent is back after **Reopen** |
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
-- A send is refused as a whole, with the reason, when an answer or plan in it is out of date: replaced, already answered or approved, changed since you answered it, overtaken by a chat message, or its session has ended. The drafts stay.
+- Every answer, tick, decision and save counts only for the version that was on your screen. If that is no longer the open one, nothing at all is sent, the page says why, and the drafts stay. The same holds for a plan or question that was already decided, was overtaken by a chat message, or whose session has ended.
+- When something changes after you filled it in, it says so. **Still right** keeps your input for the new version. Words you typed always go out, under the label you wrote them for.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, the page shows a notice with a link to the session.
 - To go on with a surface whose session is gone, ask a new conductor to continue it by name.
 
@@ -73,7 +75,7 @@ Needs Node as in `engines` of [package.json](package.json), and network access f
 |---|---|
 | `npm test` | Types, the workshop, the server against a stub cc, and the page in Chromium. Needs `npx playwright install chromium` once |
 | `npm run test:server`, `test:workshop`, `test:page`, `typecheck` | One of these; they can run side by side |
-| `npm run e2e -- <cc checkout> [screenshot directory]` | The plugin inside a real cc with its fake CLI. `CC_BASE_PATH=/x` serves cc under a path; `E2E_PART=1/2` and `2/2` run its halves |
+| `npm run e2e -- <cc checkout> [screenshot directory]` | The plugin inside a real cc with its fake CLI. `CC_BASE_PATH=/x` serves cc under a path; `E2E_PART=2` runs one of its parts, which can go side by side; `E2E_ONLY=words` the steps with those words in their name |
 | `npm run try -- <cc checkout> [screenshot directory]` | Boots such a cc with a filled surface to look at, until Ctrl+C; with a directory it takes pictures and ends |
 
 - The last two clone cc into a temp directory, run it there with its own HOME, port and projects root, and remove it all afterwards.

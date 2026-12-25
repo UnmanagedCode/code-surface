@@ -35,11 +35,13 @@ try {
         }
         await frame.locator('.diagram svg').waitFor(); await frame.getByText('09:00').waitFor();
         await page.waitForTimeout(500);
-        for (const [n, item] of ['now', 'store', 'flow', 'risks'].entries()) {
+        for (const [name, item] of [['top', 'now'], ['choice-and-plan', 'store'], ['diagram', 'flow'], ['table', 'risks']]) {
           await frame.locator(`.item[data-ref=${item}]`).evaluate((e) => e.scrollIntoView({ block: 'start' }));
           await page.waitForTimeout(150);
-          await page.screenshot({ path: path.join(shots, `${size}-${scheme}-${n + 1}.png`) });
+          await page.screenshot({ path: path.join(shots, `${size}-${scheme}-${name}.png`) });
         }
+        await frame.getByRole('button', { name: 'Enlarge' }).click(); await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(shots, `${size}-${scheme}-diagram-large.png`) });
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/`); await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
         await page.context().close();

@@ -1,4 +1,4 @@
-// Criterion 2: the app speaks to the conductor unasked at most once per turn, and only when it must.
+// The app speaks to the conductor unasked at most once per turn, and only when it must.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MARKER } from '../../src/turns.js';

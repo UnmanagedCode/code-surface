@@ -1,4 +1,4 @@
-// Criteria 3, 10, 11 and 12: what goes out in the user's name is what they meant, once, and only while it is wanted.
+// What goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';

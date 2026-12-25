@@ -58,9 +58,8 @@
 
 @layer components {
   /* The comment button is a part's first child and floats, so whatever the part holds flows around it. */
-  .part { overflow-wrap: anywhere; }
-  /* Not in a table: there it would make every column as narrow as one letter. A table scrolls inside its card instead. */
-  .part table { overflow-wrap: break-word; }
+  /* Not `anywhere`: that lets a table column or a flex row squeeze a word down to one letter per line. */
+  .part { overflow-wrap: break-word; }
   .part::after { content: ''; display: block; clear: both; }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }

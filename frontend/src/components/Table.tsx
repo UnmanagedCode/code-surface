@@ -40,7 +40,7 @@ export default function Table({ data, title }: { data: any; title?: string }) {
   };
   const by = (id: string) => setSort(sort?.col === id ? (sort.down ? null : { col: id, down: true }) : { col: id, down: false });
   return <div className="overflow-x-auto"><table className="w-full border-collapse"><thead><tr>{data.tick && <th className={cn(cell, 'w-px')} />}
-    {data.columns.map((c: any, i: number) => <th key={c.id} className={cn(cell, sides[i])} aria-sort={sort?.col === c.id ? (sort!.down ? 'descending' : 'ascending') : 'none'}><button type="button" className="min-h-8 cursor-pointer font-semibold" onClick={() => by(c.id)}>{c.label}{sort?.col === c.id ? (sort!.down ? ' ↓' : ' ↑') : ''}</button></th>)}<th className={cn(cell, 'w-px p-0')} /></tr></thead>
+    {data.columns.map((c: any, i: number) => <th key={c.id} className={cn(cell, sides[i])} aria-sort={sort?.col === c.id ? (sort!.down ? 'descending' : 'ascending') : 'none'}><button type="button" className="min-h-8 cursor-pointer font-semibold [text-align:inherit]" onClick={() => by(c.id)}>{c.label}{sort?.col === c.id ? (sort!.down ? ' ↓' : ' ↑') : ''}</button></th>)}<th className={cn(cell, 'w-px p-0')} /></tr></thead>
     <tbody>{rows.map((r) => <Line key={r.id} r={r} name={name(r)} data={data} sides={sides} on={ids.includes(r.id)} tick={() => tick(r)} />)}</tbody></table></div>;
 }
 const show = (v: unknown) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));

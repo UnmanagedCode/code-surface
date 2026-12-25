@@ -188,9 +188,9 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   r.seen = (ref, ids) => { const name = ref.split('/')[0]; return seenAt(r.view().items[name], name, ref, ids); };
   const wasOpen = open; open = false;
   await r.boot();
+  t.after(async () => { if (!r.app.stopped) await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   good(await r.tool('update_surface', { surface: 'demo', title: 'Demo', items }));
   open = wasOpen; if (open) await r.open();
-  t.after(async () => { if (!r.app.stopped) await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
   return r;
 }
 

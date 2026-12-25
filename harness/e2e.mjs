@@ -108,6 +108,7 @@ try {
     from = mark();
     await f.getByRole('button', { name: 'Approve', exact: true }).click();
     await f.getByText('You approved this plan').waitFor();
+    await until('the approval to reach the CLI', () => inbox(from).length > 1); // cc confirms before that
     assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
     assert.equal((await rowOf(sid)).mode, 'bypassPermissions');
   });
@@ -170,6 +171,7 @@ try {
     const button = (x) => x.getByRole('button', { name: 'Send', exact: true });
     await Promise.all([button(f).click(), button(other).click({ timeout: 1500 }).catch(() => {})]);
     await until('both tabs to clear', async () => !(await f.getByLabel('Message to the conductor').inputValue()) && !(await other.getByLabel('Message to the conductor').inputValue()));
+    await until('the message to reach the CLI', () => inbox(from).length); // cc confirms before that
     assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit']);
     await other.close(); await idle(sid);
     from = mark();
@@ -180,6 +182,7 @@ try {
     from = mark();
     await f.getByRole('button', { name: 'Approve', exact: true }).click();
     await f.getByText('You approved this plan').waitFor();
+    await until('the approval to reach the CLI', () => inbox(from).length > 1); // cc confirms before that
     assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
   });
 

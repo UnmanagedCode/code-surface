@@ -94,6 +94,7 @@ try {
     const { id } = await rowOf(sid);
     const toolUseId = (await cc.api('GET', `/api/instances/${id}/events`)).events.findLast((e) => e.kind === 'plan_request').toolUseId;
     await page.evaluate(({ id: i }) => new Promise((done) => { const w = new WebSocket(`ws://${location.host}/ws`); w.onopen = () => w.send(JSON.stringify({ t: 'prompt', id: i, text: 'hold on', reqId: 'x' })); w.onmessage = (m) => JSON.parse(m.data).t === 'ack' && done(); }), { id });
+    await until('the message to reach the CLI', () => inbox().at(-1) === 'hold on'); // cc confirms before that
     const from = mark();
     const res = await f.evaluate(async (t) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'stale-demo', submitId: 'late', text: 'keep', plan: { action: 'approve', toolUseId: t, item: 'plan' } }) })).json(), toolUseId);
     assert.equal(res.code, 'STALE'); assert.match(res.error, /new turn started/);
@@ -188,6 +189,43 @@ try {
       await until('the answer', () => inbox(from).length);
       assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']);
     }
+  });
+
+  await step('a session that is resumed or rewound while the surface is open keeps its shown ask and is still heard', async () => {
+    const wake = '[[cc:wake-callback]] A worker finished its turn.';
+    const asked = (name, input) => [['user', 'START'], ['assistant', [{ type: 'tool_use', id: `tu_${name}`, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: `tu_${name}`, content: 'Delivered.' }]]];
+    for (const [name, kind, lines] of [['resume-plan', 'plan', asked('ExitPlanMode', { plan: block({ items: { plan: planItem('Add the schema') } }) })], ['resume-ask', 'question', asked('AskUserQuestion', { questions: ASK })]]) {
+      const sid = await sidOf(await cc.resumed(lines, [turn('wake-callback', ['Noted.'])]));
+      const f = await open(name, sid);
+      if (kind === 'question') fs.writeFileSync(path.join(cc.surfaces, name, 'q.json'), JSON.stringify(store));
+      await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor(); await idle(sid);
+      await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
+      await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid }); await idle(sid);
+      const button = f.getByRole('button', { name: 'Approve', exact: true });
+      await until('the ask to be open again', async () => (await rowOf(sid)).awaitingUser === kind && (kind === 'plan' ? button.isEnabled() : f.getByLabel('Files').isEnabled()));
+      const from = mark(); await chat(sid, wake); await until('the wake-up', () => inbox(from).length); await idle(sid);
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.deepEqual(inbox(from), [wake]);
+      assert.equal((await rowOf(sid)).awaitingUser, kind);
+    }
+    const row = await cc.resumed([['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]]], [turn('QUIET', ['Done.']), turn(MARKER, ['[surface: no change]'])]);
+    const sid = await sidOf(row); await open('rewind-demo', sid);
+    await cc.api('POST', `/api/instances/${row.id}/rewind`, { userMessageIndex: 0, text: 'one' }); await idle(sid);
+    const from = mark(); await chat(sid, 'QUIET');
+    await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER)));
+  });
+
+  await step('a question a wake-up asks in chat while a plan is open is announced, not sent; the plan can still be approved', async () => {
+    const sid = await sidOf(await cc.conductor([turn('START', [{ plan: block({ items: { plan: planItem('Add the schema') } }) }]), turn('wake-callback', ['The worker is done. Shall I merge?']), turn('I approve the plan', ['[surface: no change]'])]));
+    const f = await open('announce-demo', sid);
+    await f.say('START'); await f.getByText('Add the schema').first().waitFor(); await idle(sid);
+    const from = mark(); await chat(sid, '[[cc:wake-callback]] A worker finished its turn.');
+    await f.getByText('asked something in chat').waitFor(); await shot('announce');
+    assert.ok(await f.getByRole('button', { name: 'Open the session' }).isVisible());
+    assert.equal(inbox(from).length, 1);
+    await f.getByRole('button', { name: 'Approve', exact: true }).click();
+    await f.getByText('asked something in chat').waitFor({ state: 'detached' });
+    assert.equal(inbox(from).at(-1), 'I approve the plan. Please proceed with the implementation.');
   });
 
   half = 2;

@@ -210,11 +210,12 @@ test('a shown plan that is still pending survives a later silent turn, and can t
   assert.deepEqual(r.cc.prompts(), []);
   const { toolUseId, problem } = r.view().plans.p;
   assert.equal(problem, null);
-  assert.equal(r.view().notice, null);
+  assert.match(r.view().notice.message, /asked something in chat/);
   assert.equal((await r.submit({ plan: { action: 'approve', toolUseId, item: 'p' } })).ok, true);
   r.cc.end();
   await until('the reminder, now that it is settled', () => r.cc.prompts().length === 2);
   assert.match(r.cc.prompts()[1], /ended without updating/);
+  assert.equal(r.view().notice, null);
 });
 
 test('a shown question that is still pending survives a later silent turn, and can then be answered', async (t) => {

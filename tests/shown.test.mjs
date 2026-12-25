@@ -106,3 +106,32 @@ test('turns that follow each other at once are told apart', async (t) => {
   r.cc.wake('Noted.'); await settle();
   assert.deepEqual(r.cc.prompts(), []);
 });
+
+// Rule: a question in plain text that a later turn asks while a shown ask is open sends nothing. The page announces it, with
+// the shown ask still open, until the user sends something or a later turn updates the surface.
+describe('a question asked in chat on top of a shown ask is announced on the page', { concurrency: 8 }, () => {
+  const put = { plan: (r) => r.cc.plan(block({ items: { p: plan() } })), question: (r) => { r.write('q.json', choice()); r.cc.ask([STORE]); }, 'plain text': (r) => { r.write('q.json', choice()); r.cc.say('Which store?'); } };
+  const asked = (r) => /asked something in chat/.test(r.view().notice?.message);
+  const ENDS = {
+    'the user decides on the surface': (r, kind) => r.submit(kind === 'plan' ? { plan: { action: 'approve', toolUseId: r.view().plans.p.toolUseId, item: 'p' } } : { answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] }),
+    'the user writes in chat': (r) => { r.cc.echo('yes, merge'); },
+    'the user writes in chat while the app is stopped': async (r) => { await r.app.close(); r.cc.echo('yes, merge'); await r.boot(); },
+    'a later turn updates the surface': (r) => { r.cc.wake(() => r.write('n.json', choice('Merge?'))); },
+  };
+  for (const [kind, ask] of Object.entries(put)) for (const [end, act] of Object.entries(ENDS)) test(`${kind}; until ${end}`, async (t) => {
+    const r = await rig(t);
+    r.cc.echo('go'); r.cc.turn(() => ask(r)); await settle();
+    r.cc.wake('The worker is done.'); await settle();
+    assert.equal(r.view().notice, null, 'a turn that asks nothing shows nothing');
+    r.cc.wake('The worker is done. Shall I merge?');
+    r.cc.wake('Another one is done.'); await settle(); // at once, before the first is checked
+    assert.ok(asked(r));
+    r.cc.wake('Noted.\n\n[surface: no change]'); await settle();
+    r.cc.set({ status: 'turn' }); r.cc.end({ isError: true, subtype: 'error_during_execution' }); await settle();
+    assert.ok(asked(r), 'later turns without an update leave it');
+    assert.deepEqual(r.cc.prompts(), []);
+    if (kind === 'plan') assert.equal(r.view().plans.p.problem, null); else assert.equal(r.view().questions.q.problem, null);
+    await act(r, kind);
+    await until('the notice to go', () => !r.view().notice);
+  });
+});

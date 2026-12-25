@@ -60,6 +60,27 @@ export async function startCc() {
   cc.replay = () => { cc.events = [...cc.events.filter((e) => e.kind !== 'turn_end'), { kind: 'system', subtype: 'history_replayed' }].map((e, i) => ({ ...e, _seq: i })); };
   /** A turn a worker's wake-up starts. */
   cc.wake = (...parts) => { cc.echo('[[cc:wake-callback]] A worker finished its turn.'); return cc.turn(...parts); };
+  // What a replay puts in the ring: numbered from 0, with no turn ends, and texts in a shape that is no assistant_message.
+  const replayed = (events) => events.filter((e) => !['turn_end', 'assistant_message', 'message_start'].includes(e.kind) && e.subtype !== 'history_replayed').map((e, i) => ({ ...e, _seq: i }));
+  const mark = () => cc.emit({ kind: 'system', subtype: 'history_replayed' });
+  /** Ends the session and resumes it in a new process. `subscribed`: whether the app subscribes before cc replays the history, or after. */
+  cc.resume = async (subscribed) => {
+    const old = cc.events; const first = row.id;
+    Object.assign(row, { status: 'exited' }); all({ t: 'instances' });
+    cc.events = [];
+    const load = () => { cc.events = replayed(old); if (old.length) mark(); };
+    const id = `${first}-again`;
+    if (subscribed === 'after') { row.id = id; load(); }
+    Object.assign(row, { id, status: 'idle' }); all({ t: 'instances' });
+    await until('the new subscription', () => cc.frames.some((f) => f.t === 'subscribe' && f.id === id) && [...cc.sockets].every((s) => s.answered === id));
+    if (subscribed === 'before') load();
+  };
+  /** Rewinds the session to its first `keep` events, as cc does: a reset, then the replay. With nothing left cc sends no mark. */
+  cc.rewind = (keep) => {
+    const old = cc.events.slice(0, keep);
+    cc.events = []; all({ t: 'reset_snapshot', id: row.id, events: [] });
+    cc.events = replayed(old); if (cc.events.length) mark();
+  };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
   cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };
@@ -84,7 +105,7 @@ export async function startCc() {
       const f = JSON.parse(raw);
       cc.frames.push(f);
       const ack = (ok, error) => s.send(JSON.stringify({ t: 'ack', reqId: f.reqId, ok, error }));
-      if (f.t === 'subscribe') { s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events.slice(-cc.ring) })); return; }
+      if (f.t === 'subscribe') { await cc.hooks.subscribe?.(f); s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events.slice(-cc.ring) })); s.answered = f.id; return; }
       if (f.t === 'mode') { row.mode = f.mode; await cc.hooks.mode?.(f); ack(true); }
       if (f.t === 'prompt') {
         const how = await cc.hooks.prompt?.(f);

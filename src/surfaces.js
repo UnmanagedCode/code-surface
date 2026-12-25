@@ -18,6 +18,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const bus = new EventEmitter();
   const tracked = new Map(); // surface name → tracker
   const locks = new Map();
+  const timers = new Set(); // of the checks still to come
   let rows = [];
   let pollTimer = null;
 
@@ -37,6 +38,14 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
 
   // ── Which surfaces to follow ──
+  /**
+   * Forgets what was read of the session: another process, or a history that cc numbers from 0 again. What the turns so far
+   * did to the files is settled with it, and `epoch` stops every check and read of older events still under way.
+   */
+  function startOver(t, { live = false, liveAfter = Infinity } = {}) {
+    const stamps = store.ownStamps(t.name);
+    Object.assign(t, { events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, epoch: t.epoch + 1 });
+  }
   async function refresh() {
     rows = await get('/api/instances');
     const bySession = new Map();
@@ -46,14 +55,14 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       const other = bySession.get(session);
       if (!other || store.state(other).openedAt < st.openedAt) bySession.set(session, s);
     }
-    for (const [name, t] of tracked) if (bySession.get(t.sid) !== name) { clearTimeout(t.timer); tracked.delete(name); if (t.instId) link.post({ t: 'unsubscribe', id: t.instId }); }
+    for (const [name, t] of tracked) if (bySession.get(t.sid) !== name) { tracked.delete(name); if (t.instId) link.post({ t: 'unsubscribe', id: t.instId }); }
     for (const [sid, name] of bySession) {
       const row = rowOf(sid);
       let t = tracked.get(name);
-      if (!t) { t = { name, sid, row: null, instId: null, events: [], lastSeq: -1, from: 0, history: null, live: false, base: store.ownStamps(name), left: store.ownStamps(name), touched: false, blockError: null, timer: null, seenStamps: store.ownStamps(name) }; tracked.set(name, t); }
+      if (!t) { t = { name, sid, row: null, instId: null, blockError: null, epoch: 0, seenStamps: store.ownStamps(name) }; startOver(t); tracked.set(name, t); }
       t.row = row;
       if (row && !row.conducted && (row.id !== t.instId || t.resubscribe)) {
-        if (row.id !== t.instId) Object.assign(t, { instId: row.id, events: [], lastSeq: -1, from: 0, live: false });
+        if (row.id !== t.instId) { startOver(t); t.instId = row.id; }
         t.resubscribe = false;
         link.post({ t: 'subscribe', id: row.id });
       }
@@ -76,7 +85,13 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
     if (f.t === 'status' && t.row) { t.row = { ...t.row, status: f.status, mode: f.mode }; changed(t.name); }
-    else if (f.t === 'reset_snapshot') Object.assign(t, { events: [], lastSeq: -1, from: 0, live: false });
+    else if (f.t === 'reset_snapshot') { startOver(t, { live: true }); changed(t.name); } // a rewind; the subscription stands
+    else if (f.t === 'event' && isReplayMark(f.ev)) {
+      // cc sends replayed events to nobody. This mark says that they are there to be read, with a new subscription.
+      startOver(t, { liveAfter: f.ev._seq });
+      t.resubscribe = true;
+      refreshSoon();
+    }
     else if (f.t === 'snapshot') {
       const wasLive = t.live;
       const evs = (f.events ?? []).filter((e) => typeof e._seq === 'number');
@@ -84,8 +99,9 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       // Events missed while disconnected may have left the snapshot too: then start again from it and read back.
       if (evs.length && evs[0]._seq > t.lastSeq + 1) Object.assign(t, { events: [], from: evs[0]._seq });
       t.events = [...t.events.filter((e) => !evs.length || e._seq < evs[0]._seq), ...evs];
-      for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive });
+      for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive || ev._seq > t.liveAfter });
       t.live = true;
+      if (store.state(t.name).notice?.asked && !unanswered(t, store.state(t.name).notice.after)) update(t.name, (st) => { st.notice = null; });
       readBack(t);
       changed(t.name);
     } else if (f.t === 'event' && typeof f.ev?._seq === 'number' && t.live) {
@@ -109,14 +125,16 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (text) applyMarkdown(t, text, `${ev.msgId}:${ev.blockIdx}`, endedAt());
     if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
     if (isQuestion(ev) || isEcho(ev)) changed(t.name);
-    if (!late && isUserMessage(ev) && store.state(t.name).asked) update(t.name, (st) => { st.asked = null; });
+    if (!late && isUserMessage(ev)) { const { asked, notice } = store.state(t.name); if (asked || notice?.asked) update(t.name, (st) => { st.asked = null; if (notice?.asked) st.notice = null; }); }
     // A turn that ended while nobody watched is a baseline, never a reason to remind.
     if (isTurnEnd(ev)) {
       const stamps = watched ? store.ownStamps(t.name) : null;
-      // Noted here as well as in the check: a turn that follows at once takes the place of this one's check.
+      // Noted here as well as in the check, which may find that the next turn wrote the files again.
       if (readTurn(t.events, ev, t.from).invites) update(t.name, (st) => noteTextAsk(t, st, store.read(t.name), ev, stamps, t.left));
       if (watched) turnEnded(t, ev, stamps);
     }
+    // What the app itself wrote while it caught up is no later turn's work.
+    if (!watched && (isTurnEnd(ev) || isReplayMark(ev))) { const now = store.ownStamps(t.name); Object.assign(t, { base: now, left: now, touched: false }); }
   }
 
   /**
@@ -124,7 +142,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
    * choice that has none there. Events of an earlier transcript count from 0 again, so they are numbered on downwards.
    */
   async function lookBack(t) {
-    const { instId } = t;
+    const { instId, epoch } = t;
     const first = t.events[0]?._seq ?? 0;
     if (first < 0) return; // already read back past the start of this transcript
     const st = store.state(t.name); const surface = store.read(t.name);
@@ -138,7 +156,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       cursor = page.hasMore ? new URLSearchParams({ limit: 500, ...(page.segment ? { segment: page.segment } : {}), ...(page.nextBefore === null ? {} : { before: page.nextBefore }) }) : null;
     }
     older = older.filter(matters);
-    if (!older.length || tracked.get(t.name) !== t || t.instId !== instId) return;
+    if (!older.length || tracked.get(t.name) !== t || t.instId !== instId || t.epoch !== epoch) return;
     t.events = [...older.filter((e) => e._seq < (t.events[0]?._seq ?? Infinity)), ...t.events];
     changed(t.name);
   }
@@ -149,7 +167,8 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   }
 
   const remember = (st, key) => { st.applied = [...(st.applied ?? []), key].slice(-1000); };
-  function conductorSpoke(st) { st.sent = null; st.notice = null; }
+  /** A question asked in chat stays announced until the surface is updated: "no change" does not answer it. */
+  function conductorSpoke(st, updated = true) { st.sent = null; if (updated || !st.notice?.asked) st.notice = null; }
 
   function applyMarkdown(t, text, key, endedAt, plan = null) {
     const { blocks, noChange } = parseMarkdown(text);
@@ -158,7 +177,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (st.applied?.includes(key)) return;
     remember(st, key);
     const old = endedAt !== null && st.sent && endedAt < st.sent.at;
-    if (noChange && !old) conductorSpoke(st);
+    if (noChange && !old) conductorSpoke(st, false);
     const planItems = {};
     for (const b of blocks) {
       const error = b.error ?? (b.value.surface && b.value.surface !== t.name ? `it names the surface "${b.value.surface}", but this session's surface is "${t.name}"` : null);
@@ -201,6 +220,8 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const openQuestions = (t, st, surface) => allQuestions(surface)
     .filter(([ref]) => !questionProblem(st, surface, t, t.row, t.events, ref));
 
+  /** Whether the user has said nothing since the message with this hash; one that lies before the events read counts so. */
+  const unanswered = (t, after) => { const said = lastSaid(t.events); return said === after || (said === null && t.events[0]?._seq > 0); };
   const lastSaid = (events) => { const ev = events.findLast(isUserMessage); return ev ? hash(String(ev.text)) : null; };
 
   /**
@@ -231,28 +252,30 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (row?.awaitingUser === 'plan') return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, surface, row, t.events, { toolUseId: st.plan.toolUseId, item }));
     const open = openQuestions(t, st, surface);
     if (row?.awaitingUserSource === 'tool') { const ask = pendingAsk(row, t.events); return !!ask && open.some(([, d]) => askFor(t.events, d.prompt) === ask); }
-    const said = lastSaid(t.events);
-    return !!st.asked && (said === null || said === st.asked.after) && open.some(([ref]) => st.asked.refs.includes(ref));
+    return !!st.asked && unanswered(t, st.asked.after) && open.some(([ref]) => st.asked.refs.includes(ref));
   }
 
   // ── The end of a turn ──
   function turnEnded(t, end, endStamps) {
     const { left } = t;
     t.left = endStamps;
-    clearTimeout(t.timer);
-    t.timer = setTimeout(() => { evaluate(t, end, endStamps, left).catch((e) => console.error('turn check failed:', e)); }, graceMs);
+    const { epoch } = t;
+    const timer = setTimeout(() => { timers.delete(timer); evaluate(t, end, endStamps, left, epoch).catch((e) => console.error('turn check failed:', e)); }, graceMs);
+    timers.add(timer);
   }
 
-  async function evaluate(t, end, endStamps, left) {
-    if (tracked.get(t.name) !== t) return;
+  async function evaluate(t, end, endStamps, left, epoch) {
+    const gone = () => tracked.get(t.name) !== t || t.epoch !== epoch;
+    if (gone()) return;
     await refreshSoon();
     await t.history?.catch(() => {});
+    if (gone()) return;
     const started = () => t.events.some((e) => e._seq > end._seq && startsTurn(e));
     const stamps = started() ? endStamps : store.ownStamps(t.name);
     const turn = readTurn(t.events, end, t.from);
     const updated = t.touched || !same(t.base, stamps);
     const st = store.state(t.name);
-    if (updated || turn.noChange) conductorSpoke(st);
+    if (updated || turn.noChange) conductorSpoke(st, updated);
     const surface = store.read(t.name);
     // cc says whether a tool's ask still waits: one that was settled within its own turn needs no reminder.
     const toolAsk = (row) => (turn.plan && pendingPlan(row, t.events) === turn.plan ? 'plan' : turn.question && pendingAsk(row, t.events) === turn.question ? 'question' : null);
@@ -267,8 +290,11 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const { blockError } = t;
     Object.assign(t, { base: stamps, touched: false, blockError: null });
     save(t.name, st);
+    const giveUp = (why, extra = {}) => update(t.name, (s) => { if (!s.notice?.asked || extra.asked) s.notice = { at: Date.now(), message: why, ...extra }; });
+    // A message would settle the shown ask, so a question asked on top of it, in plain text, is only announced to the user.
+    const announce = () => giveUp('The session asked something in chat that is not shown here. What is open here can still be decided.', { asked: true, after: lastSaid(t.events) });
+    if (unshown && shownAskWaits(t, t.row)) return void announce();
     if (!problem || started()) return;
-    const giveUp = (why) => update(t.name, (s) => { s.notice = { at: Date.now(), message: why }; });
     const what = problem === 'nothing' ? 'The last turn ended without an update here.' : `The conductor asked a ${problem} that is not shown here.`;
     if (turn.failed) return void giveUp('The last turn failed or was interrupted.');
     if (shownAskWaits(t, t.row)) return;
@@ -277,7 +303,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     await locked(t.sid, async () => {
       rows = await get('/api/instances');
       const row = rowOf(t.sid);
-      if (tracked.get(t.name) !== t || store.state(t.name).closedFor === t.sid) return;
+      if (gone() || store.state(t.name).closedFor === t.sid) return;
       if (!row || row.status !== 'idle' || started()) return;
       if (shownAskWaits(t, row) || (waiting && unshown && !toolAsk(row))) return;
       if (row.overageStoppedUnarmed || row.overageActive) return void giveUp(what);
@@ -452,6 +478,6 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       await refresh();
     },
     start() { link.start(); pollTimer = setInterval(poll, pollMs); },
-    stop() { clearInterval(pollTimer); for (const t of tracked.values()) clearTimeout(t.timer); link.stop(); },
+    stop() { clearInterval(pollTimer); for (const timer of timers) clearTimeout(timer); link.stop(); },
   };
 }

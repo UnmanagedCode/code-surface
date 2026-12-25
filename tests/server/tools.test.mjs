@@ -23,11 +23,27 @@ test('a refused update names every problem with its address, and nothing changes
 test('needs_you is true, false or a list of ids, on an item only; it changes no content key', async (t) => {
   const page = (more) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: 'x' } }] }, ...more });
   const r = await rig(t, { items: { p: page() } }); const key = r.key('p');
-  for (const [mark, needs] of [[true, ['p']], [['one', 'two'], ['p/one', 'p/two']], [false, []], [undefined, []]]) { await r.put({ p: page({ needs_you: mark }) }); assert.deepEqual([r.view().needs, r.key('p')], [needs, key]); }
+  for (const [mark, needs] of [[true, ['p']], [['one'], ['p/one']], [false, []], [undefined, []]]) { await r.put({ p: page({ needs_you: mark }) }); assert.deepEqual([r.view().needs, r.key('p')], [needs, key]); }
   for (const wrong of ['yes', 1, {}, [1], ['a b'], ['']]) assert.match((await r.tool('update_surface', { items: { p: page({ needs_you: wrong }) } })).error, /"needs_you" must be true, false or a list of ids/, JSON.stringify(wrong));
   const part = await r.tool('update_surface', { items: { p: { kind: 'page', data: { parts: [{ id: 'one', kind: 'text', needs_you: true, data: { text: 'x' } }] } } } });
   assert.match(part.error, /p\/one: A part has no "needs_you".*"needs_you": \["one"\]/);
   await r.put({ p: r.file('p.json', page({ needs_you: ['one'] })) }); assert.deepEqual(r.view().needs, ['p/one'], 'also in a file that holds the whole item');
+});
+
+// Rule: a name that is certainly not in the item is refused, with those that are; where only a component or a file knows them, none is.
+test('needs_you names what the page names, at any depth, and is told of a name that is not there', async (t) => {
+  const Own = 'export default () => <p>own</p>;'; const rows = { columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'alpha', n: 1 }, { id: 'beta', n: 2 }] };
+  const page = (needs_you, ...more) => ({ kind: 'page', needs_you, data: { parts: [{ id: 'tbl', kind: 'table', data: rows }, { id: 'in', kind: 'page', data: { parts: [{ id: 'deep', kind: 'text', data: { text: 'x' } }] } }, ...more] } });
+  const r = await rig(t); await r.put({}, { components: { Own } }); const refused = async (item) => (await r.tool('update_surface', { items: { p: item } })).error;
+  await r.put({ p: page(['tbl', 'tbl/beta', 'in/deep']) }); assert.deepEqual(r.view().needs, ['p/tbl', 'p/tbl/beta', 'p/in/deep']);
+  assert.match(await refused(page(['beta'])), /p: "needs_you" names "beta", which is not in the item\. It can name "tbl\/beta"\./);
+  assert.match(await refused(page(['tbl/bta'])), /names "tbl\/bta", .* It can name "tbl", "tbl\/alpha", "tbl\/beta", "in", "in\/deep"\./);
+  assert.match(await refused({ ...text('x'), needs_you: ['a'] }), /names "a", which is not in the item\. Use true for the whole item\./);
+  assert.match(await refused({ kind: 'choice', needs_you: ['a'], data: choice().data }), /Use true for the whole item/);
+  const filed = r.file('rows.json', rows.rows).file;
+  await r.put({ own: { kind: 'own', needs_you: ['any'] }, f: { kind: 'table', needs_you: ['any'], data: { columns: rows.columns }, files: { rows: filed } }, p: page(['o/any', 'o/any/deeper'], { id: 'o', kind: 'own' }) });
+  assert.deepEqual(r.view().needs, ['p/o/any', 'p/o/any/deeper', 'own/any', 'f/any']);
+  assert.match(await refused(page(['any'], { id: 'o', kind: 'own' })), /names "any"/);
 });
 
 test('a component name that is taken is refused, and it says whether a built-in kind has it', async (t) => {

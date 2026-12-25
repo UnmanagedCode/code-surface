@@ -271,8 +271,8 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [cc.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
-    // What is sent settles the marks it is about, in the version that the conductor had sent by now. Words on an older version do not.
-    const about = [...picks, ...ticks, ...comments.filter((c) => c.text && !c.changed), ...fields.filter((f) => f.value && !f.changed)].map((d) => d.ref).concat(plan ? plan.item : []);
+    // What is sent settles the marks it is about, if it was entered on what the conductor sent last: what a file changed since makes no difference.
+    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)].filter((d) => !d.changed || d.itemAt === store.record(s, itemOf(d.ref))?.at).map((d) => d.ref).concat(plan ? plan.item : []);
     const settled = marked(s).filter(({ ref }) => about.some((a) => `${a}/`.startsWith(`${ref}/`)));
 
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';

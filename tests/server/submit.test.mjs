@@ -229,6 +229,15 @@ describe('what waits on the user', { concurrency: 8 }, () => {
     await r.put({ n: note({ data: { prompt: 'Why not?' }, needs_you: true }) }); assert.equal((await r.submit({ fields: [old] })).ok, true); assert.deepEqual(r.view().needs, ['n']);
   });
 
+  test('ends with words begun before a file of the item changed, and with a row inside a part', async (t) => {
+    const r = await rig(t); const at = (name) => r.view().sentAt[name];
+    await r.put({ n: { kind: 'comment', needs_you: true, files: { prompt: r.file('why.md', 'Why?').file } }, p: { kind: 'page', needs_you: ['tbl/l'], data: { parts: [{ id: 'tbl', ...TABLE() }] } } });
+    const begun = { ...words('because', 'n', 'Why?'), seen: r.key('n'), itemAt: at('n') }; const key = begun.seen;
+    r.file('why.md', 'Why not?'); await until('the file to be read', () => r.key('n') !== key);
+    assert.equal((await r.submit({ fields: [begun] })).ok, true); assert.deepEqual(r.view().needs, ['p/tbl/l']);
+    await r.submit({ comments: [{ ref: 'p/tbl/l', label: 'Lock-in', text: 'fine' }] }); assert.deepEqual(r.view().needs, []);
+  });
+
   test('is nothing on a finished surface', async (t) => {
     const r = await rig(t, { items: { q: choice(), n: note({ needs_you: true }) } }); await r.post('finish'); assert.deepEqual(r.view().needs, []);
     await r.post('reopen'); assert.deepEqual(r.view().needs, ['q', 'n']);

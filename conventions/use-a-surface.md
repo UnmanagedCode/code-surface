@@ -50,8 +50,8 @@ export default function Stops({ data, title }) {
     </Part>)}
   </Card>;
 }
-// Part gives its content a comment button and an address. A `fields` draft waits until something calls `send`, as `message-bar` does.
-// Sending clears it: put the value in `data` if the page should keep showing it.
+// Part gives its content a comment button and an address.
+// Sending clears a draft: put the value in `data` if the page should keep showing it.
 function Remark({ label }) {
   const ref = useAddress();
   const [draft, setDraft] = useDraft('fields', ref);
@@ -67,7 +67,7 @@ import { Button } from '@surface/ui';
 
 export default function Verdict({ data }) {
   const [, enter, sendThis] = useDraft('fields', useAddress());
-  const off = useSurface((s) => s.finished || !!s.sent); // `sent`: until you update the surface
+  const off = useSurface((s) => s.finished || !!s.sent); // one answer is enough here, but sending again before your next update is allowed
   const press = (value) => { enter({ label: data.question, value }); sendThis(); }; // `send()` from the kit sends all that is queued
   return <div className="grid h-full place-content-center gap-3 p-6 text-center">
     <h1 className="text-xl font-semibold">{data.question}</h1>
@@ -79,7 +79,7 @@ export default function Verdict({ data }) {
 ```
 
 - Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
-- Let a press send at once only what you can act on by itself; leave the rest queued for one `send()`.
+- Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.
 - Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
 - `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version.
 - Draw an icon as an inline `<svg>`.

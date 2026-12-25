@@ -14,7 +14,7 @@ export type ItemState = {
   /** Files read from another machine. */
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
-export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; problem: string | null };
+export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; /** On this surface. */ decided: boolean; problem: string | null };
 export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
 export type ServerState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
@@ -37,6 +37,8 @@ export type Refusal = {
   held: At[];
   /** The decision that did not arrive either. */
   plan?: Decision;
+  /** The decision was the reason: its plan could not be decided any more. */
+  over?: boolean;
   /** All that was queued was sent, not a choice of it. */
   all?: boolean;
   /** It may have arrived. */

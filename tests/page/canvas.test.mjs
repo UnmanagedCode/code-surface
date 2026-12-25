@@ -177,6 +177,35 @@ export default () => <><p>in the page</p><Dock><div data-testid="low" className=
     assert.match(r.cc.prompts()[0], /mind the backup/); assert.doesNotMatch(r.cc.prompts()[0], /Loss|Theft/); await until('the note to be sent', async () => await noteOf(page).inputValue() === '');
   });
 
+  // Pins: a decision that did not arrive stays named, whatever else is sent, until the user decides again, dismisses it or has another plan.
+  for (const own of [false, true]) test(`an approval that did not arrive stays named when something else is sent, ${own ? 'without' : 'with'} a bar${at(size)}`, async (t) => {
+    const r = await plain(t); await r.put(own ? { v: { kind: 'verdict' } } : { b: bar }, own ? { components: { Verdict: VERDICT(false) } } : {});
+    const present = async (title) => { await r.cc.turn(() => r.cc.plan(block({ items: { p: { ...plan(title), title: `Plan: ${title}` } } }))); await settle(); await page.getByText(title, { exact: true }).waitFor(); };
+    const page = await openPage(t, r, { ...size, wait: false }); const approve = () => page.getByRole('button', { name: /^Approve( with|$)/ }).click();
+    const listed = () => alert(page).locator('li span').allInnerTexts(); const named = (title) => [`Approve: Plan: ${title}`];
+    const fails = async () => { await page.route('**/api/submit', (route) => route.abort()); await approve(); await alert(page).getByText('could not be reached').waitFor(); await page.unroute('**/api/submit'); };
+    const sends = async (go) => { const was = r.cc.prompts().length; await go(); await until('the message', () => r.cc.prompts().length > was); await alert(page).getByText('Not sent yet').waitFor(); await settle(); };
+    await present('Archive it'); await fails(); assert.deepEqual(await listed(), named('Archive it'));
+    await sends(own ? () => press(page, 'Yes') : async () => { await page.box.fill('and this'); await page.send(); }); assert.deepEqual(await listed(), named('Archive it'));
+    await page.getByLabel('Dismiss what was not sent: Approve').click(); await alert(page).waitFor({ state: 'detached' });
+
+    await present('Copy it'); await page.locator('.step .comment-btn').first().click(); await page.locator('.step textarea').fill('mind this'); await fails(); assert.equal((await listed()).length, 2);
+    await sends(() => (own ? press(page, 'All') : page.send())); assert.deepEqual(await listed(), named('Copy it'));
+    await present('Drop it'); await alert(page).waitFor({ state: 'detached' });
+
+    await fails(); await approve(); await alert(page).waitFor({ state: 'detached' }); assert.ok(r.cc.acts().length);
+  });
+
+  // Pins: a table row of an agent's own is named by Point from any of its cells, with nothing added to the table.
+  test(`Point on any cell of a Part as a table row names the row${at(size)}`, async (t) => {
+    const Rows = `import { Part } from '@surface/kit';
+export default ({ data }) => <table><tbody>{data.rows.map((r) => <Part as="tr" key={r.id} id={r.id} label={r.name}><td>{r.name}</td><td>{r.at}</td></Part>)}</tbody></table>;`;
+    const r = await plain(t); await r.put({ services: { kind: 'services', data: { rows: [{ id: 'a', name: 'Billing', at: 'eu-west' }, { id: 'b', name: 'Search', at: 'us-east' }] } }, b: bar }, { components: { Services: Rows } });
+    const page = await openPage(t, r, size); assert.equal(await page.locator('main tr').first().evaluate((e) => e.children.length), 2); assert.equal(await page.locator('main .comment-btn').count(), 0);
+    await press(page, 'Point'); await page.getByText('us-east').click(); await page.getByText('On “us-east” in Search').waitFor(); await page.getByLabel('Your comment', { exact: true }).fill('why there?'); await press(page, 'Done');
+    await page.send(); await until('the comment', () => r.cc.prompts().length); assert.match(r.cc.prompts()[0], /"us-east" in Search \(services\/b\): why there\?/);
+  });
+
   // Pins: the button an agent copies from the instructions sends the press and nothing else, also with a comment on the same element.
   test(`the Verdict of the instructions sends only the press, not a comment being written on it${at(size)}`, async (t) => {
     const r = await plain(t); await r.put({ v: { kind: 'verdict', title: 'Verdict', data: { question: 'Go on?' } }, b: bar }, { components: { Verdict: GUIDE_VERDICT } });

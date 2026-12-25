@@ -12,17 +12,20 @@ const Note = ({ children, status }: { children: ReactNode; status?: boolean }) =
 
 const Session = () => <button type="button" className="cursor-pointer underline" onClick={() => openSession()}>Open the session</button>;
 
-/** Names each thing that did not arrive, until it has been sent or the user removes it: nothing else on the surface may show it. */
+/** Names each thing that did not arrive, until it has been sent or decided, or the user removes it: nothing else on the surface may show it. */
 function Refusal({ r }: { r: Standing }) {
   const finished = useSurface((s) => s.finished);
   const [busy, setBusy] = useState(false);
   return <div className="max-h-[30vh] space-y-1 overflow-y-auto border-l-3 border-destructive px-2.5 py-1 text-left text-sm" role="alert">
     <p>{r.message}{r.unsure && <> <Session /></>}</p>
-    {r.entries.length > 0 && <ul className="max-h-[12vh] overflow-y-auto">{r.entries.map((e) => <li key={e.section + e.key} className="flex items-baseline gap-1.5">
+    {(r.decision || r.entries.length > 0) && <ul className="max-h-[12vh] overflow-y-auto">
+      {r.decision && <li className="flex items-baseline gap-1.5"><span className="min-w-0 truncate"><b className="font-semibold">{r.decision.label}</b>: {r.decision.says}</span>
+        <button type="button" className="ml-auto flex-none cursor-pointer px-1 text-muted-foreground underline" aria-label={`Dismiss what was not sent: ${r.decision.label}`} onClick={() => dismiss(r.id)}>Dismiss</button></li>}
+      {r.entries.map((e) => <li key={e.section + e.key} className="flex items-baseline gap-1.5">
       <span className="min-w-0 truncate"><b className="font-semibold">{e.label}</b>: {e.says}</span>{e.held && <em className="flex-none text-muted-foreground">(no longer the same)</em>}
       {!finished && <button type="button" className="ml-auto flex-none cursor-pointer px-1 text-muted-foreground underline" aria-label={`Remove what was not sent: ${e.label}`} onClick={e.remove}>Remove</button>}</li>)}</ul>}
     {r.label && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setBusy(true); void retry(r.id).finally(() => setBusy(false)); }}>{r.label}</Button>}
-    {!r.entries.length && <Dismiss onClick={() => dismiss(r.id)} />}
+    {!r.decision && !r.entries.length && <Dismiss onClick={() => dismiss(r.id)} />}
   </div>;
 }
 const Notice = ({ message, children }: { message: string; children?: ReactNode }) => <Note status>{message} <Session />{children}</Note>;

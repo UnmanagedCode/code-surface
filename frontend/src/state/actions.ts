@@ -2,6 +2,7 @@
 import { post } from './api';
 import * as drafts from './drafts';
 import { isOld, usePending } from './entries';
+import { itemOf } from '../../../shared/names.js';
 import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
 
 /** One thing the user entered and has not sent. */
@@ -47,28 +48,34 @@ export function queued(): Entry[] {
 
 export const useQueued = (): Entry[] => { usePending(); useSurface((s) => [s.refusals, s.finished, Object.values(s.items).map((i) => i.keys)]); return queued(); };
 
-/** A refusal as it stands now. `entries`: what of it has still not arrived; `rest`: what `label` would send. */
-export type Standing = { id: number; message: string; unsure: boolean; entries: Entry[]; label?: string; rest: Entry[] };
+/** A refusal as it stands now. `entries` and `decision`: what of it has still not arrived; `rest`: what `label` would send. */
+export type Standing = { id: number; message: string; unsure: boolean; entries: Entry[]; decision?: { label: string; says: string }; label?: string; rest: Entry[] };
+/** Whether the decision could still be missed: nobody made one here, and the plan is the one it was about. That cc has stopped waiting,
+ *  as it does after any message, does not make it arrive. */
+const missing = (d: Decision) => { const p = getState().plans[d.item]; return p?.toolUseId === d.toolUseId && p.key === d.key && !p.decided; };
 function standing(r: Refusal, all: Entry[]): Standing | null {
   const entries = all.filter((e) => has(r.at, e)); const held = entries.filter((e) => e.held);
-  // What is about no entry, such as a plan that could not be decided, stands until it is dismissed.
-  if (!entries.length && r.at.length && (!r.plan || r.held.length)) return null;
-  const message = !r.unsure && (r.later || (r.held.length && !held.length)) ? 'Not sent yet:' : r.message;
   const what = !r.plan ? 'Send' : r.plan.action === 'approve' ? 'Approve' : 'Send back';
+  const decision = r.plan && !r.over && missing(r.plan) ? { label: what, says: getState().items[itemOf(r.plan.item)]?.title ?? r.plan.item } : undefined;
+  // What names nothing, such as why a plan could not be decided, stands until it is dismissed or something else is sent.
+  if (!entries.length && !decision && (r.later || (!r.over && (r.at.length || r.plan)))) return null;
+  const message = !r.unsure && (r.later || (r.held.length && !held.length)) ? 'Not sent yet:' : r.message;
   const rest = (held.length && (r.plan || r.all) ? all : entries).filter((e) => !e.held);
   const label = r.unsure || getState().finished ? undefined
     : held.length ? (rest.length || r.plan ? `${what} without ${held.length > 1 ? 'these' : 'this'}` : undefined)
       : rest.length && !r.plan ? 'Send again' : undefined;
-  return { id: r.id, message, unsure: !!r.unsure, entries, label, rest };
+  return { id: r.id, message, unsure: !!r.unsure, entries, decision, label, rest };
 }
 export function useRefusals(): Standing[] {
   const all = useQueued();
+  useSurface((s) => Object.entries(s.plans).map(([item, p]) => [p.toolUseId, p.key, p.decided, s.items[itemOf(item)]?.title])); // what `standing` judges by
   return useSurface((s) => s.refusals).flatMap((r) => standing(r, all) ?? []);
 }
 let lastId = 0;
 /** Says that something other than a send was refused, in place of the last such word; null: it is being tried again. */
 export const say = (message: string | null) => setState({ refusals: [...getState().refusals.filter((r) => r.at.length || r.plan), ...(message ? [{ id: ++lastId, message, at: [], held: [] }] : [])] });
-export const dismiss = (id: number) => setState({ refusals: getState().refusals.filter((r) => r.id !== id) });
+/** Lets go of what no entry of the queue stands for: the decision, or the message itself. */
+export const dismiss = (id: number) => setState({ refusals: getState().refusals.flatMap((r) => (r.id !== id ? r : r.at.length ? { ...r, plan: undefined, over: undefined } : [])) });
 /** What is tried again is no longer refused. All else that did not arrive stays so. */
 function trying(chosen: At[], plan?: Decision) {
   say(null);
@@ -103,7 +110,7 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   } catch (e) {
     const { message, code, details } = e as Error & { code?: string; details?: { held?: At[] } };
     const held = at.filter((a) => details?.held?.some((h) => h.section === a.section && h.key === a.key));
-    refused({ message: e instanceof TypeError ? UNREACHED : message, at, held, plan, all: everything, unsure: code === 'UNSURE' });
+    refused({ message: e instanceof TypeError ? UNREACHED : message, at, held, plan, over: !!plan && code === 'STALE' && !held.length, all: everything, unsure: code === 'UNSURE' });
     return false;
   }
 }

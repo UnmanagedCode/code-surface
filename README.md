@@ -29,7 +29,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
 - Every pick, tick, decision and save counts only for what was on your screen. If that has changed, nothing is sent, the page says why, and **Send without this** sends the rest. On a plan the button is **Approve without this**, and takes along what you entered since.
-- A send that is refused is said where you pressed, or in the message bar. If the surface has no place for it, a message appears at the bottom of the screen. The message names each thing that did not arrive until it is sent or you remove it, also when something else went through. **Send again** sends exactly what was refused; what you changed since is an ordinary draft.
+- A send that is refused is said where you pressed, or in the message bar. If the surface has no place for it, a message appears at the bottom of the screen. The message names each thing that did not arrive until it is sent or you remove it, also when something else went through. A decision on a plan is named too, until you decide again or dismiss it. **Send again** sends exactly what was refused; what you changed since is an ordinary draft.
 - If it is unknown whether a send arrived, there is no **Send again**: the page says to check the session, and keeps what you entered.
 - cc's own bar above the page is always there: **Close plugin** or **Dock to side** leads to the chat, also when a surface has no way to write.
 - A pick or tick on something that changed since is no longer shown as made; a notice names it. Make it again if it still holds, or **Discard** it.

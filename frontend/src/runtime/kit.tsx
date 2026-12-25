@@ -92,13 +92,14 @@ export function useColors(): Colors {
 }
 
 /** A named element the user can comment on. Its address is its parent's plus `id`.
- *  Its comment button is its first child: in a table, put the Part inside a cell. */
+ *  Its comment button is its first child. As a table row, `as="tr"`, it has none: the user comments on it with Point. */
 export function Part({ id, label, as: As = 'div', className, children, ...rest }: { id: string; label?: string; as?: ElementType; className?: string; children?: ReactNode; [k: string]: unknown }) {
   const parent = useContext(Address);
   const ref = parent ? `${parent}/${id}` : id;
   const name = label ?? id;
   // The button floats, so whatever the part holds flows around it.
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
+  if (As === 'tr') return <Address.Provider value={ref}><tr {...rest} className={className} data-ref={ref} data-label={name}>{children}</tr></Address.Provider>;
   return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>{button}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As></Address.Provider>;
 }
 

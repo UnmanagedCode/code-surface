@@ -6,7 +6,8 @@ import { post } from '@/state/api';
 import { strayFields, type Fields } from './fields';
 
 export type Module = {
-  default: ComponentType<any>;
+  /** What draws the kind. A file that only gives its components to others has none. */
+  default?: ComponentType<any>;
   about?: { description: string; example: any };
   /** Every field the data may have. The workshop refuses others, so that nothing sent goes missing unseen. */
   fields?: Fields;
@@ -70,16 +71,19 @@ export function Draw({ kind, data, title }: Spec) {
 }
 
 const stands = new Map<string, ComponentType<any>>();
-/** What importing another component gives: a stand-in that draws the version of it that the current item asks for. */
-export function live(name: string) {
-  let C = stands.get(name);
+/** What importing a component of another file gives: a stand-in that draws the version of it that the current item asks for. */
+export function live(name: string, part: string) {
+  const key = `${name}.${part}`;
+  let C = stands.get(key);
   if (!C) {
     C = function Live(props: object) {
       const m = moduleOf(name, useContext(Versions));
       if (!m) throw new Error(`There is no component named ${name}.`);
-      return <m.default {...props} />;
+      const View = (m as any)[part];
+      if (!View) throw new Error(`The component ${name} has no ${part === 'default' ? 'default export' : `export named "${part}"`}.`);
+      return <View {...props} />;
     };
-    stands.set(name, C);
+    stands.set(key, C);
   }
   return C;
 }

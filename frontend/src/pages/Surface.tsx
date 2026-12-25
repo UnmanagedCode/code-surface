@@ -42,10 +42,10 @@ function ProposalCard({ p, say }: { p: Proposal; say: (error: string | null, don
   return <Part id={`proposal-${p.name.toLowerCase()}`} label={`Proposal: ${p.name}`} as="section" className={`item proposal ${WIDTH} mb-4 rounded-xl border border-primary bg-card p-3 md:p-4`}>
     <h2 className="mb-1 text-lg font-semibold">Save “{p.name}” to use again?</h2>
     <p className="text-sm">{p.description}</p>
-    <p className="mt-1 mb-3 text-sm text-muted-foreground">A {p.type} for {p.scope}. This is an example of it:</p>
-    <div inert className="rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Part id="example" label="Example"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} onDrawn={() => setDrawn(true)} /></Part></div>
+    <p className="mt-1 mb-3 text-sm text-muted-foreground">A {p.type} for {p.scope}. {p.drawn ? 'This is an example of it:' : `It holds parts for other components: ${p.parts?.join(', ')}.`}</p>
+    {p.drawn && <div inert className="rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Part id="example" label="Example"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} onDrawn={() => setDrawn(true)} /></Part></div>}
     {p.guide && <><p className="mt-3 mb-1 text-sm text-muted-foreground">Its guide, which is saved with it:</p><Md text={p.guide} className="rounded-lg border border-dashed p-3 text-sm" /></>}
-    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || !drawn} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
+    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || (!!p.drawn && !drawn)} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
   </Part>;
 }
 
@@ -147,16 +147,17 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
       const keep = !next.css && Object.values(next.items).some((i) => Object.keys(i.components).length > 0);
       if (keep && getState().build) return; // what is on screen stays until then
       // What it draws with is there first, so that nothing on screen gives way to "Loading". An item whose download fails tries again by itself.
-      const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.map((p) => p.drawn)].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
+      const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.flatMap((p) => p.drawn ?? [])].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
       last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: setOnline }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });
     void start();
-    // Point mode: the next tap names the element under it instead of using it.
+    // Point mode: the next tap names the element under it instead of using it. Some elements are used by the press already, such as a select.
+    const points = (e: Event) => pointing.current && !(e.target as Element).closest('[data-ui], footer, .dialog, .top');
     const onClick = (e: MouseEvent) => {
       const target = e.composedPath()[0] as Element; // also inside free HTML
-      if (!pointing.current || (e.target as Element).closest('[data-ui], footer, .dialog, .top')) return;
+      if (!points(e)) return;
       const host = (e.target as Element).closest<HTMLElement>('[data-ref]');
       e.preventDefault(); e.stopPropagation();
       if (!host) return;
@@ -169,7 +170,7 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
     };
     // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.
     let pressed: Node | null = null;
-    const onDown = (e: PointerEvent) => { pressed = e.composedPath()[0] as Node; };
+    const onDown = (e: PointerEvent) => { pressed = e.composedPath()[0] as Node; if (points(e)) { e.preventDefault(); e.stopPropagation(); } };
     const onTap = (e: MouseEvent) => { if (e.detail && pressed && !pressed.isConnected) { e.preventDefault(); e.stopImmediatePropagation(); } };
     const quietly = (route: string, body: object = {}) => { post(route, body).catch(() => {}); };
     const beat = setInterval(() => quietly('page'), 30000); // the backend cannot see through cc's proxy whether this page is still there

@@ -1,5 +1,5 @@
 import { useAddress } from '@surface/kit';
-import { Textarea } from '@surface/ui';
+import { Textarea } from '@/components/ui/textarea';
 import { useEntry, useFinished } from '@/state/entries';
 import { Aged } from './CommentBox';
 export const about = { description: 'A text field for an open question. Everything can be commented on without it.', example: { prompt: 'What worries you most?', placeholder: 'Anything' } };

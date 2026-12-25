@@ -53,6 +53,17 @@ test('Mistakes in the source are named with their place: syntax, an unknown name
   assert.match((await at(`export const a = 1;`)).message, /default export/);
 });
 
+// Rule: a component gives others the components it exports, by name or as default, and says so when something else is asked of it.
+test('A component file needs no default export unless it draws a kind; what others import from it is found or named', async (t) => {
+  const w = shop(t); const Set = 'export const Knob = ({ n }) => <b>{n}</b>;\nexport const size = 3;';
+  const use = async (source) => { const all = { Set, Use: source }; return (await w.tryOut({ components: built(all), known: ['Set'], items: [{ address: 'it', spec: { kind: 'use' }, versions: versions(all) }] })).problems; };
+  assert.deepEqual(await use(`import { Knob as K } from '@surface/components/Set';\nexport default () => <K n={1} />;`), []);
+  assert.match(only({ problems: await use(`import { Dial } from '@surface/components/Set';\nexport default () => <Dial />;`) }).message, /Set has no export named "Dial"/);
+  assert.match(only({ problems: await use(`import Set from '@surface/components/Set';\nexport default () => <Set />;`) }).message, /Set has no default export/);
+  for (const what of ['{ size }', '* as set']) { const p = only({ problems: await use(`import ${what} from '@surface/components/Set';\nexport default () => <p>{String(${what.match(/\w+(?= }|$)/)[0]})}</p>;`) }); assert.match(p.message, /by name.*start with a capital/); assert.match(p.where, /^Use\.tsx:1:/); }
+  assert.match(only(await draw(w, 'Set', Set)).message, /no component as its default export/);
+});
+
 test('Loading a library from the web does not count against a component', async (t) => {
   const src = `import { useLibrary } from '@surface/kit'; import { useEffect } from 'react';
 export default function Chart() { const { lib, status } = useLibrary('https://esm.sh/d3@7.9.0'); useEffect(() => { fetch('https://example.com/a.json'); import('https://esm.sh/d3@7.9.0'); }, []); return <div>{status}{lib && 'x'}</div>; }`;
@@ -79,7 +90,7 @@ test('A loop that never ends is stopped while loading and while drawing, the oth
 
 test('A component that keeps a pick with useDraft is refused: only a question of the surface can be answered', async (t) => {
   const p = only(await draw(shop(t), 'Pick', `import { useDraft } from '@surface/kit';\nexport default () => { useDraft('answers', 'x'); return null; };`));
-  assert.match(p.message, /no section "answers".*"choice"/); assert.match(p.where, /^Pick\.tsx:2/);
+  assert.match(p.message, /no section "answers".*"fields".*"ticks".*"choice"/); assert.match(p.where, /^Pick\.tsx:2/);
 });
 
 test('Using up the memory ends as an error, and the next job works', async (t) => {
@@ -131,7 +142,7 @@ test('The stylesheet holds the classes of a component beside those of the shippe
 // Rule: closing is final. A job that runs, waits or is still starting its child ends with an error, and no process stays behind.
 for (const [when, before] of [['its child is starting', async () => {}], ['jobs run and wait', async (w) => { await fine(w); }]]) test(`Closed while ${when}, the workshop refuses the jobs and leaves no process`, async (t) => {
   const w = shop(t); await before(w);
-  const jobs = Promise.allSettled([1, 2].map((n) => draw(w, 'Counter', `${GOOD}\n// ${n}`, { from: 1 })));
+  const jobs = Promise.allSettled([1, 2].map((n) => draw(w, 'Counter', `${GOOD}\nfor (const end = Date.now() + 500; Date.now() < end;); // ${n}`, { from: 1 }))); // takes longer than it is given
   await new Promise((r) => { setTimeout(r, 5); });
   w.close();
   const ended = await jobs;

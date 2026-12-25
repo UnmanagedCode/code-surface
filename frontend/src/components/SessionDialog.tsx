@@ -1,4 +1,4 @@
-import { Button } from '@surface/ui';
+import { Button } from '@/components/ui/button';
 import { actions } from '@/state/actions';
 import { getState } from '@/state/page';
 export const about = { description: "A button that opens a session's own page beside the surface: a worker's, or without `session` yours.", example: { session: 'ab12cd34', label: 'Watch the worker' } };

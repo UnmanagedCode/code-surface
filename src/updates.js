@@ -43,7 +43,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
       if (!COMPONENT_RE.test(name)) problems.push({ at: name, message: 'A component name starts with a capital and holds only letters and digits, such as "PriceChart".' });
       else if (source === null) delete components[name];
       else if (typeof source !== 'string') problems.push({ at: `${name}.tsx`, message: 'A component is its TSX source as a string, or null to remove it.' });
-      else if (taken(name, others)) problems.push({ at: `${name}.tsx`, message: `The name is taken by the component ${taken(name, others)}. Choose another.` });
+      else if (taken(name, others)) problems.push({ at: `${name}.tsx`, message: `The name is taken by the ${isBuiltIn(taken(name, others)) ? 'built-in kind' : 'component'} ${taken(name, others)}. Choose another.` });
       else { sources.set(name, source); components[name] = hash(source); }
     }
     const sourceOf = (name) => sources.get(name) ?? (components[name] ? store.componentSource(s, name, components[name]) : null);

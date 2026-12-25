@@ -19,6 +19,12 @@ test('a refused update names every problem with its address, and nothing changes
   assert.deepEqual((await r.tool('read_surface')).components, []);
 });
 
+test('a component name that is taken is refused, and it says whether a built-in kind has it', async (t) => {
+  const r = await rig(t); const own = 'export default () => <p>x</p>;'; await r.put(undefined, { components: { Price: own } });
+  const why = async (name) => (await r.tool('update_surface', { components: { [name]: own } })).error;
+  assert.match(await why('Table'), /taken by the built-in kind Table/); assert.match(await why('PRICE'), /taken by the component Price/);
+});
+
 test('an update answers with the link, the state and whether a page is open; text callers get the same', async (t) => {
   const r = await rig(t);
   const v = await r.tool('update_surface', { items: { a: text('x') } });

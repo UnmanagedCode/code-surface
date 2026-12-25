@@ -6,10 +6,13 @@ export class CompileError extends Error {
   constructor(message, at) { super(message); this.where = at.where; this.frame = at.frame; }
 }
 /** What a component may import, and the file of the runtime that holds it. */
-export const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', '@surface/ui': 'ui', '@surface/kit': 'kit' };
+export const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', 'react-dom': 'react-dom', 'radix-ui': 'radix-ui', 'class-variance-authority': 'cva', '@surface/ui': 'ui', '@surface/kit': 'kit' };
 const COMPONENT = /^@surface\/components\/([A-Z][A-Za-z0-9]*)$/;
 
-/** `{map, emit}`; `emit(urlOf)` gives the code, with `urlOf(import name)` as the address of each import. */
+const PART = /^[A-Z]\w*$/;
+
+/** `{map, emit}`; `emit(urlOf)` gives the code, with `urlOf(file)` as the address of a file of the runtime. What it imports from another
+ *  component becomes stand-ins, `live` in runtime/host.tsx: which version draws is known only when an item is drawn. */
 export function compile(name, source, known) {
   const file = `${name}.tsx`;
   const fail = (pos, message) => { const { line, column } = positionOf(source, pos); throw new CompileError(message, { where: `${file}:${line}:${column}`, frame: frame(source, line, column) }); };
@@ -31,16 +34,23 @@ export function compile(name, source, known) {
     if (/^https?:/.test(spec)) fail(pos, `Load a library with useLibrary('${spec}') from @surface/kit: a download that fails then shows in this component only.`);
     if (component && !known(component)) fail(pos, `There is no component named ${component}.`);
     if (!component && !FILES[spec]) fail(pos, `'${spec}' cannot be imported. A component can import ${Object.keys(FILES).filter((s) => s !== 'react/jsx-runtime').join(', ')} and @surface/components/<Name>, and load a library from the web with useLibrary.`);
-    edits.push([i.moduleRequest.start, i.moduleRequest.end, spec]);
+    if (!component) { edits.push([i.moduleRequest.start, i.moduleRequest.end, (urlOf) => JSON.stringify(urlOf(FILES[spec]))]); continue; }
+    const live = `live$${i.start}`;
+    const parts = i.entries.map(({ importName: { kind, name: part }, localName }) => {
+      if (kind !== 'Default' && !PART.test(part)) fail(pos, `Import the components of ${component} by name, such as { Tabs, TabsList }: a component gives others only its components, whose names start with a capital.`);
+      return `const ${localName.value} = ${live}(${JSON.stringify(component)}, ${JSON.stringify(part ?? 'default')});`;
+    });
+    edits.push([i.start, i.end, (urlOf) => `import { live as ${live} } from ${JSON.stringify(urlOf('host'))}; ${parts.join(' ')}`]);
   }
   if (module.staticExports.some((e) => e.entries.some((x) => x.moduleRequest))) fail(orig.staticExports[0]?.start ?? 0, 'A component file cannot export from another module.');
-  if (!module.staticExports.some((e) => e.entries.some((x) => x.exportName.kind === 'Default'))) fail(0, 'The file needs a default export: the component.');
   return { map: out.map, emit(urlOf) {
     let { code } = out;
-    for (const [s, e, spec] of edits.sort((a, b) => b[0] - a[0])) code = code.slice(0, s) + JSON.stringify(urlOf(spec)) + code.slice(e);
+    for (const [s, e, text] of edits.sort((a, b) => b[0] - a[0])) code = code.slice(0, s) + text(urlOf) + code.slice(e);
     return code;
   } };
 }
-export const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
+const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
+/** The names that a source exports, with "default" for its default export. */
+export const exportsOf = (source) => parseSync('source.tsx', source).module.staticExports.flatMap((e) => e.entries.map((x) => x.exportName.name ?? 'default'));
 /** The components that a source imports. */
 export const usesOf = (source) => [...new Set(parseSync('source.tsx', source).module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean))];

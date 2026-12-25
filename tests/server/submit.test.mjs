@@ -7,7 +7,7 @@ const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ lab
 const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
 const words = (value, ref = 'q', label = 'Which store?') => ({ ref, value, label });
 const TABLE = (name = 'Lock-in') => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
-const tick = (id, label) => ({ ref: `tbl/${id}`, label, of: 'Risks' });
+const tick = (id, label) => ({ ref: `tbl/${id}`, label });
 const MARKED = ' [written about an earlier version of it]';
 
 test('a message goes out as typed, and is marked sent until the conductor updates or says "no change"; a file does neither', async (t) => {

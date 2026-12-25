@@ -4,8 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import proc from 'node:process';
 import { pathToFileURL } from 'node:url';
-import { BUILT_IN, isBuiltIn } from '../../shared/names.js';
-import { CompileError, compile, componentIn, FILES } from './compile.js';
+import { isBuiltIn } from '../../shared/names.js';
+import { CompileError, compile } from './compile.js';
 import { compiledIn, inSource } from './positions.js';
 import { sheet } from './styles.js';
 
@@ -54,14 +54,13 @@ async function tryOut(id, { components, known, items, skip }) {
       sources[name] = { map, source };
       const base = path.join(cacheDir, `${name}.${hash}`);
       await write(`${base}.map`, JSON.stringify(map));
-      await write(`${base}.js`, emit((s) => (componentIn(s) ? `../live/${componentIn(s)}.js` : `../runtime/${FILES[s]}.js`)));
-      await write(`${base}.mjs`, emit((s) => (componentIn(s) ? `./live.${componentIn(s)}.mjs` : pathToFileURL(path.join(nodeDir, 'runtime', `${FILES[s]}.js`)).href)));
+      await write(`${base}.js`, emit((file) => `../runtime/${file}.js`));
+      await write(`${base}.mjs`, emit((file) => pathToFileURL(path.join(nodeDir, 'runtime', `${file}.js`)).href));
     } catch (e) {
       if (!(e instanceof CompileError)) throw e;
       failed.add(name); problems.push({ at, where: e.where, message: e.message, frame: e.frame });
     }
   }
-  for (const name of new Set([...BUILT_IN, ...known, ...Object.keys(components)])) await write(path.join(cacheDir, `live.${name}.mjs`), liveModule(name));
   for (const [name, { hash }] of Object.entries(components)) {
     if (failed.has(name)) continue;
     const at = `${name}.tsx`;
@@ -79,7 +78,6 @@ async function tryOut(id, { components, known, items, skip }) {
   }
   return { problems, abouts };
 }
-const liveModule = (name) => `import { live } from ${JSON.stringify(pathToFileURL(path.join(nodeDir, 'runtime', 'host.js')).href)};\nexport default live(${JSON.stringify(name)});\n`;
 
 const JOBS = {
   tryOut,

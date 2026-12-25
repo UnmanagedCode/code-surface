@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import { itemOf, keyAt } from '../shared/names.js';
 import { readBlocks } from './blocks.js';
-import { hash, isObject, keysOf, questionsOf } from './items.js';
+import { hash, isObject, keysOf, questionsOf, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, questionIndex, rejectText, said } from './message.js';
 import { refusal } from './refusals.js';
 import { problemLine } from './updates.js';
@@ -257,7 +257,8 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
     const ask = pending(row, latest);
     const cc = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
-    const plain = plainParts({ text, answers: cc.left, comments: comments.filter((c) => c.text), ticks, fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
+    const plain = plainParts({ text, answers: cc.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [cc.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
@@ -305,9 +306,9 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   }
   /** A template's example items are drawn as the parts of one page. */
   function proposalView(p) {
-    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
+    const spec = !p.example ? null : p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
     return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
-      drawn: { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
+      parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
   }
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };

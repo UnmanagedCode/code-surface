@@ -82,6 +82,12 @@ try {
   const wanted = Number(process.env.E2E_PART ?? 0);
   const step = async (name, fn) => { if (process.env.E2E_ONLY ? !name.includes(process.env.E2E_ONLY) : wanted && wanted !== part) return; acts = []; await fn(); await sleep(150); await until('its turns to end', async () => (await cc.api('GET', '/api/instances')).every((r) => r.status !== 'turn')); await sleep(400); if (actError) throw actError; passed.push(name); console.log('ok -', name); };
 
+  await step("the components of @surface/ui are cc's; only the button differs, whose long labels wrap", async () => {
+    const [ours, theirs] = ['frontend/src/components/ui', path.join(ccSrc, 'web/src/components/ui')];
+    const differ = fs.readdirSync(ours).filter((f) => f !== 'button.tsx' && fs.readFileSync(path.join(ours, f), 'utf8') !== (fs.existsSync(path.join(theirs, f)) ? fs.readFileSync(path.join(theirs, f), 'utf8') : null));
+    assert.deepEqual(differ, [], 'these differ from the cc checkout: see "Keep the components in step with cc" in README.md');
+  });
+
   await step('a plan-mode conductor: the plan is drawn, sent back, planned again and approved', async () => {
     const sid = await session('plan-demo', [
       turn('START', [{ plan: `Full reasoning.\n\n${block({ items: { plan: planItem('Add the schema') } })}` }]),

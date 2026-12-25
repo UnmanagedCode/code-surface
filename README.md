@@ -4,7 +4,7 @@ A **surface** is one full-screen page shaped to a single job, on which the user 
 
 It is a cc plugin: a page (React), a backend (Node), four tools for conductor sessions, and a convention with a skill that tells a conductor how to use them.
 
-- This file: using it, installing it, moving a surface into it, testing it.
+- This file: using it, installing it, keeping it in step with cc, testing it.
 - [docs/architecture.md](docs/architecture.md): how it works, the rules it keeps, storage, limits.
 - [conventions/use-a-surface.md](conventions/use-a-surface.md): what a conductor reads, with examples of a plan block, a component and a library from the web.
 
@@ -20,7 +20,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
-| **Save** / **Not now** on a proposal, which shows an example and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
+| **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |
@@ -39,6 +39,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 
 - **Templates** that come with it: the directories in [library/templates](library/templates).
 - **Kinds** that come with it: the components in [frontend/src/components](frontend/src/components); `search_library` shows each with an example.
+- **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`.
 - A name is looked up in the surface's project, then in what was saved for all projects, then among the built-in ones.
 - A surface keeps its own copy of the components it uses, so changing or deleting a library entry never changes a surface.
 
@@ -57,23 +58,17 @@ Needs Node as in `engines` of [package.json](package.json), and network access f
 - A conductor session reads its tools, convention and skill when it is launched or resumed. One that is already running can call the tools from `run_code` meanwhile.
 - After updating: `npm install`, then restart the plugin in Settings → Plugins. Open pages reload themselves once no text field has the focus.
 
-## Move a surface kept as loose files
+## Keep the components in step with cc
 
-`scripts/move-surface.mjs` copies a surface that is a directory with `surface.json` and one JSON file per item, with its order, answers, open plan and sent drafts.
+Colours and fonts come live from cc. The files in `frontend/src/components/ui` are copies, unedited except `button.tsx`, whose long labels wrap. To refresh them:
 
-1. Enable the plugin once, so that its data directory exists.
-2. Stop the app that serves the surface now: two would each send reminders.
-3. ```sh
-   node scripts/move-surface.mjs --from <directory of the surface> --state <that app's state file for it> \
-     --data <projects root>/.code-conductor/plugins/data/code-surface
-   ```
-4. Open the surface from the list in cc.
+```sh
+for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/components/ui/$(basename $f) $f; done
+```
 
-- It draws every item first. If one fails, or the plugin has a surface of that name, it says why and writes nothing.
-- It never changes the source. Pictures and files elsewhere are read from where they are, so keep the source directory while the surface shows them.
-- An answer or plan whose item was changed afterwards is not carried over; the output names it.
-- A field that its kind does not show is kept in the item; the output names it.
-- An item with an id that is not one word of letters, digits and `. _ : -` is refused; the output names it.
+- `git diff` then shows what cc changed. Put the wrapping back into `button.tsx`: `tests/page/layout.test.mjs` fails without it.
+- To add a component, copy its file from cc and add its line to `frontend/src/runtime/ui.ts`.
+- `npm run e2e` fails when a copy differs from the cc checkout it is given. It does not compare `button.tsx`.
 
 ## Test
 

@@ -20,7 +20,7 @@ user ◄────────────────────────
 | `src/store.js`, `src/items.js` | Storage; what an item is, what can be read from one, and its content keys |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
-| `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
+| `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
 | `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on |
 | `frontend/src/components/`, `pages/` | The built-in kinds; the list and the surface |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
@@ -69,6 +69,10 @@ At the end of a turn the server sends the conductor one message at most (`remind
 ## Components
 
 - **The workshop** (`src/workshop/`) checks a component before it reaches the page. A child process compiles TSX (Rolldown), checks imports, draws each item once with its data and makes one stylesheet per page (Tailwind). What it refuses never replaces what works. A component that hangs, exits or runs out of memory costs that child only. Limits: the defaults of `createWorkshop` and the memory flag in `src/workshop/index.js`.
+- **What a component may import** is `FILES` (`src/workshop/compile.js`), each a module of its own in both builds (`RUNTIME`, `frontend/build.ts`). What `@surface/ui` is built on is among them, so the source of one of its components works as an agent's own.
+- **What a component gives others** is the components it exports, default or by name; a default export is needed only to draw a kind. A file without one can be saved too, with no example and no trial draw. In the compiled importer they are stand-ins (`live`, `runtime/host.tsx`) that draw the version which the item asks for, so a new version needs no other component to be compiled again.
+- **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([README](../README.md#keep-the-components-in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
+- **A page loads `@surface/ui` or `radix-ui` only for a component that imports it.** So a built-in kind imports the single file, `@/components/ui/<file>`, and never `@surface/ui`. `tests/page/ui.test.mjs` pins it.
 - **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX.
 - **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
 - **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
@@ -120,6 +124,10 @@ Input and components:
 - A very busy machine can get a component refused for taking too long; sending it again helps.
 - An import name that does not exist is reported without its line.
 - A misspelt field in a worker's file, or in a table row, goes unnoticed, as does any field that an agent-made component does not check.
+- A component gives others no functions, hooks or values, only components: which version an importer gets is known only while an item is drawn. A constant with a capital, such as `SIZES`, is taken for a component, and using it fails.
+- The sources that `search_library` shows of `checkbox`, `radio-group` and `select` import icons of `lucide-react`, and those of `input` and `textarea` a helper of cc. In a copy that line must be replaced; the refusal names it.
+- **Point** cannot name something inside an open select or popover: those are drawn outside the card.
+- The copies of cc's components lag behind cc until they are refreshed, and a change to cc's `button.tsx` shows only then.
 - When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
 - Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.
 - In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.

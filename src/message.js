@@ -34,7 +34,7 @@ export function ccAnswer(questions, answers) {
 
 const name = (d) => squash(d.label, d.ref);
 const mark = (d) => (d.changed ? ' [written about an earlier version of it]' : '');
-/** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`. */
+/** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`, with `of` the title around it. */
 export function plainParts({ text, answers, comments, ticks, fields }) {
   const tables = Map.groupBy(ticks, (t) => t.ref.slice(0, t.ref.lastIndexOf('/')));
   return [

@@ -20,7 +20,8 @@ async function load(name: string, hash: string) {
     // The browser remembers a module that failed to load; another address makes it try again.
     try { return host.provide(name, hash, await import(/* @vite-ignore */ new URL(`c/${name}.${hash}.js${n ? `?${n}` : ''}`, document.baseURI).href)); } catch (e: any) {
       // It came, but its own code failed: it fails in its place on the page, like any other error in a component.
-      if (!/import/i.test(e.message)) return host.provide(name, hash, { default: () => { throw e; } });
+      const fail = () => { throw e; };
+      if (!/import/i.test(e.message)) return host.provide(name, hash, new Proxy({}, { get: (_, part) => (/^(default|[A-Z])/.test(String(part)) ? fail : undefined) }));
       if (n >= 3) throw e;
       await wait(300 * 2 ** n);
     }

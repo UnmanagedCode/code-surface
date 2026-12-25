@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Md, needList, useAddress } from '@surface/kit';
-import { Button, Input } from '@surface/ui';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { useSurface } from '@/state/page';
 import { useEntry, useKeys } from '@/state/entries';

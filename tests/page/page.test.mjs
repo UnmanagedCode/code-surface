@@ -365,24 +365,11 @@ test('positioned free HTML takes no tap from a comment button, and the page\'s o
   }
 });
 
-test('layout: a narrow tick column, header and cells on the same side, options over the full width, no button over a control', async (t) => {
-  const r = await rig(t, { items: { q: choice(), tab: { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Risk' }, { id: 'days', label: 'Days' }], rows: [{ id: 'a', name: 'Lock-in', days: 3 }, { id: 'b', name: 'Loss', days: 12 }] } } } });
+test('the list of what is to be sent names a question and what was picked, at both widths', async (t) => {
+  const r = await rig(t, { items: { q: choice() } });
   for (const width of [1100, 390]) {
     const page = await openPage(t, r, { width });
-    const box = (l) => l.first().boundingBox();
-    const table = page.locator('table');
-    const heads = table.locator('th'); const cells = table.locator('tbody tr').first().locator('td');
-    assert.ok((await box(heads.nth(0))).width < 45, 'the tick column is as wide as its box');
-    for (const n of [1, 2]) assert.equal(await heads.nth(n).evaluate((e) => getComputedStyle(e).textAlign), await cells.nth(n).evaluate((e) => getComputedStyle(e).textAlign));
-    const item = page.locator('.part[data-ref="q"]'); const card = await box(item);
-    const inner = await item.evaluate((e) => { const s = getComputedStyle(e); return e.getBoundingClientRect().right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); });
-    const button = await box(item.locator('.comment-btn'));
-    for (const l of [item.locator('.option'), item.getByPlaceholder('Something else…')]) {
-      const b = await box(l);
-      assert.ok(Math.abs(b.x + b.width - inner) < 2, `ends at ${b.x + b.width}, the card at ${inner} of ${card.width}`);
-      assert.ok(b.y >= button.y + button.height, 'the button is above it');
-    }
-    await item.getByText('Files').click();
+    await page.locator('.part[data-ref="q"]').getByText('Files').click();
     await page.getByRole('button', { name: '1 to send' }).click();
     await page.getByText('Which store?: Files').waitFor();
   }

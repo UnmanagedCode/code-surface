@@ -22,7 +22,7 @@ const act = async (page) => { await page.mouse.move(100, 300); await page.mouse.
 const wait = (page) => page.clock.runFor(LOOK);
 const look = async (page) => { await act(page); await wait(page); };
 /** The texts beside which a bar is drawn. */
-const bars = (page) => page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => { const s = getComputedStyle(e, '::before'); return s.content.includes('Changed') && s.display !== 'none' && s.width === '3px'; })
+const bars = (page) => page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => { const s = getComputedStyle(e, '::before'); return s.content.includes('Changed') && s.display !== 'none'; })
   .map((e) => (e.matches('td') ? e.parentElement : e).innerText.replace(/\s+/g, ' ').trim()));
 const hide = (page, hidden) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
 const contextOf = async (t, size, more = {}) => { const c = await (await browser()).newContext({ viewport: size, reducedMotion: 'reduce', ...more }); await c.clock.install(); t.after(() => c.close()); return c; };

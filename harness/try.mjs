@@ -54,7 +54,7 @@ try {
       const shoot = async (name, item) => { await item.evaluate((e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `phone-light-${name}.png`) }); };
       await shoot('row-comment', risks);
       const next = structuredClone(items); next.risks.data.rows[0].days = 5; next.risks.data.rows[1].name = 'Losing a day'; next.store.data.options[1].label = 'One file per day';
-      await cc.tool(sid, 'update_surface', { items: { risks: next.risks, store: next.store } }); await frame.getByText('It now reads').waitFor();
+      await cc.tool(sid, 'update_surface', { items: { risks: next.risks, store: next.store } }); await frame.getByText('changed or was removed after you ticked it').waitFor();
       await shoot('changed-tick', risks); await shoot('changed-pick', frame.locator('.item[data-ref=store]'));
       await frame.getByRole('button', { name: 'Send', exact: true }).click(); await frame.getByRole('alert').waitFor(); await shoot('refused', frame.locator('.item[data-ref=store]'));
     } finally { await browser.close(); }

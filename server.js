@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createCc } from './src/cc.js';
 import { createCcLink } from './src/ccLink.js';
-import { createConfirm } from './src/confirm.js';
 import { createFiles, createFollower } from './src/files.js';
 import { createLibrary } from './src/library.js';
 import { createTools } from './src/mcpTools.js';
@@ -31,28 +30,26 @@ const csp = (importMap) => [
   "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
-export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, graceMs, leaseMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/?s=${s}` }) {
+export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, graceMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/?s=${s}` }) {
   const built = fs.existsSync(path.join(NODE, 'about.json')) && fs.existsSync(path.join(DIST, 'index.html'));
   const { build, abouts } = built ? JSON.parse(fs.readFileSync(path.join(NODE, 'about.json'), 'utf8')) : { build: 'none', abouts: {} };
   const cacheDir = given?.cacheDir ?? path.join(dataDir, 'cache', build);
   fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   if (!given) for (const old of fs.readdirSync(path.dirname(cacheDir))) if (old !== build) fs.rmSync(path.join(path.dirname(cacheDir), old), { recursive: true, force: true });
 
-  const clients = new Map(); // response → {surface, page, visible, clean, last}
-  const pages = { isOpen: (s) => [...clients.values()].some((c) => c.surface === s), isVisible: (s) => [...clients.values()].some((c) => c.surface === s && c.visible),
-    isAway: (s, page) => [...clients.values()].some((c) => c.surface === s && c.page === page && !c.visible) };
+  const clients = new Map(); // response → {surface, page, last, heard}
+  const pages = { isOpen: (s) => [...clients.values()].some((c) => c.surface === s) };
   const cc = createCc(ccUrl);
   let files; // reads what the store's items name, and so needs the store
-  const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null, earlier: (...a) => files?.earlier(...a) ?? null });
+  const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null});
   files = createFiles({ store, cc, cacheDir, now });
   const workshop = given ?? createWorkshop({ nodeDir: NODE, srcDir: path.join(HERE, 'frontend', 'src'), cacheDir });
   let library; // needs `updates`, which asks it for components
   const updates = createUpdates({ store, workshop, cacheDir, files, library: { component: (...a) => library.component(...a) } });
-  const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), ccUrl, graceMs });
+  const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), ccUrl, cacheDir, graceMs });
   library = createLibrary({ dataDir, builtInDir: path.join(HERE, 'library', 'templates'), abouts, store, surfaces, updates, workshop, cc });
-  const confirm = createConfirm({ store, surfaces, cacheDir, pages, leaseMs });
   const follower = createFollower({ store, files, updates, workshop, surfaces, pages, pollMs, now });
-  const tools = createTools({ store, surfaces, updates, confirm, library, linkOf, pages });
+  const tools = createTools({ store, surfaces, updates, library, linkOf, pages });
 
   const push = (res, c) => {
     const data = JSON.stringify({ build, ...surfaces.view(c.surface) });
@@ -64,7 +61,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   surfaces.bus.on('change', (s) => {
     if (!store.exists(s)) return;
     for (const [res, c] of clients) if (c.surface === s) push(res, c);
-    // Which component versions are in use also changes when one is confirmed or fails, or a proposal goes: that needs another stylesheet.
+    // Which component versions are in use also changes when a proposal goes: that needs another stylesheet.
     if (!pages.isOpen(s) || preparing.has(s) || !updates.sheetOf(s) || updates.ready(s)) return;
     preparing.add(s);
     updates.prepare(s).then(() => { preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
@@ -97,13 +94,13 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     const s = String(req.query.s ?? '');
     if (!store.exists(s)) return res.status(404).json({ code: 'NO_SURFACE', error: `There is no surface called "${s}".` });
     res.set({ 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' }).flushHeaders();
-    const c = { surface: s, page: String(req.query.page ?? ''), visible: req.query.visible === '1', clean: false, last: null, heard: Date.now() };
+    const c = { surface: s, page: String(req.query.page ?? ''), last: null, heard: Date.now() };
     clients.set(res, c);
     push(res, c);
     updates.prepare(s).then(() => surfaces.changed(s)).catch((e) => console.error(`preparing ${s}:`, e.message));
     follower.check(s).catch((e) => console.error(`files of ${s}:`, e.message));
     const ping = setInterval(() => { if (Date.now() - c.heard > goneMs) res.end(); else res.write(': ping\n\n'); }, Math.min(KEEPALIVE_MS, goneMs / 2));
-    res.on('close', () => { clearInterval(ping); clients.delete(res); confirm.left(s, c.page, c.clean); });
+    res.on('close', () => { clearInterval(ping); clients.delete(res); });
     return undefined;
   });
 
@@ -126,13 +123,9 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   post('finish', (s) => surfaces.setFinished(s, true));
   post('reopen', (s) => surfaces.setFinished(s, false));
   post('submit', (s, b) => surfaces.submit(s, b));
-  post('page', (s, b) => {
-    for (const [res, c] of clients) if (c.surface === s && c.page === b.page) { if (typeof b.visible === 'boolean') c.visible = b.visible; if (b.leaving) { c.clean = true; clients.delete(res); res.end(); } }
-    if (b.leaving) confirm.left(s, b.page, true); // its stream may have ended first
-  });
-  post('drawing', (s, b) => confirm.drawing(s, b));
-  post('drawn', (s, b) => confirm.drawn(s, b));
-  post('note', (s, b) => confirm.note(s, b));
+  post('page', (s, b) => { if (b.leaving) for (const [res, c] of clients) if (c.surface === s && c.page === b.page) { clients.delete(res); res.end(); } });
+  post('failed', (s, b) => surfaces.failed(s, b));
+  post('note', (s, b) => surfaces.noted(s, b));
   post('refresh', (s) => follower.check(s, { force: true }));
   post('save', (s, b) => library.save(s, b));
   post('dismiss', (s, b) => library.dismiss(s, b));
@@ -153,10 +146,10 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   app.use((e, _, res, __) => res.status(e.status ?? 500).json({ code: 'INVALID', error: e.message }));
 
   const server = await new Promise((resolve, reject) => { const x = app.listen(port, host, (e) => (e ? reject(e) : resolve(x))); });
-  surfaces.start(); confirm.start(); follower.start();
+  surfaces.start(); follower.start();
   return {
     port: server.address().port, surfaces, store, follower, files, workshop, tools,
-    close: async () => { follower.stop(); confirm.stop(); await surfaces.stop(); if (!given) workshop.close(); for (const r of clients.keys()) r.destroy(); server.closeAllConnections(); return new Promise((r) => server.close(r)); },
+    close: async () => { follower.stop(); surfaces.stop(); if (!given) workshop.close(); for (const r of clients.keys()) r.destroy(); server.closeAllConnections(); return new Promise((r) => server.close(r)); },
   };
 }
 

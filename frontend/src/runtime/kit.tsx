@@ -1,18 +1,15 @@
 // What `@surface/kit` gives a component.
-import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { MessageSquare } from 'lucide-react';
-import * as drafts from '@/state/drafts';
 import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
-import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { own, words } from '@/runtime/data';
+import { words } from '@/runtime/data';
 import { Address, Draw } from '@/runtime/host';
-import { live, stamp, useDrawn, useFinished } from '@/state/inputs';
-import { getState } from '@/state/page';
-import { Aged } from '@/components/Notices';
+import { useEntry } from '@/state/entries';
+import { useComment } from '@/components/CommentBox';
+import { ID_RE } from '../../../shared/names.js';
 
 export { Draw, useLibrary };
 
@@ -21,10 +18,8 @@ export const useAddress = () => useContext(Address);
 
 /** A draft kept in the browser: `[value, set]`. Sections: comments, answers, ticks, fields (all sent), ui (never sent). */
 export function useDraft<T = any>(section: Section, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
-  const read = () => drafts.get(section, id);
-  const value = live(section, useSyncExternalStore(drafts.subscribe, read, read), useDrawn());
-  const mine = useMemo(() => own(value), [value]); // a component may change it before it hands it back
-  return [(mine ?? fallback) as T, (v) => { if (section === 'ui' || !getState().finished) drafts.set(section, id, stamp(section, id, v as any)); }];
+  const { value, set } = useEntry(section, id);
+  return [(value ?? fallback) as T, set];
 }
 
 const kept = new Map<string, unknown>();
@@ -63,29 +58,15 @@ export function Part({ id, label, as: As = 'div', className, children, ...rest }
   const parent = useContext(Address);
   const ref = parent ? `${parent}/${id}` : id;
   const name = label ?? id;
-  const [draft, setDraft] = useDraft('comments', ref);
-  const closed = useFinished();
-  const box = useRef<HTMLTextAreaElement>(null);
-  const toggle = () => {
-    if (draft && !draft.text) return setDraft(null);
-    if (!draft) setDraft({ ref, label: name, text: '' });
-    setTimeout(() => box.current?.focus(), 30);
-  };
   // The button is the first child and floats, so whatever the part holds flows around it.
-  return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>
-    <button type="button" className={cn('comment-btn float-right -mt-1.5 mb-1.5 ml-1', draft && 'on')} data-ui aria-label={`Comment on ${name}`} title="Comment" onClick={toggle}><MessageSquare aria-hidden /></button>
-    {children}
-    {draft && <div className="clear-both mt-2" data-ui data-box={ref}>
-      <Textarea ref={box} rows={2} aria-label={`Your comment on ${name}`} placeholder={`Comment on ${name}`} value={draft.text} disabled={closed} onChange={(e) => setDraft({ ...draft, label: name, text: e.target.value })} />
-      <Aged id={ref} />
-      {!closed && <button type="button" className="px-1 py-1 text-sm text-muted-foreground underline" onClick={() => setDraft(null)}>Remove</button>}</div>}
-  </As></Address.Provider>;
+  const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
+  return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>{button}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As></Address.Provider>;
 }
 
 /** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
-export function Parts({ parts }: { parts?: { id: string; kind: string; version?: number; title?: string; data?: any }[] }) {
+export function Parts({ parts }: { parts?: { id: string; kind: string; title?: string; data?: any }[] }) {
   return <>{(parts ?? []).map((p) => <Part key={p.id} id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-1">
-    {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} version={p.version} data={p.data} title={p.title} /></Part>)}</>;
+    {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part>)}</>;
 }
 
 const LINKS: Components = { a: ({ node: _, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> };
@@ -103,7 +84,10 @@ export function needList(data: any, key: string, fields: string[] = ['id'], { op
   const list = data?.[key];
   if (list === undefined && optional) return null;
   if (!Array.isArray(list)) return `"${key}" must be a list.`;
-  for (const [i, e] of list.entries()) for (const f of fields) if (typeof e?.[f] !== 'string' || !e[f]) return `Entry ${i + 1} of "${key}" has no "${f}".`;
+  for (const [i, e] of list.entries()) for (const f of fields) {
+    if (typeof e?.[f] !== 'string' || !e[f]) return `Entry ${i + 1} of "${key}" has no "${f}".`;
+    if (f === 'id' && !ID_RE.test(e.id)) return `The "id" of entry ${i + 1} of "${key}" can hold only letters, digits and . _ : -`;
+  }
   return null;
 }
 export const checkParts = (data: any) => needList(data, 'parts', ['id', 'kind'], { optional: true });

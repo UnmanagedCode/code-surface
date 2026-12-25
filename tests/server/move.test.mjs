@@ -36,7 +36,7 @@ test('order, answers, the open plan, sent drafts, pictures and named files come 
   await r.boot(); await settle(); await r.app.follower.tick();
   const v = r.view(); const { items } = r.app.store.read('demo');
   assert.deepEqual([v.title, v.order.slice(0, 3)], ['Moved', ['p', 'far', 'q']]);
-  assert.deepEqual([v.questions.q.said, v.questions.q.answered, v.questions.old.answered], ['SQLite', true, false]);
+  assert.deepEqual([r.said('q'), r.said('old')], ['SQLite', null]);
   assert.equal(items.far.data.text, 'from a worker');
   assert.equal((await fetch(r.url + items.pic.data.parts[0].data.src)).status, 200);
   assert.deepEqual(r.app.store.state('demo').sentDrafts, ['d1']);

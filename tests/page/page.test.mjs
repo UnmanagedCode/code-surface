@@ -70,12 +70,12 @@ test('a failed or stale send keeps everything on screen and says why', async (t)
   await page.getByRole('alert').getByText('Nothing was sent').waitFor();
   assert.equal(await page.box.inputValue(), 'my words');
   await r.put({ q: choice('Which store?', ['Files', 'Postgres']) });
-  await page.getByText('This question changed after you answered it').waitFor();
+  await page.getByText('This question changed after you picked “Files”').waitFor();
   r.cc.hooks.prompt = null;
   await page.send();
-  await page.getByRole('alert').getByText(/Nothing was sent.*changed after you answered it/).waitFor();
+  await page.getByRole('alert').getByText(/Nothing was sent.*“Which store\?” changed/).waitFor();
   assert.equal(await page.box.inputValue(), 'my words');
-  assert.equal(await page.getByLabel('Files').isChecked(), false, 'a pick on another version is not shown as made');
+  assert.equal(await page.getByRole('radio', { name: 'Files' }).isChecked(), false, 'a pick on another version is not shown as made');
   await page.getByText('Files', { exact: true }).click();
   await page.send();
   await page.getByText('Waiting for the next update').waitFor();
@@ -108,7 +108,7 @@ test('a missing "verified" reads as unverified, the full plan is one click away,
   await page.getByRole('button', { name: 'Comment on Step two' }).click();
   await page.getByLabel('Your comment on Step two').fill('careful');
   await page.getByRole('button', { name: 'Approve with 1 note' }).click();
-  await page.getByText('This plan was already approved.').waitFor();
+  await page.getByText('You approved this plan.').waitFor();
   assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
   assert.equal(await page.getByRole('button', { name: 'Approve' }).isDisabled(), true);
 });
@@ -120,9 +120,22 @@ test('a plan that was only sent as an item cannot be approved', async (t) => {
   assert.equal(await page.getByRole('button', { name: 'Approve' }).isDisabled(), true);
 });
 
+// Rule: free HTML is drawn apart: nothing in it runs, and nothing in it shows or acts outside of its card.
+test('free HTML keeps only passive content, and its styles reach nothing but itself', async (t) => {
+  const bad = `<style>body, .composer, .item, p { display: none !important } :host, .free { position: fixed !important; inset: 0; z-index: 999; background: red }</style>
+    <b id="own" style="position:fixed;inset:0;z-index:999">own words</b><script>window.ran = 1</script><img src="x" onerror="window.ran = 2"><svg onload="window.ran = 3"></svg><a href="javascript:window.ran = 4">link</a><a href="https://example.com/">out</a>
+    <iframe srcdoc="<script>parent.ran = 5</script>"></iframe><form action="https://example.com/"><button>go</button></form>`;
+  const r = await rig(t, { items: { a: text('neighbour'), h: { kind: 'html', data: { html: bad } } } }); const page = await openPage(t, r);
+  await page.getByText('own words').waitFor({ state: 'attached' }); await page.getByText('neighbour').waitFor(); await page.getByText('link', { exact: true }).click({ force: true, position: { x: 1, y: 1 } }).catch(() => {}); await sleep(300);
+  assert.equal(await page.evaluate(() => window.ran), undefined);
+  const kept = await page.locator('.free').evaluate((e) => [e.querySelectorAll('script, iframe, [onerror], [onload], [href^=javascript]').length, e.querySelector('a[href^=https]').target]); assert.deepEqual(kept, [0, '_blank']);
+  const card = await page.locator('.item[data-ref=h]').boundingBox(); assert.ok(card.y > 0);
+  for (const at of ['.top', '.composer', '.item[data-ref=a]']) assert.ok(await page.locator(at).evaluate((e) => { const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)); }), `${at} is not covered`);
+});
+
 test('free HTML, an agent-made component and a picture from a file work, and any element can be pointed at', async (t) => {
   const r = await rig(t);
-  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><input data-field="size" data-label="Size">' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture' }, files: { src: r.file('pic.png', PNG).file } } },
+  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><label>Size <input data-field="size"></label>' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture' }, files: { src: r.file('pic.png', PNG).file } } },
     { components: { Gauge: 'export default ({ data }) => <><meter max="10" value={data.value} /><b>Gauge {data.value}</b></>;' } });
   const page = await openPage(t, r);
   await page.getByText('Gauge 7').waitFor();
@@ -132,7 +145,7 @@ test('free HTML, an agent-made component and a picture from a file work, and any
   await page.getByRole('button', { name: 'A box' }).click();
   await page.getByLabel('Your comment', { exact: true }).fill('bigger');
   await page.getByRole('button', { name: 'Done' }).click();
-  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<input data-field="size" data-label="Size"><i>v2</i>' } } });
+  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<label>Size <input data-field="size"></label><i>v2</i>' } } });
   await page.getByText('v2').waitFor();
   assert.equal(await page.locator('[data-field=size]').inputValue(), 'XL');
   await page.send();
@@ -179,7 +192,7 @@ export default () => <Part id="a" label="Hosted"><div className="flex justify-en
 });
 
 test('with two tabs open no draft is lost and none goes out twice', async (t) => {
-  const r = await rig(t, { items: { q: choice(), h: { kind: 'html', data: { html: '<input data-field="size" data-label="Size">' } }, p: plan() } });
+  const r = await rig(t, { items: { q: choice(), h: { kind: 'html', data: { html: '<input data-field="size">' } }, p: plan() } });
   const a = await openPage(t, r);
   const b = await a.context().newPage(); b.setDefaultTimeout(5000);
   await b.goto(`${r.url}?s=demo`); await b.locator('.composer').waitFor();
@@ -218,7 +231,7 @@ test('a plan inside another layout has the full text and the decision, and can b
   await page.getByText('Full plan text').click();
   assert.equal(await page.getByText('The whole reasoning.').isVisible(), true);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await page.getByText('This plan was already approved.').waitFor();
+  await page.getByText('You approved this plan.').waitFor();
   assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
 });
 
@@ -234,18 +247,19 @@ test('a picture whose file is not there yet appears as soon as it is written', a
 });
 
 test('a free-HTML field goes back to what its HTML says once sent, and a refused send leaves it alone', async (t) => {
-  const r = await rig(t, { items: { h: { kind: 'html', data: { html: '<input data-field="size" value="M"><input type="checkbox" data-field="ok"><select data-field="c"><option>red</option><option>blue</option></select>' } } } });
+  const r = await rig(t, { items: { h: { kind: 'html', data: { html: '<input data-field="size" value="M"><input type="checkbox" data-field="ok"><select data-field="c"><option value="r">red</option><option value="b">dark  blue</option></select>' } } } });
   const page = await openPage(t, r);
   const size = page.locator('[data-field=size]');
-  await size.fill('XL'); await page.locator('[data-field=ok]').click(); await page.locator('select').selectOption('blue');
+  await size.fill('XL'); await page.locator('[data-field=ok]').click(); await page.locator('select').selectOption('b');
   r.cc.hooks.prompt = () => 'refuse';
   await page.send(); await page.getByRole('alert').waitFor();
   assert.equal(await size.inputValue(), 'XL');
   r.cc.hooks.prompt = null;
   await page.send(); await page.getByText('Waiting for the next update').waitFor();
+  assert.match(r.cc.prompts().at(-1), /"c" \(h\/c\): dark blue/, 'by what the page shows, not by its value');
   await until('the field to reset', async () => (await size.inputValue()) === 'M');
   assert.equal(await page.locator('[data-field=ok]').isChecked(), false);
-  assert.equal(await page.locator('select').inputValue(), 'red');
+  assert.equal(await page.locator('select').inputValue(), 'r');
 });
 
 // Invariant: a comment button covers no text, no control and no other button, in any layout.
@@ -282,8 +296,8 @@ test('no comment button covers anything, in every layout, at both widths, for sh
         const bs = [...item.querySelectorAll('.comment-btn')]; const rects = bs.map((b) => b.getBoundingClientRect());
         buttons += bs.length;
         const report = (what, el, q) => rects.forEach((b, i) => { if (bs[i] !== el && hit(b, q)) bad.push(`${item.dataset.ref}: ${bs[i].parentElement.dataset.ref ?? 'row'} covers ${what}`); });
-        const walk = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
-        while (walk.nextNode()) {
+        const roots = [item, ...[...item.querySelectorAll('*')].map((e) => e.shadowRoot).filter(Boolean)];
+        for (const root of roots) for (const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); walk.nextNode();) {
           const n = walk.currentNode; const el = n.parentElement;
           if (!n.data.trim() || el.closest('.comment-btn, style')) continue;
           const range = document.createRange(); range.selectNodeContents(n);
@@ -348,6 +362,20 @@ test('layout: a narrow tick column, header and cells on the same side, options o
     }
     await item.getByText('Files').click();
     await page.getByRole('button', { name: '1 to send' }).click();
-    await page.getByText('Answer: Which store?').waitFor();
+    await page.getByText('Which store?: Files').waitFor();
   }
+});
+
+test('small things: the title of the list, a confirmation of Save, focus in a comment that was opened, a word with a dash, a long refusal on a phone, and a plan whose text alone changed', async (t) => {
+  const long = Array.from({ length: 9 }, (_, i) => ({ id: `r${i}`, name: `USB-C ${i} ${'and a rather long name '.repeat(6)}`, note: 'USB-C' })); const table = (rows) => ({ kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'note', label: 'Note' }], rows } });
+  const r = await rig(t, { items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block({ items: { p: plan() } })}`));
+  await present('First.'); await settle(); await present('Second.'); await settle(); await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description: 'A note', example: {} });
+  const page = await openPage(t, r, { width: 390 });
+  await page.getByText('its full text changed').waitFor();
+  await page.getByRole('button', { name: 'Save', exact: true }).click(); await page.getByRole('status').getByText('Saved “Note” for all projects.').waitFor();
+  assert.equal(await page.locator('td', { hasText: /^USB-C$/ }).first().evaluate((e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getClientRects().length; }), 1);
+  await page.getByRole('button', { name: /^Comment on USB-C 0/ }).click(); await page.keyboard.type('here'); assert.equal(await page.getByLabel(/^Your comment on USB-C 0/).inputValue(), 'here');
+  for (const b of await page.getByRole('checkbox').all()) await b.click();
+  await r.put({ t: table([]) }); await page.locator('tbody tr').first().waitFor({ state: 'detached' }); await page.send(); const alert = page.getByRole('alert'); await alert.waitFor(); assert.ok((await alert.boundingBox()).height <= 800 * 0.31);
+  await page.getByRole('button', { name: 'All surfaces' }).click(); await page.getByRole('heading', { name: 'Code Surface' }).waitFor(); assert.equal(await page.title(), 'Code Surface');
 });

@@ -102,7 +102,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
     return k.reading;
   }
 
-  /** The item with its files' content in place: `{item, key, at, waiting, problems, sources}`. */
+  /** The item with its files' content in place: `{item, key, at, waiting, problems, whole, sources}`; `whole`: a file holds all of it, or of a part. */
   function fill(s, name, item) {
     const problems = []; const missing = []; const sources = new Map();
     let at = 0; const keys = [];
@@ -120,7 +120,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       if (spec.file) {
         const v = contentOf(spec.file);
         if (v === undefined) return null;
-        const wrong = formProblems(ref, v).concat(v?.file || v?.files ? [{ at: ref, message: 'A file that holds an item cannot name further files.' }] : []);
+        const wrong = formProblems(ref, v, { lenient: true }).concat(v?.file || v?.files ? [{ at: ref, message: 'A file that holds an item cannot name further files.' }] : []);
         if (wrong.length) { problems.push(...wrong.map((p) => `${label(spec.file)}: ${p.message}`)); return null; }
         out = { ...v, ...(spec.id ? { id: spec.id } : {}) };
       } else if (spec.files) {
@@ -132,7 +132,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       return out;
     };
     const filled = walk(name, item);
-    return { item: filled ?? { kind: 'text', data: { text: '' } }, key: hash(keys), at, problems, waiting: missing[0] ?? null, sources: [...sources.values()] };
+    return { item: filled ?? { kind: 'text', data: { text: '' } }, key: hash(keys), at, problems, waiting: missing[0] ?? null, whole: refsOf(item).some((r) => !r.key), sources: [...sources.values()] };
   }
 
   const id = (s, name) => `${s}/${name}`;
@@ -155,15 +155,9 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       const now_ = shown.get(id(s, name));
       return now_?.of === hash(item) ? now_ : { item: item.file ? { kind: 'text', data: { text: '' } } : item, key: 'unread', at: 0, waiting: 'The file has not been read yet.', sources: [] };
     },
-    /** As `live`, for the version of an item that the page goes back to. */
-    earlier(s, name, item) {
-      if (!refsOf(item).length) return null;
-      const now_ = shown.get(id(s, name));
-      return now_?.of === hash(item) ? now_ : fill(s, name, item);
-    },
     /** The file behind an address the page was given, if an item of this surface names it. */
     served(s, wanted) {
-      const named = [...store.records(s).values()].flatMap((r) => [r.item, r.last?.item]).filter(Boolean).flatMap(refsOf);
+      const named = [...store.records(s).values()].flatMap((r) => refsOf(r.item));
       const hit = named.find(({ ref }) => refId(ref) === wanted && IMAGE.test(ref.path));
       return hit ? stateOf(hit.ref).path ?? null : null;
     },
@@ -173,7 +167,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
 /** Follows the files of the surfaces in use, and lets a page have changed content once it draws. */
 export function createFollower({ store, files, updates, workshop, surfaces, pages, pollMs = 400, now = Date.now }) {
   const bad = new Map(); // "surface/item" → {key, since, told}
-  const busy = new Set(); const told = new Map(); // "surface/item" → what was said of fields that are not shown
+  const busy = new Set();
   let timer = null;
 
   async function check(s, { force = false } = {}) {
@@ -196,12 +190,12 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
           surfaces.changed(s); continue;
         }
         let problems = next.problems.map((message) => ({ at: name, message }));
-        let versions = r.components; let notes = [];
+        let versions = r.components;
         if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
           const { components } = store.meta(s);
           versions = updates.versionsOf(next.item, components, (n) => store.componentSource(s, n, components[n]));
           const build = Object.fromEntries(Object.entries(versions).map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) }]));
-          ({ problems, notes } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions, lenient: refs.some((x) => !x.key) }] }));
+          ({ problems } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions, lenient: next.whole }] }));
         } else if (bad.get(id)?.key === next.key && !problems.length) ({ problems } = bad.get(id));
         if (store.record(s, name) !== r) continue; // the conductor changed it meanwhile
         if (!problems.length) {
@@ -209,9 +203,6 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
           if (next.waiting && old.key !== 'unread' && !old.waiting) continue;
           bad.delete(id);
           if (JSON.stringify(versions) !== JSON.stringify(r.components)) { store.putRecord(s, name, { ...r, components: versions }); await updates.prepare(s); }
-          const said = notes.map((n) => n.message).join(); // once, not at every change of the file
-          if (said && told.get(id) !== said) surfaces.tell(s, notes);
-          told.set(id, said);
           show();
           continue;
         }

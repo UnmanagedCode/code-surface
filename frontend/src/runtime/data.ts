@@ -1,9 +1,3 @@
-/** A copy of plain data, all the way down. A component may change what it is given; what was sent stays as it was. */
-export function own<T>(v: T): T {
-  if (Array.isArray(v)) return v.map(own) as T;
-  if (!v || typeof v !== 'object' || Object.getPrototypeOf(v) !== Object.prototype) return v;
-  return Object.fromEntries(Object.entries(v).map(([k, e]) => [k, own(e)])) as T;
-}
 /** Any value in words: a list with commas, an object as `key: value`. */
 export function words(v: unknown, nested = false): string {
   if (v === null || v === undefined) return '';

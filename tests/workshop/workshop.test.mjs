@@ -46,7 +46,7 @@ test('Mistakes in the source are named with their place: syntax, an unknown name
   const at = async (src) => only(await draw(w, 'Bad', src));
   assert.match((await at(`export default () => <p>;`)).where, /^Bad\.tsx:1:\d+$/);
   const name = await at(`import { Knob } from '@surface/ui';\nexport default () => <Knob />;`);
-  assert.match(name.message, /no export 'Knob'.*Button/); assert.equal(name.where, 'Bad.tsx:1:10');
+  assert.match(name.message, /'ui' does not provide an export named 'Knob'/); assert.equal(name.at, 'Bad.tsx');
   assert.match((await at(`import x from 'lodash';\nexport default () => <p>{x}</p>;`)).message, /cannot be imported.*useLibrary/);
   assert.match((await at(`import x from 'https://esm.sh/d3@7.9.0';\nexport default () => <p>{x}</p>;`)).message, /useLibrary\('https:\/\/esm\.sh\/d3@7\.9\.0'\)/);
   assert.match((await at(`import X from '@surface/components/Nope';\nexport default () => <X />;`)).message, /no component named Nope/);
@@ -84,17 +84,20 @@ test('Using up the memory ends as an error, and the next job works', async (t) =
   await fine(w);
 });
 
-test('A component that draws itself ends as an error', async (t) => {
-  assert.match(only(await draw(shop(t), 'Self', `import { Draw } from '@surface/kit'; export default () => <Draw kind="self" />;`)).message, /never ends/);
+test('A component that draws itself is stopped by the limit of the whole job, and the next job works', async (t) => {
+  const w = shop(t, { jobMs: 2500 });
+  await assert.rejects(draw(w, 'Self', `import { Draw } from '@surface/kit'; export default () => <Draw kind="self" />;`), /took longer than/);
+  await fine(w);
 });
 
-test('A child that ends once, for a reason of its own, is not blamed on the component; one that cannot start is an error of the workshop', async (t) => {
+test('A child that ends while it draws is a problem of what it drew, and the next job works; one that cannot start is an error of the workshop', async (t) => {
   const w = shop(t);
   await fine(w);
   const slow = `export default () => { const end = Date.now() + 700; while (Date.now() < end); return null; };`;
   const job = draw(w, 'Slow', slow);
   setTimeout(() => process.kill(w.pid(), 'SIGKILL'), 300);
-  assert.deepEqual((await job).problems, []);
+  assert.match(only(await job).message, /process drawing it ended/);
+  await fine(w);
   await assert.rejects(draw(shop(t, { nodeDir: '/nowhere' }), 'Slow', slow), WorkshopError);
 });
 

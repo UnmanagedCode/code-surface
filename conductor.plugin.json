@@ -36,7 +36,7 @@
             },
             "items": {
               "type": "object",
-              "description": "Item name → item `{kind, version?, title?, data?, files?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file."
+              "description": "Item name → item `{kind, title?, data?, files?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file."
             },
             "order": {
               "type": "array",

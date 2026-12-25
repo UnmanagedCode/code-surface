@@ -1,9 +1,11 @@
 import { Maximize2 } from 'lucide-react';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@surface/ui';
-import { Gate, Loading, NotReady } from '@/runtime/host';
-import { frame } from '@/state/gate';
-import { released } from '@/state/press';
+import { Loading } from '@/runtime/host';
+/** Resolves when this page is being painted: a hidden tab gets no frames, and a folded frame has no width. */
+async function frame() {
+  do await new Promise<void>((r) => { requestAnimationFrame(() => r()); }); while (!document.body.getBoundingClientRect().width && await new Promise((r) => setTimeout(() => r(true), 200)));
+}
 export const about = { description: 'A diagram from mermaid source.', example: { mermaid: 'graph LR; App-->Store; Store-->Disk', caption: 'Data flow' } };
 export const fields = { mermaid: 'text', caption: 'text' };
 export const check = (d: any) => (typeof d.mermaid === 'string' && d.mermaid.trim() ? null : '"mermaid" must hold the diagram source.');
@@ -16,9 +18,8 @@ const isDark = () => document.documentElement.classList.contains('dark');
 type Picture = { svg: string; width: number; height: number };
 const Svg = ({ p, width }: { p: Picture; width: string }) => <div className="mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:max-w-none!" style={{ width }} dangerouslySetInnerHTML={{ __html: p.svg }} />;
 export default function Diagram({ data }: { data: any }) {
-  const gate = useContext(Gate);
   const [picture, setPicture] = useState<Picture | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [large, setLarge] = useState(false);
   const [dark, setDark] = useState<boolean | null>(null);
   useEffect(() => {
@@ -30,25 +31,22 @@ export default function Diagram({ data }: { data: any }) {
   useEffect(() => {
     if (dark === null) return undefined;
     let on = true;
-    const wait = gate?.wait();
     // One at a time: mermaid's configuration is global.
     queue = queue.then(async () => {
       const id = `mermaid-${++n}`;
       try {
         const { default: mermaid } = await import('mermaid');
-        await wait?.go();
         await frame(); // it measures text, which has no size in a folded page
         if (!on) return;
         mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', suppressErrorRendering: true });
         const { svg } = await mermaid.render(id, data.mermaid);
-        await released();
-        if (on) { const [, w, h] = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)/.exec(svg) ?? []; setPicture({ svg, width: Number(w) || 600, height: Number(h) || 400 }); setFailed(false); }
-        wait?.done();
-      } catch (e) { document.getElementById(`d${id}`)?.remove(); if (on) { setFailed(true); gate?.fail(e); } }
+        if (on) { const [, w, h] = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)/.exec(svg) ?? []; setPicture({ svg, width: Number(w) || 600, height: Number(h) || 400 }); }
+      } catch (e) { document.getElementById(`d${id}`)?.remove(); if (on) setError(e); }
     });
     return () => { on = false; };
   }, [data.mermaid, dark]);
-  return <div>{failed ? <NotReady /> : !picture ? <Loading /> : <>
+  if (error) throw error; // to the boundary around it
+  return <div>{!picture ? <Loading /> : <>
     <div className="diagram overflow-x-auto" tabIndex={0} role="group" aria-label={data.caption ?? 'Diagram'}><Svg p={picture} width={`clamp(${picture.width * LEAST}px, 100%, ${picture.width}px)`} /></div>
     <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => setLarge(true)}><Maximize2 aria-hidden />Enlarge</Button></>}
     {data.caption && <p className="mt-1 text-sm text-muted-foreground">{data.caption}</p>}

@@ -1,74 +1,39 @@
-// Draws one item in the version it is in now, and tries out a version that no page has drawn yet.
-import { memo, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
-import { Draw, Gate, Loading, NotReady, OnScreen, Versions } from '@/runtime/host';
-import { post } from '@/state/api';
+// Draws one item in the version it is in now.
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Draw, Loading, OnScreen, Versions } from '@/runtime/host';
 import { loadAll, missing } from '@/state/assets';
-import { createGate, lateGate, type Trial } from '@/state/gate';
-import { onScreen, type Drawn, type ItemState } from '@/state/page';
-import { isPressed, released } from '@/state/press';
+import type { ItemState } from '@/state/page';
 
 const TEXT_FIELD = 'textarea, select, input:not([type=checkbox], [type=radio], [type=button], [type=submit])';
-const typingIn = (box: HTMLElement | null) => !!box && !!document.activeElement?.matches(TEXT_FIELD) && box.contains(document.activeElement);
+const same = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
 
-type Shown = { drawn: Drawn; gate: Trial | null };
-/** `titled`: draw the title too, so that it always belongs to the content below it. */
-export const ItemView = memo(function ItemView({ name, item, css, titled }: { name: string; item: ItemState; css: boolean; titled?: boolean }) {
+/** `titled`: draw the title too, so that it always belongs to the content below it. `onShown` is called with the key of what is on screen. */
+export const ItemView = memo(function ItemView({ name, item, css, titled, onShown }: { name: string; item: ItemState; css: boolean; titled?: boolean; onShown?: (key: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const plain = !item.unconfirmed && !missing(item.components).length;
-  const [shown, setShown] = useState<Shown | null>(() => (plain && !item.gap && !item.waiting ? { drawn: item, gate: null } : null));
+  const [shown, setShown] = useState<ItemState | null>(() => (missing(item.components).length ? null : item));
   const [retry, again] = useReducer((n: number) => n + 1, 0);
   const now = useRef(shown); now.current = shown;
-
   useEffect(() => {
+    if (Object.keys(item.components).length && !css) return undefined; // still being compiled
     let on = true; let timer: ReturnType<typeof setTimeout>;
-    const show = (next: Shown) => {
-      const old = now.current;
-      if (old?.drawn.key === next.drawn.key && (old.gate === next.gate || !next.gate)) return;
-      old?.gate?.close();
-      flushSync(() => setShown(next)); // at once, or a press could begin before it is on screen
-    };
     /** Another version of a component starts afresh, so it waits until the user has stopped typing in this one. */
-    const typing = (next: Drawn) => !!now.current && JSON.stringify(now.current.drawn.components) !== JSON.stringify(next.components) && typingIn(box.current);
-    const whenIdle = async (next: Drawn) => {
-      for (;;) {
-        await released();
-        if (!on || !typing(next)) return on;
-        await new Promise((r) => { box.current!.addEventListener('focusout', () => setTimeout(r, 0), { once: true }); });
-      }
+    const show = () => {
+      if (!on) return;
+      const field = document.activeElement;
+      if (now.current && !same(now.current.components, item.components) && field?.matches(TEXT_FIELD) && box.current?.contains(field)) field.addEventListener('focusout', () => setTimeout(show, 0), { once: true });
+      else setShown(item);
     };
-    const run = async () => {
-      if (item.gap || item.waiting) return setShown(null);
-      if (Object.keys(item.components).length && !css) return undefined; // still being compiled
-      const good = item.unconfirmed ? item.last : item;
-      if (item.unconfirmed && now.current?.drawn.key === item.key) return undefined; // this page is trying it
-      if (good) { await loadAll(good.components); if (await whenIdle(good)) show({ drawn: good, gate: null }); }
-      if (!item.unconfirmed || !on || !await whenIdle(item)) return undefined;
-      const gate = createGate(name, item.unconfirmed, item);
-      if (!await gate.start(true)) { timer = setTimeout(again, 3000); return undefined; } // another page is trying it
-      try { await loadAll(item.components); } catch (e) { return gate.fail(e); }
-      while (on && (isPressed() || typing(item))) { gate.pause(); if (await whenIdle(item)) await gate.start(); }
-      return on ? show({ drawn: item, gate }) : gate.close();
-    };
-    run().catch(() => { timer = setTimeout(again, 3000); });
+    loadAll(item.components).then(show, () => { timer = setTimeout(again, 3000); });
     return () => { on = false; clearTimeout(timer); };
-  }, [item.key, item.unconfirmed, item.gap, item.waiting, css, retry]);
-
-  useEffect(() => { void shown?.gate?.drawn(); }, [shown]);
-  useLayoutEffect(() => {
-    if (!shown) return undefined;
-    onScreen.set(name, shown.drawn);
-    return () => { onScreen.set(name, null); };
-  }, [name, shown]);
-  const body = useMemo(() => shown && <Versions.Provider value={shown.drawn.components}><Gate.Provider value={shown.gate ?? lateGate(name)}>
-    <Draw kind={shown.drawn.kind} version={shown.drawn.version} data={shown.drawn.data} title={shown.drawn.title} /></Gate.Provider></Versions.Provider>, [shown]);
-  const current = shown?.drawn.key === item.key;
-  const on = useMemo(() => shown && { name, drawn: shown.drawn, current }, [name, shown, current]);
-  const title = titled && (shown ? shown.drawn : item).title;
+  }, [item.keys[name], css, retry]);
+  useEffect(() => { if (shown) onShown?.(shown.keys[name]); }, [shown]);
+  const context = useMemo(() => shown && { name, keys: shown.keys }, [name, shown]);
+  const title = titled && (shown ?? item).title;
   return <div ref={box}>{title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}
-    {item.gap ? <NotReady /> : item.waiting ? <p className="text-sm text-muted-foreground">Waiting for a file to be written.</p> : shown ? <OnScreen.Provider value={on}>{body}</OnScreen.Provider> : <Loading />}
-    {shown && !current && <Newer key={item.key} />}</div>;
-}, (a, b) => a.name === b.name && a.css === b.css && a.titled === b.titled && a.item.key === b.item.key && a.item.unconfirmed === b.item.unconfirmed && a.item.gap === b.item.gap && a.item.waiting === b.item.waiting);
+    {item.waiting ? <p className="text-sm text-muted-foreground">Waiting for a file to be written.</p> : !shown ? <Loading />
+      : <OnScreen.Provider value={context}><Versions.Provider value={shown.components}><Draw kind={shown.kind} data={shown.data} title={shown.title} /></Versions.Provider></OnScreen.Provider>}
+    {shown && !same(shown.components, item.components) && <Newer key={item.keys[name]} />}</div>;
+});
 
 /** Says that what is on screen is not the newest, unless that is over in a moment. */
 function Newer() {

@@ -11,7 +11,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** A page's stream, as the browser holds it. */
 async function openStream(t, r) {
   const stop = new AbortController();
-  const res = await fetch(`${r.url}api/events?s=demo&page=p1&visible=1`, { signal: stop.signal });
+  const res = await fetch(`${r.url}api/events?s=demo&page=p1`, { signal: stop.signal });
   res.body.pipeTo(new WritableStream()).catch(() => {});
   t.after(() => stop.abort());
 }
@@ -48,11 +48,9 @@ test('a local file: its change is shown, in a project, in a worktree and by abso
   });
   assert.deepEqual([shown(r).data.rows[0].n, shown(r, 'b').data.text, shown(r, 'c').data.text], [1, 'one', 'whole']);
   await r.cc.turn(r.quiet); await settle();
-  const own = JSON.stringify(r.app.store.ownStamps('demo'));
   fs.writeFileSync(path.join(r.dirs.here, 'rows.json'), '[{"id":"x","n":22}]'); r.file('whole.json', text('changed'));
   await r.later(400);
   assert.deepEqual([shown(r).data.rows[0].n, shown(r, 'c').data.text], [22, 'changed']);
-  assert.equal(JSON.stringify(r.app.store.ownStamps('demo')), own);
   r.cc.echo('go'); await r.cc.turn('Done.');
   await until('the reminder all the same', () => r.cc.prompts().length);
 });
@@ -90,9 +88,9 @@ test('a file that does not exist yet, one that is too large and an unknown proje
 test('a question that comes from a file is asked and answered under the same rules', async (t) => {
   const r = await world(t);
   await r.put({ q: r.file('q.json', choice()) });
-  const seen = r.seen('q');
+  const seen = r.key('q');
   r.file('q.json', choice('Which queue?')); await r.later(400);
-  assert.notEqual(r.seen('q'), seen);
+  assert.notEqual(r.key('q'), seen);
   assert.equal((await r.submit({ answers: [{ ref: 'q', picks: ['sqlite'], seen }] })).code, 'STALE');
   assert.deepEqual(r.cc.prompts(), []);
 });
@@ -171,7 +169,7 @@ test('a page that said goodbye, or is no longer heard from, is not open, though 
   const r = await world(t, { goneMs: 400 });
   const page = async () => (await r.tool('read_surface')).page;
   await openStream(t, r); assert.equal(await page(), 'open');
-  for (let i = 0; i < 5; i++) { await sleep(150); await r.post('page', { page: 'p1', visible: true }); }
+  for (let i = 0; i < 5; i++) { await sleep(150); await r.post('page', { page: 'p1' }); }
   assert.equal(await page(), 'open', 'heard from in time');
   await r.post('page', { page: 'p1', leaving: true });
   assert.equal(await page(), 'closed');
@@ -179,14 +177,10 @@ test('a page that said goodbye, or is no longer heard from, is not open, though 
   await until('the silent page to be given up', async () => await page() === 'closed', 2000);
 });
 
-// Rule: a worker never sees a refusal, so a field in its item that the kind does not know is told, and the rest is shown.
-test("a whole item from a worker's file is shown with a field that its kind does not know, and the conductor is told once", async (t) => {
-  const r = await rig(t); const item = (words) => r.file('w.json', { kind: 'plan', version: 2, data: { items: [{ id: 'a', title: words, why: 'lost' }], notes: 'x' } });
-  const said = (await r.put({ w: item('One') })).problems.join('\n');
-  assert.match(said, /no field "notes"/); assert.match(said, /no field "why"/);
-  assert.equal(r.view().items.w.data.items[0].title, 'One');
-  item('Two'); await until('the change', () => r.view().items.w.data.items[0].title === 'Two'); await r.quiet();
-  item('Three'); await until('the next change', () => r.view().items.w.data.items[0].title === 'Three');
-  assert.equal((await r.quiet()).problems.length, 0, 'not at every change');
-  assert.match((await r.tool('update_surface', { surface: 'demo', items: { x: { kind: 'text', data: { text: 'x', note: 'mine' } } } })).error, /no field "note"/, "the conductor's own item is refused");
+// Rule: a worker never sees a refusal, so a field in its item that the kind does not know is left out, and the rest is shown.
+test("a whole item from a worker's file is shown without a field that its kind does not know; the conductor's own item is refused", async (t) => {
+  const r = await rig(t); const item = (words) => r.file('w.json', { kind: 'plan', version: 1, data: { items: [{ id: 'a', title: words, why: 'lost' }], notes: 'x' } });
+  assert.deepEqual((await r.put({ w: item('One') })).problems, []);
+  item('Two'); await until('the change', () => r.view().items.w.data.items[0].title === 'Two');
+  assert.match((await r.tool('update_surface', { surface: 'demo', items: { x: { kind: 'text', data: { text: 'x', note: 'mine' } } } })).error, /no field "note"/);
 });

@@ -1,5 +1,7 @@
 // Where in a component's TSX source something went wrong. Needs no compiler, so the backend can use it directly.
+import fs from 'node:fs';
 import { SourceMap } from 'node:module';
+import path from 'node:path';
 
 export const frame = (src, line, column) => src.split('\n').map((t, i) => [i + 1, t]).filter(([n]) => Math.abs(n - line) <= 1)
   .map(([n, t]) => `${n}: ${t}${n === line ? `\n${' '.repeat(String(n).length + 1 + column)}^` : ''}`).join('\n');
@@ -17,4 +19,10 @@ export function inSource(at, map, source) {
   if (e?.originalLine === undefined) return { where: `${at.name}.tsx` };
   const line = e.originalLine + 1; const column = e.originalColumn + 1;
   return { where: `${at.name}.tsx:${line}:${column}`, frame: frame(source, line, column) };
+}
+/** The same for a stack from a browser: `{where, frame}`, or `{}` when no component is in it. `sourceOf(name, hash)` gives a TSX source. */
+export function placeIn(cacheDir, sourceOf, stack) {
+  const at = compiledIn(stack); const source = at && sourceOf(at.name, at.hash);
+  if (!source) return {};
+  try { return inSource(at, fs.readFileSync(path.join(cacheDir, `${at.name}.${at.hash}.map`), 'utf8'), source); } catch { return { where: `${at.name}.tsx` }; }
 }

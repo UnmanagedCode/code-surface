@@ -5,7 +5,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'child.js');
-const BOTH_TIMES = 2;
 
 export class WorkshopError extends Error {}
 
@@ -72,19 +71,16 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
     memory: 'It used too much memory.',
     exit: 'The process drawing it ended.',
   };
-  /** Runs a job; a step that stops the child counts against it only when it does so again in a fresh child. */
+  /** Runs a job; a step that stops the child is left out, and the rest goes on in a fresh one. */
   async function run(job, args) {
     clearTimeout(idle);
     const until = Date.now() + jobMs;
-    const problems = []; const skip = []; const stops = new Map();
+    const problems = []; const skip = [];
     try {
       for (;;) {
         const r = await attempt(job, { ...args, skip }, until);
         if (r.done) return { ...r.done, problems: [...problems, ...(r.done.problems ?? [])] };
         if (r.stopped === 'late') throw new WorkshopError(`Trying this out took longer than ${jobMs / 1000} seconds.${problems.length ? ` Found so far: ${problems.map((p) => `${p.at}: ${p.message}`).join(' ')}` : ''}`);
-        const n = (stops.get(r.at) ?? 0) + 1;
-        stops.set(r.at, n);
-        if (n < BOTH_TIMES) continue;
         if (r.at === null) throw new WorkshopError(`The process that tries out components ended (${r.stopped}).`);
         skip.push(r.at); problems.push({ at: r.at, message: WHY[r.stopped] ?? WHY.exit });
       }
@@ -98,7 +94,7 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
   return {
     /**
      * `components`: name → `{hash, source}` to compile and load; `known`: other names they may import;
-     * `items`: `[{address, spec, versions, lenient}]` to draw; `lenient` tells of a field that a kind does not know, instead of refusing it. Resolves to `{problems: [{at, message, where?, frame?}], notes: [{at, message}], abouts}`.
+     * `items`: `[{address, spec, versions, lenient}]` to draw; with `lenient`, a field that a kind does not know is no problem. Resolves to `{problems: [{at, message, where?, frame?}], abouts}`.
      */
     tryOut: ({ components = {}, known = [], items = [] }) => queue('tryOut', { components, known, items }),
     /** Writes the stylesheet for a page with these component sources to `file` in the cache. */

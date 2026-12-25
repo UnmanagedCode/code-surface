@@ -1,7 +1,5 @@
 {
-  "format": 1,
-  "at": 1798202956674,
-  "own": "967791a0b9ec-1798202956674",
+  "at": 1798214221262,
   "item": {
     "kind": "meter",
     "title": "Load",
@@ -26,6 +24,5 @@
   },
   "components": {
     "Meter": "717f4bb83899"
-  },
-  "unconfirmed": "58d274e040c7"
+  }
 }

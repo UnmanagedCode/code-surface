@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { NAME_RE } from '../shared/names.js';
 import { createCc } from '../src/cc.js';
 import { createFiles } from '../src/files.js';
-import { eachPart, isObject } from '../src/items.js';
+import { eachPart, isObject, keysOf } from '../src/items.js';
+import { itemOf, NAME_RE } from '../shared/names.js';
 import { createStore } from '../src/store.js';
 import { createUpdates, problemLine } from '../src/updates.js';
 import { createWorkshop } from '../src/workshop/index.js';
@@ -47,6 +47,10 @@ export async function moveSurface({ from, state: stateFile, data, workshop: give
       const { src, ...rest } = part.data;
       Object.assign(part, { data: rest, files: { ...part.files, src: { path: path.resolve(dir, src) } } });
     });
+    eachPart('', item, (_, part) => { // a plan's step had its text in `detail`
+      if (part.kind === 'plan' && Array.isArray(part.data?.items)) for (const step of part.data.items) if (step?.detail !== undefined && step.text === undefined) { step.text = step.detail; delete step.detail; }
+      delete part.version;
+    });
     found.set(f.slice(0, -5), { item, at: mtimeMs, was: oldStamp(raw, mtimeMs) });
   }
   const projects = path.resolve(dir, '../../..'); // the directory that paths in `files` start from
@@ -67,19 +71,22 @@ export async function moveSurface({ from, state: stateFile, data, workshop: give
     const updates = createUpdates({ store, workshop, cacheDir, files });
     store.create(name, { title: typeof meta.title === 'string' ? meta.title : name, session: meta.session ?? null });
     for (const [n, { item, at }] of found) {
-      try { unshown.push(...(await updates.apply(name, { items: { [n]: item } }, { endedAt: at, lenient: true })).notes.map(problemLine)); } catch (e) { if (!e.details?.problems) throw e; problems.push(...e.details.problems.map(problemLine)); }
+      const put = (lenient) => updates.apply(name, { items: { [n]: item } }, { at, lenient }).then(() => [], (e) => { if (!e.details?.problems) throw e; return e.details.problems.map(problemLine); });
+      const strict = await put(false);
+      if (strict.length) { const left = await put(true); if (left.length) problems.push(...left); else unshown.push(...strict); }
     }
     if (problems.length) refuse(problems);
     store.patchMeta(name, { order: (meta.order ?? []).filter((n) => found.has(n)), at: fs.statSync(path.join(dir, 'surface.json')).mtimeMs });
 
     const shown = store.read(name).items; const dropped = [];
+    const keys = Object.assign({}, ...Object.entries(shown).map(([n, i]) => keysOf(n, i)));
     const restamp = (stamps) => Object.fromEntries(Object.entries(stamps ?? {}).flatMap(([ref, stamp]) => {
-      const n = ref.split('/')[0];
-      if (found.get(n)?.was === stamp) return [[ref, shown[n].stamp]];
+      if (found.get(itemOf(ref))?.was === stamp && keys[ref]) return [[ref, keys[ref]]];
       dropped.push(ref); return [];
     }));
-    const { closedFor, blockError: _, ...kept } = old;
-    store.saveState(name, { ...kept, ...(old.answered ? { answered: restamp(old.answered) } : {}), ...(old.plan ? { plan: { ...old.plan, items: restamp(old.plan.items) } } : {}), ...(closedFor ? { finishedFor: closedFor } : {}) });
+    const { closedFor, answered, said, plan, sentDrafts, sent, openedAt } = old;
+    store.saveState(name, { sent, openedAt, sentDrafts, answered: Object.fromEntries(Object.entries(restamp(answered)).map(([ref, key]) => [ref, { key, said: said?.[ref] ?? '' }])),
+      ...(plan ? { plan: { ...plan, items: restamp(plan.items) } } : {}), ...(closedFor ? { finishedFor: closedFor } : {}) });
     createStore({ dataDir: path.resolve(data) }); // refuses a store of a newer format
     if (fs.existsSync(target)) refuse([`The plugin already has a surface "${name}".`]);
     fs.renameSync(path.join(aside, 'surfaces', name), target);

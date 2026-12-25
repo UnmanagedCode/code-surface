@@ -3,7 +3,7 @@ import { NAME_RE } from '../shared/names.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
-export function createTools({ store, surfaces, updates, confirm, library, files, linkOf, pages }) {
+export function createTools({ store, surfaces, updates, library, linkOf, pages }) {
   /** The caller's session, which must be a top-level conductor. */
   async function conductor(caller) {
     const sid = caller?.sessionId;
@@ -14,7 +14,7 @@ export function createTools({ store, surfaces, updates, confirm, library, files,
   }
   function named(name) {
     if (!NAME_RE.test(name)) throw refusal('INVALID', `"${name}" is no surface name: use lower-case letters, digits and dashes.`);
-    if (store.has(name) && !store.exists(name)) throw refusal('INVALID', `The surface "${name}" cannot be read: it was written by a newer version of this plugin, or its files are damaged. Choose another name.`);
+    if (store.has(name) && !store.exists(name)) throw refusal('INVALID', `The surface "${name}" cannot be read: its files are damaged. Choose another name.`);
     return store.exists(name);
   }
   const report = (s, notes = []) => {
@@ -47,18 +47,17 @@ export function createTools({ store, surfaces, updates, confirm, library, files,
       return surfaces.locked(s, async () => {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
-        let notes = []; let unconfirmed = [];
+        let notes = [];
         try {
-          if (changes) ({ notes, unconfirmed } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
+          if (changes) ({ notes } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
           store.patchMeta(s, { session: sid });
-          if (!fresh) surfaces.update(s, (st) => { for (const k of ['asked', 'letGo', 'sent', 'notice', 'finishedFor', 'applied']) delete st[k]; });
+          if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor']) delete st[k]; });
         }
-        surfaces.spoke(s, { updated: changes });
+        surfaces.spoke(s);
         if (a.finished) await surfaces.setFinished(s, true);
         else if (session !== sid) await surfaces.refresh();
-        await confirm.wait(s, unconfirmed);
         const r = report(s, notes);
         return { structured: r, text: text(r) };
       });
@@ -74,7 +73,7 @@ export function createTools({ store, surfaces, updates, confirm, library, files,
       const outline = {
         ...report(s), title: meta.title, session: meta.session, project: meta.project, template: meta.template,
         order: shown.order.map((n) => ({ name: n, kind: shown.items[n].kind ?? 'file', title: shown.items[n].title ?? '' })), components: Object.keys(meta.components),
-        questions: Object.entries(view.questions).map(([ref, q]) => ({ ref, answer: q.said ?? (q.answered ? 'answered in chat' : '') })),
+        questions: surfaces.questions(s).map(({ ref, said }) => ({ ref, answer: said ?? '' })),
         plan: Object.entries(view.plans).map(([ref, p]) => ({ ref, open: !p.problem })), proposals: store.proposals(s).map((p) => `${p.type} ${p.name}`),
       };
       const full = { items: Object.fromEntries((a.items ?? []).map((n) => [n, JSON.stringify(store.record(s, n).item)])), components: Object.fromEntries((a.components ?? []).map((n) => [n, store.componentSource(s, n, meta.components[n])])) };

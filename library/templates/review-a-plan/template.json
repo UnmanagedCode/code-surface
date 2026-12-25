@@ -1,5 +1,4 @@
 {
-  "api": 1,
   "description": "Review a plan: a plan needs the user's decision, and comments on its steps.",
   "title": "Review a plan",
   "order": [

@@ -7,8 +7,6 @@ import { componentsIn, formProblems, hash, isObject } from './items.js';
 import { refusal } from './refusals.js';
 import { writeAtomic } from './store.js';
 
-/** The import names and kit that a saved component was written for. */
-export const API = 1;
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
 /** A project name is also a directory name in the library. */
@@ -25,7 +23,6 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
     const newest = dirs(dir).map(Number).filter((n) => n > 0).sort((a, b) => b - a)[0];
     if (!newest) return null;
     const e = readJson(path.join(dir, `${newest}`, 'entry.json'));
-    if (e.api > API) return null;
     const components = Object.fromEntries(e.components.map((n) => [n, fs.readFileSync(path.join(dir, `${newest}`, `${n}.tsx`), 'utf8')]));
     return { ...e, type, name, scope: project ? 'project' : 'all', components };
   }
@@ -110,21 +107,20 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
       const content = { type: a.type, name, description: a.description.trim(), project: a.project ?? null, example, components: versions, ...(order ? { order, guide: a.guide } : {}) };
       for (const p of store.proposals(s)) if (p.type === a.type && p.name === name) store.removeProposal(s, p.id);
       const id = crypto.randomUUID().slice(0, 8);
-      store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content, ...(updates.needsBrowser({ kind: 'page', data: { parts: a.type === 'component' ? [{ id: 'x', ...example }] : Object.entries(example).map(([i, v]) => ({ id: i, ...v })) } }, versions) ? { unconfirmed: hash([content, id]) } : {}) });
+      store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
       await updates.prepare(s);
       return { structured: { proposal: id }, text: `Offered on the surface (${id}). Whether the user saved it comes with a later tool answer.` };
     },
     /** The user pressed Save on exactly this. The only way into the library. */
-    save(s, { id, hash: seen, drawn }) {
+    save(s, { id, hash: seen }) {
       const p = [store.proposal(s, String(id)), ...store.proposals(s)].find((x) => x?.hash === seen); // the same offer made again is still that offer
       if (!p) throw refusal('STALE', 'The proposal changed. Nothing was saved.');
-      if (drawn !== p.hash) throw refusal('STALE', 'Nothing was saved: its example was not on your screen yet. Look at it first.');
       const dir = path.join(scopeDir(p.project), PLURAL[p.type], p.name);
       const n = Math.max(0, ...dirs(dir).map(Number).filter(Number.isInteger)) + 1;
       const names_ = Object.keys(p.components);
       const tmp = path.join(dir, `.${n}.${process.pid}`);
       for (const c of names_) writeAtomic(path.join(tmp, `${c}.tsx`), store.componentSource(s, c, p.components[c]));
-      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ api: API, savedAt: Date.now(), description: p.description, example: p.type === 'component' ? p.example.data : p.example, components: names_, ...(p.type === 'template' ? { order: p.order, guide: p.guide } : {}) }, null, 2));
+      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ savedAt: Date.now(), description: p.description, example: p.type === 'component' ? p.example.data : p.example, components: names_, ...(p.type === 'template' ? { order: p.order, guide: p.guide } : {}) }, null, 2));
       fs.renameSync(tmp, path.join(dir, `${n}`));
       store.removeProposal(s, p.id);
       outcome(s, `the user saved the ${p.type} ${p.name} for ${p.project ? `the project ${p.project}` : 'all projects'}.`);

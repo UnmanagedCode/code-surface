@@ -2,8 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { COMPONENT_RE, componentOf, isBuiltIn, NAME_RE, taken, usesOf } from '../shared/names.js';
-import { componentsIn, eachPart, formProblems, hash, plansOf } from './items.js';
-import { refsOf } from './files.js';
+import { componentsIn, formProblems, hash, plansOf } from './items.js';
 import { refusal } from './refusals.js';
 
 const NO_LIBRARY = { component: () => null };
@@ -19,22 +18,16 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     componentsIn(spec).forEach(add);
     return out;
   }
-  /** Whether only a browser can show that this works: it runs an agent's effects, or mermaid. */
-  const needsBrowser = (spec, versions) => { let v = Object.keys(versions).length > 0; eachPart('', spec, (_, p) => { if (p.kind === 'diagram') v = true; }); return v; };
-
   /**
    * `change`: `{title, items, order, components, template}`, as in the tool; `remove` lists items as in a plan block.
-   * `endedAt`: when the turn ended that a change seen late belongs to; what is newer than that stays.
-   * `lenient`: a field that a built-in kind does not know is told in `notes`, not refused.
-   * Resolves to `{written, removed, plans, notes}`: `plans` is address → stamp, `notes` are problems that did not stop it.
+   * `lenient`: a field that a built-in kind does not know is ignored, not refused.
+   * Resolves to `{plans, notes}`: the addresses of the plans in it, and problems that did not stop it.
    */
-  async function apply(s, change, { endedAt = null, lenient = false } = {}) {
+  async function apply(s, change, { at = Date.now(), lenient = false } = {}) {
     const problems = []; const notes = [];
     const meta = store.meta(s);
-    const keep = (name) => store.isNewer(s, name, endedAt);
-    const wanted = Object.entries({ ...Object.fromEntries((change.remove ?? []).map((n) => [n, null])), ...change.items });
-    for (const [name] of wanted) if (!NAME_RE.test(name)) problems.push({ at: name, message: 'An item name is lower-case letters, digits and dashes.' });
-    const items = wanted.filter(([name]) => !keep(name));
+    const items = Object.entries({ ...Object.fromEntries((change.remove ?? []).map((n) => [n, null])), ...change.items });
+    for (const [name] of items) if (!NAME_RE.test(name)) problems.push({ at: name, message: 'An item name is lower-case letters, digits and dashes.' });
     const removed = items.filter(([, v]) => v === null).map(([n]) => n);
     const written = items.filter(([, v]) => v !== null);
     for (const [name, v] of written) problems.push(...formProblems(name, v));
@@ -92,51 +85,31 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const build = {};
     for (const name of new Set([...sources.keys(), ...redraw.flatMap((r) => Object.keys(r.versions))])) if (components[name]) build[name] = { hash: components[name], source: sourceOf(name) };
     const draw = redraw.filter((r) => !r.waiting);
-    const { hung = [] } = store.state(s);
-    const stopped = draw.filter((r) => hung.includes(hash([r.item, r.versions])));
-    if (stopped.length) {
-      // Refused once: the browser may have been stopped for another reason, which nothing here can tell from a loop.
-      const again = stopped.map((r) => hash([r.item, r.versions]));
-      store.saveState(s, { ...store.state(s), hung: hung.filter((h) => !again.includes(h)) });
-      for (const r of stopped) problems.push({ at: r.name, message: 'This exact version did not finish drawing in the user\'s browser. Look for a loop that never ends. If there is none, send it again and it gets another try.' });
-    }
     if (problems.length) throw refused(problems);
     if (draw.length || Object.keys(build).length) {
-      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: lenient || isWorkers(r.item) })) });
+      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: lenient || !!filledOf(r.name, r.item)?.whole })) });
       problems.push(...tried.problems);
-      notes.push(...tried.notes.filter((n) => specs.has(n.at.split('/')[0])));
     }
     if (problems.length) throw refused(problems);
 
     // ── Write ──
-    const at = endedAt || Date.now(); const before = store.read(s).order;
+    const before = store.read(s).order;
     for (const [name, source] of sources) if (components[name]) store.putComponent(s, name, components[name], source);
-    for (const { name, item, spec, versions } of redraw) {
-      const old = store.record(s, name);
-      const good = old && !old.unconfirmed ? { item: old.item, components: old.components, at: old.at } : old?.last;
-      const check = needsBrowser(spec, versions) ? { unconfirmed: hash([item, versions, at, Math.random()]), ...(good ? { last: good } : {}) } : {};
-      if (!specs.has(name) && old?.item !== item) continue; // it fell back to an earlier version meanwhile
+    for (const { name, item, versions } of redraw) {
       if (contents.has(name)) files.adopt(s, name, item, contents.get(name));
-      if (specs.has(name)) store.putItem(s, name, { item, components: versions, ...check }, { at });
-      else store.putRecord(s, name, { format: old.format, at: old.at, own: old.own, item, components: versions, ...check });
+      const { at: was, failed } = store.record(s, name) ?? {};
+      store.putRecord(s, name, { at: specs.has(name) ? at : was, item, components: versions, ...(failed ? { failed } : {}) });
     }
-    for (const name of removed) store.removeItem(s, name, at);
-    const patch = {};
+    for (const name of removed) store.removeItem(s, name);
     // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
-    const dated = endedAt === null || meta.at <= endedAt + 1; // the title and order it was sent with are not replaced by older ones
-    const order = (dated && (change.order ?? change.templateOrder)) || meta.order.filter((n) => !removed.includes(n));
-    const all = [...new Set([...order, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])];
-    if (dated && change.order) patch.order = all;
-    else if (JSON.stringify(all) !== JSON.stringify(meta.order)) store.patchMeta(s, { order: all });
-    if (typeof change.title === 'string') patch.title = change.title;
-    if (JSON.stringify(components) !== JSON.stringify(meta.components)) patch.components = components;
-    for (const k of ['template', 'project', 'session']) if (change[k] !== undefined) patch[k] = change[k];
-    if (Object.keys(patch).length && dated) store.patchMeta(s, patch, { own: 'title' in patch || !!change.order || 'components' in patch, at });
+    const first = change.order ?? change.templateOrder ?? meta.order.filter((n) => !removed.includes(n));
+    const patch = { components, order: [...new Set([...first, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])] };
+    for (const k of ['title', 'template', 'project', 'session']) if (change[k] !== undefined) patch[k] = change[k];
+    store.patchMeta(s, patch);
     store.dropUnused(s);
     await prepare(s);
     const shown = store.read(s).items;
-    const plans = Object.fromEntries(written.flatMap(([n]) => (shown[n] ? plansOf(n, shown[n]).map((ref) => [ref, shown[n].stamp]) : [])));
-    return { written: written.map(([n]) => n), removed, plans, notes, unconfirmed: redraw.map((r) => store.record(s, r.name)?.unconfirmed).filter(Boolean) };
+    return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes };
   }
 
   /** The page's stylesheet file for the components in use, or null when there are none. */
@@ -156,11 +129,8 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const sheet = sheetOf(s);
     if (sheet && !fs.existsSync(path.join(cacheDir, sheet))) await workshop.styles({ file: sheet, sources: store.versionsInUse(s).map(([n, v]) => store.componentSource(s, n, v) ?? '') });
   }
-  return { apply, prepare, sheetOf, versionsOf, needsBrowser, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
+  return { apply, prepare, sheetOf, versionsOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }
-
-/** Whether a file holds this item, or a part of it, as a whole. Its writer never sees a refusal, so what it says too much is told. */
-export const isWorkers = (item) => refsOf(item).some((r) => !r.key);
 
 /** One line per problem, with its place. */
 export const problemLine = (p) => `${p.where ?? p.at}: ${p.message}${p.where && p.at && !p.where.startsWith(p.at) ? ` (drawing "${p.at}")` : ''}`;

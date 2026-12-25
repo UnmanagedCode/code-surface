@@ -54,7 +54,7 @@ test('the text of a wide diagram stays readable, the diagram scrolls in its card
 
 test('in a table wider than its card, the button and the box to comment on a row are in view, and so is what is typed', async (t) => {
   const heads = ['Component', 'Responsibility', 'Failure behaviour', 'Recovery', 'Owner', 'Verification']; const words = 'Restarts automatically after an interruption';
-  const r = await rig(t, { items: { tab: { kind: 'table', data: { tick: true, columns: heads.map((h, i) => ({ id: `c${i}`, label: h })), rows: ['a', 'b'].map((id) => ({ id, label: `Row ${id}`, ...Object.fromEntries(heads.map((_, i) => [`c${i}`, words])) })) } } } });
+  const r = await rig(t, { items: { tab: { kind: 'table', data: { tick: true, columns: heads.map((h, i) => ({ id: `c${i}`, label: h })), rows: ['a', 'b'].map((id) => ({ id, ...Object.fromEntries(heads.map((_, i) => [`c${i}`, i ? words : `Row ${id}`])) })) } } } });
   const page = await openPage(t, r, { width: 390 }); const card = await page.locator('.item').boundingBox();
   const within = async (l) => { const b = await l.boundingBox(); assert.ok(b.x >= card.x && b.x + b.width <= card.x + card.width, `${b.x} to ${b.x + b.width} in ${card.x} to ${card.x + card.width}`); };
   const button = page.getByRole('button', { name: 'Comment on Row b' }); await within(button); await button.click();
@@ -94,7 +94,7 @@ test('a long button label wraps inside its card', async (t) => {
   assert.ok(await page.getByRole('button', { name: label }).evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight), 'the label is inside the button');
 });
 
-for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.'], ['sent back', 'Send back', 'You sent this plan back.'], ['left open', null, 'This plan was not decided.']]) test(`a finished surface tells that its plan was ${how}, and waits for nothing`, async (t) => {
+for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.'], ['sent back', 'Send back', 'You sent this plan back.'], ['left open', null, 'This plan was not decided here.']]) test(`a finished surface tells that its plan was ${how}, and waits for nothing`, async (t) => {
   const r = await rig(t);
   await r.cc.turn(() => r.cc.plan(block({ items: { p: plan(), q: choice(), chat: choice('In chat?', ['Yes', 'No']), open: choice('Never answered?', ['Yes', 'No']) } }))); await settle();
   const page = await openPage(t, r);
@@ -108,8 +108,8 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
     if (again) { await r.stop(); await r.boot(r.app.port); await page.reload(); await page.getByText('This surface is finished').waitFor(); }
     await page.getByText(says).waitFor();
     assert.match(await page.locator('.item[data-ref=q]').innerText(), /You answered: Files/);
-    assert.match(await page.locator('.item[data-ref=chat]').innerText(), /Answered in chat/);
-    assert.match(await page.locator('.item[data-ref=open]').innerText(), /Not answered/);
+    assert.match(await page.locator('.item[data-ref=chat]').innerText(), /Not answered here/);
+    assert.match(await page.locator('.item[data-ref=open]').innerText(), /Not answered here/);
     assert.equal(await page.getByText(/Waiting for|Connecting|Reconnecting|not running/).count(), 0);
     assert.equal(await page.getByRole('button', { name: /^(Approve|Send)/ }).count(), 0);
   }
@@ -118,7 +118,7 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
 
 test('on a finished surface nothing can be entered; reopened, it takes input again and has the drafts', async (t) => {
   const own = `import { useAddress, useDraft } from '@surface/kit';\nexport default () => { const ref = useAddress(); const [d, set] = useDraft('fields', ref); return <input aria-label="Own" value={d?.value ?? ''} onChange={(e) => set({ ref, label: 'Own', value: e.target.value })} />; };`;
-  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } }, tab: { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Row' }] } }, h: { kind: 'html', data: { html: '<input data-field="size" data-label="Size"><input type="checkbox" data-field="ok">' } } } });
+  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } }, tab: { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Row' }] } }, h: { kind: 'html', data: { html: '<input data-field="size"><input type="checkbox" data-field="ok">' } } } });
   await r.put({ o: { kind: 'own' } }, { components: { Own: own } });
   const page = await openPage(t, r); const fields = { why: page.getByRole('textbox', { name: 'Why?', exact: true }), size: page.locator('[data-field=size]'), row: page.getByLabel('Your comment on Row'), own: page.getByLabel('Own') }; const boxes = [page.getByLabel('Tick Row'), page.locator('[data-field=ok]')];
   await page.getByRole('button', { name: 'Comment on Row' }).click();

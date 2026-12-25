@@ -31,13 +31,12 @@ test('the card shows the example and for whom it is; it can be commented on, dec
   assert.ok(saved(r));
 });
 
-test('an offer whose example fails in the browser is withdrawn and told, and the page goes on', async (t) => {
-  const r = await rig(t, { items: { a: text('hello') }, options: { leaseMs: 1500 } });
+test('an offer whose example fails in the browser shows the notice, is told, and the page goes on', async (t) => {
+  const r = await rig(t, { items: { a: text('hello') } });
   await r.put(undefined, { components: { Stamp: STAMP('null.x;') } });
   const page = await openPage(t, r);
   await r.tool('propose_save', { type: 'component', name: 'Stamp', description: 'x' });
-  await until('the withdrawal', () => !r.view().proposals.length);
-  assert.match((await r.quiet()).problems.join(), /Stamp\.tsx:3.*withdrawn/s);
+  await page.locator('.proposal').getByText("This part doesn't work right now").waitFor();
+  assert.match((await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length && p; })).join(), /Stamp\.tsx:3/);
   assert.ok(await page.getByText('hello').isVisible());
-  assert.equal(await page.getByText(/Cannot read/).count(), 0);
 });

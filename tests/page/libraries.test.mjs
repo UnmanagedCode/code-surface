@@ -36,7 +36,6 @@ test('a library at an exact version, its styles and data from another site work,
   const page = await openPage(t, r, { init: web(state) });
   await page.getByText('bars: 3+4').waitFor();
   assert.equal(await page.locator('.bars').evaluate((e) => getComputedStyle(e).color), 'rgb(1, 2, 3)');
-  await until('the confirmation', () => !r.view().items.c.unconfirmed);
   assert.deepEqual(page.errors.filter((e) => !/404/.test(e)), [], 'the policy refused nothing');
   assert.deepEqual((await r.quiet()).problems, []);
 });
@@ -49,7 +48,6 @@ test('a download that fails shows in that component only, loses no input, is tol
   await page.getByText('no data').waitFor();
   await page.getByLabel('Name').fill('still here');
   assert.ok(await page.getByText('neighbour').isVisible());
-  await until('the confirmation: it draws, so it stays', () => !r.view().items.c.unconfirmed);
   assert.match((await r.quiet()).problems.join(), /bars@1\.2\.3 could not be loaded/);
   state.down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
@@ -57,20 +55,10 @@ test('a download that fails shows in that component only, loses no input, is tol
   assert.equal(await page.getByLabel('Name').inputValue(), 'still here');
 });
 
-test('a script that sets a global works the same way, and a slow download is not a hang', async (t) => {
-  const r = await rig(t, { options: { leaseMs: 1000 } }); const state = { seen: [], down: false };
+test('a script that sets a global works the same way, and may take its time', async (t) => {
+  const r = await rig(t); const state = { seen: [], down: false };
   await r.put({ o: { kind: 'old' } }, { components: { Old: `import { useLibrary } from '@surface/kit';\nexport default () => { const { lib, status } = useLibrary('https://cdn.example/old.js', { global: 'OldLib' }); return <div>{status}{lib && <b>{lib.say()}</b>}</div>; };` } });
   const page = await openPage(t, r, { init: async (p) => { await web(state)(p); await p.route('https://cdn.example/old.js', async (route) => { await new Promise((d) => setTimeout(d, 2500)); return route.fallback(); }); } });
   await page.getByText('from a script').waitFor({ timeout: 8000 });
-  await until('the confirmation', () => !r.view().items.o.unconfirmed);
   assert.deepEqual((await r.quiet()).problems, []);
-});
-
-test('a library that never returns after it arrived is caught like any endless loop', async (t) => {
-  const r = await rig(t, { options: { leaseMs: 1500 } });
-  await r.put({ o: { kind: 'old' } }, { components: { Old: `import { useLibrary } from '@surface/kit';\nexport default () => { const { lib, status } = useLibrary('https://cdn.example/x.js'); if (lib) for (;;) {} return <div>{status}</div>; };` } });
-  await openPage(t, r, { wait: false, init: web({ seen: [], down: false }) });
-  await until('the item to be given up', () => r.view().items.o.gap, 8000);
-  const next = await openPage(t, r);
-  await next.getByText('This part is not ready yet').waitFor();
 });

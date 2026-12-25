@@ -7,7 +7,6 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { createStore } from '../src/store.js';
 import { turn } from './fake.mjs';
 import { block } from './samples.mjs';
 import { bootScratch, until } from './scratch.mjs';
@@ -78,14 +77,6 @@ try {
     w.close();
   };
   const idle = (sid) => until('the turn to end', async () => (await rowOf(sid)).status === 'idle');
-  const refused = async (f, from) => {
-    await f.getByText('Answered in chat.').waitFor();
-    assert.ok(await f.getByLabel('SQLite').isDisabled());
-    const name = new URL(f.url()).searchParams.get('s');
-    const res = await f.evaluate(async (s) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: s, submitId: `late-${s}`, answers: [{ ref: 'q', picks: ['b'] }] }) })).json(), name);
-    assert.equal(res.code, 'STALE'); assert.match(res.error, /already answered/);
-    assert.deepEqual(inbox(from), []);
-  };
   // A step may use a surface that an earlier step of its own part made, never one of another part.
   let part = 1;
   const wanted = Number(process.env.E2E_PART ?? 0);
@@ -110,7 +101,7 @@ try {
     assert.equal((await rowOf(sid)).mode, 'plan');
     from = mark();
     await f.getByRole('button', { name: 'Approve', exact: true }).click();
-    await f.getByText('already approved').waitFor();
+    await f.getByText('You approved this plan').waitFor();
     assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
     assert.equal((await rowOf(sid)).mode, 'bypassPermissions');
   });
@@ -125,8 +116,8 @@ try {
     await chat(sid, 'hold on');
     await until('the message to reach the CLI', () => inbox().at(-1) === 'hold on'); // cc confirms before that
     const from = mark();
-    const res = await f.evaluate(async (t) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'stale-demo', submitId: 'late', text: 'keep', plan: { action: 'approve', toolUseId: t, item: 'plan' } }) })).json(), toolUseId);
-    assert.equal(res.code, 'STALE'); assert.match(res.error, /new turn started/);
+    const res = await f.evaluate(async (t) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'stale-demo', text: 'keep', plan: { action: 'approve', toolUseId: t, item: 'plan' } }) })).json(), toolUseId);
+    assert.equal(res.code, 'STALE'); assert.match(res.error, /no longer waiting/);
     assert.deepEqual(inbox(from), []);
     assert.equal((await rowOf(sid)).mode, 'plan');
   });
@@ -182,47 +173,21 @@ try {
     assert.deepEqual(inbox(from), ['My answer to "Which store?" (store): Files']);
     from = mark();
     await f.getByRole('button', { name: 'Approve', exact: true }).click();
-    await f.getByText('already approved').waitFor();
+    await f.getByText('You approved this plan').waitFor();
     assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
   });
 
-  await step('a question asked before its choice is put up, and answered in chat, is closed: before the first open and within the grace', async () => {
-    const turns = [slow('START', [{ ask: ASK }, 'It is on the surface too.']), slow('Answer to', ['Good.'])];
-    const run = async (sid) => {
-      await chat(sid, 'START'); await until('the question', async () => (await rowOf(sid)).awaitingUser === 'question');
-      await update(sid, { items: { q: store } }); await idle(sid);
-      await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the turn', () => inbox().at(-1).startsWith('Answer to')); await idle(sid);
-    };
-    await run(await session('early-demo', turns, { does: { 'Answer to': QUIET } }));
-    await refused(await open('early-demo'), mark());
-    const live = await session('grace-demo', turns, { does: { 'Answer to': QUIET } });
-    const f = await open('grace-demo'); await run(live);
-    await refused(f, mark());
+  await step('a question answered in chat stays open on the surface, and is then answered in plain words; one that no choice shows is reminded', async () => {
+    const sid = await session('chat-demo', [slow('START', [{ ask: ASK }]), slow('Answer to', ['Good.']), slow('My answer', ['Noted.']), turn('ASK', [{ ask: ASK }]), slow(MARKER, ['Sorry.'])],
+      { does: { START: { items: { q: store } }, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
+    const f = await open('chat-demo'); await f.say('START'); await until('the question', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+    await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the turn', () => inbox().at(-1).startsWith('Answer to')); await sleep(150); await idle(sid);
+    let from = mark(); await f.getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
+    assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); await f.getByText('You answered: Files').waitFor(); await sleep(150); await idle(sid);
+    from = mark(); await f.say('ASK'); await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER))); assert.match(inbox(from).at(-1), /ended on a question/);
   });
 
   part = 2;
-  await step('an answer that left cc\'s snapshot, in a history read from disk, still counts; a skipped question stays open', async () => {
-    const say = (t) => ['assistant', [{ type: 'text', text: t }]];
-    const use = (id, name, input) => [['assistant', [{ type: 'tool_use', id, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: id, content: 'Delivered.' }]]];
-    const history = (answer) => [['user', 'START'], ...use('tu_old', 'AskUserQuestion', { questions: ASK }), ...use('tu_up', 'mcp__code-conductor__code-surface__update_surface', { items: { q: store } }),
-      say('It is on the surface.'), ['user', `Answer to "Which store?": ${answer}`], say('Good.'), ...Array.from({ length: 1200 }, (_, i) => [['user', `more ${i}`], say('Noted.')]).flat()];
-    for (const [name, answer] of [['old-answered', '"SQLite"'], ['old-skipped', '(no answer)']]) {
-      const row = await cc.resumed(history(answer), [slow('My answer', ['Noted.'])]); const sid = await session(null, null, { row, does: { 'My answer': QUIET } });
-      const newest = await cc.api('GET', `/api/instances/${row.id}/events?limit=1`);
-      assert.ok(newest.trimmedBefore > 100, `the question left the snapshot (${newest.trimmedBefore})`);
-      // Put up an hour ago, as that history says; the store has one writer, so the backend is stopped meanwhile.
-      await cc.plugins('stop');
-      const disk = createStore({ dataDir: cc.dataDir }); disk.create(name, { title: name, session: sid }); disk.putItem(name, 'q', { item: store, components: {} }, { at: Date.now() - 3600e3 });
-      await cc.plugins('start');
-      const f = await open(name); const from = mark();
-      if (name === 'old-answered') { await refused(f, from); continue; }
-      await f.getByText('Files').first().click();
-      await f.getByRole('button', { name: 'Send', exact: true }).click();
-      await until('the answer', () => inbox(from).length);
-      assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']);
-    }
-  });
-
   await step('a session that is resumed or rewound while the surface is open keeps its shown ask and is still heard', async () => {
     const asked = (name, input) => [['user', 'START'], ['assistant', [{ type: 'tool_use', id: `tu_${name}`, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: `tu_${name}`, content: 'Delivered.' }]]];
     for (const [name, kind, lines] of [['resume-plan', 'plan', asked('ExitPlanMode', { plan: block({ items: { plan: planItem('Add the schema') } }) })], ['resume-ask', 'question', asked('AskUserQuestion', { questions: ASK })]]) {
@@ -239,24 +204,11 @@ try {
       assert.deepEqual(inbox(from), [wake]);
       assert.equal((await rowOf(sid)).awaitingUser, kind);
     }
-    const row = await cc.resumed([['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]]], [turn('QUIET', ['Done.']), slow(MARKER, ['Sorry.'])]);
-    const sid = await session('rewind-demo', null, { row, does: { [MARKER]: QUIET } }); await open('rewind-demo');
+    const row = await cc.resumed([['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]]], [slow('FIRST', ['Done.']), turn('QUIET', ['Done.']), slow(MARKER, ['Sorry.'])]);
+    const sid = await session('rewind-demo', null, { row, does: { FIRST: QUIET, [MARKER]: QUIET } }); await open('rewind-demo');
     await cc.api('POST', `/api/instances/${row.id}/rewind`, { userMessageIndex: 0, text: 'one' }); await idle(sid);
-    const from = mark(); await chat(sid, 'QUIET');
+    const from = mark(); await chat(sid, 'FIRST'); await until('the first turn', () => inbox(from).length); await sleep(150); await idle(sid); await chat(sid, 'QUIET');
     await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER)));
-  });
-
-  await step('a question a wake-up asks in chat while a plan is open is announced, not sent; the plan can still be approved', async () => {
-    const sid = await session('announce-demo', [turn('START', [{ plan: block({ items: { plan: planItem('Add the schema') } }) }]), turn('wake-callback', ['The worker is done. Shall I merge?']), slow('I approve the plan', ['Started.'])], { does: { 'I approve the plan': QUIET } });
-    const f = await open('announce-demo');
-    await f.say('START'); await f.getByText('Add the schema').first().waitFor(); await idle(sid);
-    const from = mark(); await chat(sid, wake);
-    await f.getByText('asked something in chat').waitFor(); await shot('announce');
-    assert.ok(await f.getByRole('button', { name: 'Open the session' }).isVisible());
-    assert.equal(inbox(from).length, 1);
-    await f.getByRole('button', { name: 'Approve', exact: true }).click();
-    await f.getByText('asked something in chat').waitFor({ state: 'detached' });
-    assert.equal(inbox(from).at(-1), 'I approve the plan. Please proceed with the implementation.');
   });
 
   await step('from the Apps menu to the list and a surface; finishing disables it, and reopening goes on with the same session', async () => {
@@ -265,7 +217,7 @@ try {
     await page.getByRole('button', { name: 'Switch app' }).first().click();
     await page.locator('[data-app-id=code-surface]').click();
     const frame = await frameOf();
-    await frame.getByRole('heading', { name: 'Surfaces' }).waitFor(); await shot('list');
+    await frame.getByRole('heading', { name: 'Code Surface' }).waitFor(); await shot('list');
     await frame.getByText('From the list').click();
     const f = await ready(frame); await f.getByText('first').waitFor();
     await until('the address to name the surface', () => page.url().includes('s=list-demo'));
@@ -280,27 +232,25 @@ try {
     await f.getByRole('button', { name: 'Send', exact: true }).click(); await f.getByText('second').waitFor();
   });
 
-  await step('a page folded into the side rail goes on: what is sent meanwhile is tried and there when it is unfolded, with the drafts', async () => {
+  await step('a page folded into the side rail goes on: what is sent meanwhile is there when it is unfolded, with the drafts', async () => {
     const sid = await session('rail-demo', [], { first: { items: { a: text('before'), f: { kind: 'comment', data: { prompt: 'Why?' } } } } });
     const f = await open('rail-demo'); await f.getByRole('textbox', { name: 'Why?', exact: true }).fill('because');
     await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300);
     const said = await update(sid, { components: { Beat: "import { useEffect, useState } from 'react';\nexport default () => { const [n, set] = useState(0); useEffect(() => { requestAnimationFrame(() => set(1)); }, []); return <p>beat {n}</p>; };" }, items: { a: text('after'), d: { kind: 'diagram', data: { mermaid: 'flowchart LR; One-->Two' } }, b: { kind: 'beat' } } });
-    const state = async () => (await (await fetch(`${cc.url}/plugins/code-surface/api/surfaces`)).json()).surfaces.length && Object.fromEntries(['d', 'b'].map((n) => [n, JSON.parse(fs.readFileSync(path.join(cc.dataDir, 'surfaces/rail-demo/items', `${n}.json`), 'utf8')).unconfirmed ? 'not tried' : 'tried']));
-    await sleep(7000); console.log('   seen, folded for 7 s:', JSON.stringify(await state()), 'problems:', JSON.stringify((said.structured ?? said).problems)); await shot('rail');
+    await sleep(4000); assert.deepEqual((said.structured ?? said).problems, []); await shot('rail');
     await page.getByRole('button', { name: 'Expand plugin dock' }).click();
     await f.getByText('after').waitFor(); await f.getByText('beat 1').waitFor(); await f.locator('.diagram svg').waitFor();
     assert.ok(await f.locator('.diagram svg').evaluate((s) => s.getBoundingClientRect().width > 100 && s.textContent.includes('Two')), 'the diagram has its size');
-    await until('both to be tried', async () => Object.values(await state()).every((v) => v === 'tried'));
     assert.deepEqual((await update(sid, QUIET)).problems ?? [], []); assert.equal(await f.getByRole('textbox', { name: 'Why?', exact: true }).inputValue(), 'because');
   });
 
-  await step("a whole item in a worker's file, with fields that its kind does not know, is shown, and the conductor is told", async () => {
+  await step("a whole item in a worker's file, with fields that its kind does not know, is shown", async () => {
     const dir = path.join(cc.root, 'work'); fs.mkdirSync(dir); execFileSync('git', ['init', '-q', dir]); await cc.api('POST', '/api/projects/external', { name: 'work', path: dir });
     const write = (title, more) => fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ kind: 'idea', data: { pitch: title, ...more } }));
     const sid = await session('extra-demo', []); const f = await open('extra-demo'); const problems = (v) => (v.structured ?? v).problems.join('\n');
     console.log('   seen, before the file is there:', problems(await update(sid, { items: { i: { file: { project: 'work', path: 'plan.json' } } } }))); await f.getByText('Waiting for a file to be written').waitFor();
     write('First pitch', { owner: 'me', sections: [{ id: 'a', title: 'A', text: 'T', priority: 1 }] }); await f.getByText('First pitch').waitFor();
-    const told = await until('the conductor to hear of it', async () => { const p = problems(await update(sid, QUIET)); return /owner/.test(p) && /priority/.test(p) && p; }); console.log('   seen, with unknown fields:', told);
+    assert.equal(problems(await update(sid, QUIET)), '');
     write('Second pitch', { owner: 'you' }); await f.getByText('Second pitch').waitFor();
   });
 
@@ -338,7 +288,7 @@ try {
       if (how === 'resumed') { await stop(sid); await f.getByText('The conductor session of this surface is not running').waitFor(); await resume(sid); }
       if (how === 'rewound') {
         await cc.api('POST', `/api/instances/${(await rowOf(sid)).id}/rewind`, { userMessageIndex: 1, text: 'START' }); await idle(sid);
-        if (what === 'plan') { await f.getByText("no longer in the conductor's session").waitFor(); assert.ok(await c.button(f).isDisabled()); console.log('   seen:', name, '→ Approve is off:', await f.locator('.warn').last().innerText()); continue; }
+        if (what === 'plan') { await f.getByText('no longer waiting for a decision').waitFor(); assert.ok(await c.button(f).isDisabled()); console.log('   seen:', name, '→ Approve is off:', await f.locator('.warn').last().innerText()); continue; }
         // The question itself is still on the surface, so it can be answered, in plain words.
         const from = mark(); await c.button(f).click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
         assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); console.log('   seen:', name, '→', inbox(from)[0]); continue;
@@ -360,29 +310,26 @@ try {
     assert.match(JSON.stringify(await cc.tool(boss, 'read_surface', { items: ['a'] })), /mine/);
   });
 
-  await step('a component that throws, one that loops and one that fails only on file data: the user goes on, and the conductor hears where', async () => {
+  await step('a component that throws, and one that fails only on file data: the user goes on, and the conductor hears where', async () => {
     fs.mkdirSync(path.join(cc.root, 'data'), { recursive: true }); execFileSync('git', ['init', '-q', path.join(cc.root, 'data')]); await cc.api('POST', '/api/projects/external', { name: 'data', path: path.join(cc.root, 'data') });
     const file = path.join(cc.root, 'data/rows.json'); fs.writeFileSync(file, '[{"n":"one"}]');
-    const sid = await session('fail-demo', []); const f = await open('fail-demo');
+    const sid = await session('fail-demo', [1, 2].map(() => slow(MARKER, ['Sorry.']))); const f = await open('fail-demo'); const notice = f.getByText("This part doesn't work right now. The conductor has been told.");
     const body = (effect, draw = '') => `import { useEffect } from 'react';\nexport default function Rows({ data }) {\n  useEffect(() => { ${effect} }, [data]);\n  return <p>rows: {data.rows.map((r) => r.n${draw}).join()}</p>;\n}`;
     const send = (source) => update(sid, { components: { Rows: source } });
     const problems = (v) => (v.structured ?? v).problems.join('\n');
+    const reminded = async (from, words) => { const x = await until('the message', () => inbox(from).find((m) => m.startsWith(MARKER))); assert.match(x, words); await sleep(300); await idle(sid); return x; };
     assert.equal(problems(await update(sid, { items: { r: { kind: 'rows', files: { rows: { project: 'data', path: 'rows.json' } } }, q: store }, components: { Rows: body('') } })), '');
     await f.getByText('rows: one').waitFor();
-    const thrown = problems(await send(body("throw new Error('broken on purpose');"))); assert.match(thrown, /Rows\.tsx:3.*broken on purpose/); console.log('   seen, throws:', thrown); await f.getByText('rows: one').waitFor();
-    const told = async (words) => until('the conductor to hear of it', async () => { const p = problems(await update(sid, QUIET)); return words.test(p) && p; });
+    let from = mark(); await send(body("throw new Error('broken on purpose');")); await notice.waitFor(); console.log('   seen, throws:', await reminded(from, /Rows\.tsx:3.*broken on purpose/));
+    await f.getByLabel('Files').click(); assert.ok(await f.getByLabel('Files').isChecked(), 'the neighbour works'); await shot('failed');
     // Data that the drawing cannot take: the workshop finds it, and the page keeps the content that worked.
     await send(body('', '.toUpperCase()')); await f.getByText('rows: ONE').waitFor();
-    fs.writeFileSync(file, '[{"n":5}]'); console.log('   seen, bad file data:', await told(/toUpperCase/)); await f.getByText('rows: ONE').waitFor();
+    fs.writeFileSync(file, '[{"n":5}]'); console.log('   seen, bad file data:', await until('the conductor to hear of it', async () => { const p = problems(await update(sid, QUIET)); return /toUpperCase/.test(p) && p; })); await f.getByText('rows: ONE').waitFor();
     fs.writeFileSync(file, '[{"n":"two"}]'); await f.getByText('rows: TWO').waitFor();
     // Data that only an effect cannot take: nothing but the page can find it.
     await send(body("if (data.rows[0].n === 'bad') throw new Error('effect on data');")); await f.getByText('rows: two').waitFor();
-    fs.writeFileSync(file, '[{"n":"bad"}]'); console.log('   seen, bad data in an effect:', await told(/effect on data/)); await f.getByText('This part is not ready yet').waitFor();
+    from = mark(); fs.writeFileSync(file, '[{"n":"bad"}]'); await notice.waitFor(); console.log('   seen, bad data in an effect:', await reminded(from, /effect on data/));
     fs.writeFileSync(file, '[{"n":"good"}]'); await f.getByText('rows: good').waitFor();
-    await f.getByLabel('Files').click(); assert.ok(await f.getByLabel('Files').isChecked(), 'the neighbour works');
-    const hung = problems(await send(body('for (;;) {}'))); console.log('   seen, loops:', hung); assert.match(hung, /did not finish drawing/); // this page is frozen now, as the user's would be
-    const again = await open('fail-demo'); await again.getByText('rows: good').waitFor();
-    await assert.rejects(send(body('for (;;) {}')), /gets another try/);
   });
 
   await step('a choice is made, changed, noted and sent with the keyboard alone', async () => {
@@ -392,7 +339,7 @@ try {
     const seen = []; const key = async (k) => { await page.keyboard.press(k); seen.push(`${k}: ${await focused()}`); };
     await key('Tab'); await key('Space'); assert.ok(await f.getByLabel('SQLite').isChecked());
     await key('ArrowDown'); assert.ok(await f.getByLabel('Files').isChecked() && !(await f.getByLabel('SQLite').isChecked()), 'an arrow moves the pick'); 
-    await key('Tab'); await key('Tab'); assert.equal(await focused(), 'Note on Which store?'); await page.keyboard.type('for now');
+    await key('Tab'); assert.equal(await focused(), 'Your own words on Which store?'); await page.keyboard.type('for now');
     await f.getByLabel('Unit').focus(); await key('Space'); await key('Tab'); await key('Space'); await key('Space'); assert.ok(await f.getByLabel('Unit').isChecked() && !(await f.getByLabel('End to end').isChecked()));
     const from = mark(); await f.getByLabel('Message to the conductor').focus(); await page.keyboard.press('Control+Enter');
     await until('the answers', () => inbox(from).length); console.log('   seen:', seen.join(' | '), '→', inbox(from)[0]);
@@ -419,27 +366,10 @@ try {
   });
 
   part = 4;
-  await step('a plain-text question is shown only by a choice of its own turn, whether or not the turn said that nothing changes', async () => {
-    const tests = { ...store, data: { ...store.data, prompt: 'Which tests?' } };
-    const sid = await session('text-demo', [slow('OPEN', ['Look there.']), turn('NOTE', ['I checked it, the reader is slow. Want me to rewrite it?']), slow('LINE', ['Which store do you prefer, SQLite or files?']),
-      slow('SHOW', ['Which store?']), turn('wake-callback', ['Noted.']), ...[1, 2].map(() => slow(MARKER, ['Sorry.']))], // each is played once
-    { does: { OPEN: { items: { t: tests } }, LINE: QUIET, SHOW: { items: { q: store } } } });
-    acts.push(...[1, 2].map(() => ({ on: MARKER, sid, input: QUIET })));
-    const f = await open('text-demo');
-    await f.say('OPEN'); await f.getByText('Which tests?').waitFor(); await idle(sid);
-    for (const say of ['NOTE please look at the reader', 'LINE']) {
-      const from = mark(); await f.say(say);
-      assert.match(await until('the reminder', () => inbox(from).find((x) => x.startsWith(MARKER))), /ended on a question/); await idle(sid);
-    }
-    await f.say('SHOW'); await f.getByText('Which store?').first().waitFor(); await idle(sid);
-    const from = mark(); await chat(sid, wake);
-    await until('the wake-up', () => inbox(from).length); await idle(sid); await sleep(1500);
-    assert.equal(inbox(from).length, 1);
-  });
-
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
-    await session('quiet-demo', [turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { 'from the dialog': { items: { c: compare, q: store } } } });
+    await session('quiet-demo', [slow('HELLO', ['Hi.']), turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { HELLO: QUIET, 'from the dialog': { items: { c: compare, q: store } } } });
     const f = await open('quiet-demo', { width: 390, height: 844 });
+    await f.say('HELLO'); await until('the first turn', () => inbox().includes('HELLO')); await sleep(300); await until('it to end', async () => (await cc.api('GET', '/api/instances')).every((x) => x.status !== 'turn'));
     const from = mark();
     await f.say('START');
     await f.getByText('The last turn ended without an update here.').waitFor();
@@ -471,7 +401,7 @@ export default function Gauge({ data }) {
   return <div className="text-primary"><Button onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>{open && <Part id="value">${word} {data.value}{ran && ' for sure'}</Part>}
     <Table data={{ columns: [{ id: 'n', label: 'N' }], rows: data.rows }} /></div>;
 }`;
-  await step('a component with state, live data and another inside; a broken change leaves the page as it was, an endless one a newly opened page usable', async () => {
+  await step('a component with state, live data and another inside; a broken change leaves the page as it was', async () => {
     fs.mkdirSync(path.join(cc.root, 'other'), { recursive: true }); execFileSync('git', ['init', '-q', path.join(cc.root, 'other')]);
     await cc.api('POST', '/api/projects/external', { name: 'other', path: path.join(cc.root, 'other') });
     const rows = path.join(cc.root, 'other/rows.json'); fs.writeFileSync(rows, JSON.stringify([{ id: 'a', n: 'first row' }]));
@@ -485,13 +415,6 @@ export default function Gauge({ data }) {
     await assert.rejects(update(sid, { components: { Gauge: gauge('at').replace('return <div', 'data.nope.x; return <div') } }), /Gauge\.tsx:10/);
     await update(sid, { components: { Gauge: gauge('now') } });
     await f.getByRole('button', { name: 'Show' }).click(); await f.getByText('now 7 for sure').waitFor();
-    await page.goto('about:blank'); // the page that would freeze is another one
-    await until('no page to be open', async () => { const r = await cc.tool(sid, 'read_surface', {}); return (r.structured ?? r).page === 'closed'; });
-    await update(sid, { components: { Gauge: gauge('never').replace('setRan(true);', 'for (;;) {}') } });
-    await show('#plugin/code-surface/?s=gauge-demo'); await sleep(9000);
-    const again = await open('gauge-demo');
-    await again.getByText('now 7 for sure').waitFor(); await again.getByText('neighbour').waitFor();
-    assert.match(JSON.stringify(await update(sid, QUIET)), /did not finish drawing/);
   });
 
   await step('a component is offered, saved by the user, and used on a surface of another session', async () => {

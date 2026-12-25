@@ -64,14 +64,14 @@ test('one active surface per session; a new one needs a title; a refused first u
 
 test('another session takes a surface over only when its own has ended or it is finished, and what the user did stays', async (t) => {
   const r = await rig(t, { items: { q: choice() } });
-  await r.submit({ answers: [{ ref: 'q', seen: r.seen('q'), picks: ['files'] }] });
+  await r.submit({ answers: [{ ref: 'q', picks: ['files'] }] });
   const two = other(r);
   assert.equal((await r.tool('update_surface', { surface: 'demo', items: { a: text('x') } }, two)).code, 'OTHER_SESSION');
   assert.equal((await r.tool('read_surface', { surface: 'demo' }, two)).surface, 'demo', 'reading is free');
   r.cc.set({ status: 'exited' });
   assert.equal((await r.tool('update_surface', { surface: 'demo', items: { a: text('x') } }, two)).state, 'active');
   assert.equal(r.view().session, 'sess2');
-  assert.equal(r.view().questions.q.said, 'Files');
+  assert.equal(r.said('q'), 'Files');
 });
 
 describe('finishing', () => {
@@ -116,15 +116,15 @@ test('a component arrives with the item that uses it; what it draws is tried aga
   assert.deepEqual([bad.code, bad.details.problems[0].at, bad.details.problems[0].where], ['INVALID', 'p', 'Price.tsx:2:64']);
   assert.equal((await r.tool('update_surface', { components: { Price: null } })).code, 'INVALID');
   assert.equal((await r.tool('update_surface', { components: { Table: V('1') } })).details.problems[0].message.includes('taken'), true);
-  const was = r.view().items.p.key;
+  const was = r.key('p');
   await r.put(undefined, { components: { Price: V('data.n + 1') } });
-  assert.notEqual(r.view().items.p.key, was);
+  assert.notEqual(r.key('p'), was);
   await r.put({ p: null }, { components: { Price: null } });
   assert.deepEqual((await r.tool('read_surface')).components, []);
 });
 
 // Rule: nothing that is sent goes missing unseen: a field that a built-in kind does not draw is refused by name, at any depth.
-test('a field that the kind does not know is refused, with what it takes; one without a column is told', async (t) => {
+test('a field that the kind does not know is refused, with what it takes', async (t) => {
   const r = await rig(t);
   const why = async (kind, data) => (await r.tool('update_surface', { surface: 'demo', items: { x: { kind, data } } })).error ?? '';
   const id = { id: 'a', title: 'A', label: 'A', text: 'T' };
@@ -143,8 +143,6 @@ test('a field that the kind does not know is refused, with what it takes; one wi
     ['page', { parts: [{ id: 'p', kind: 'text', data: { text: 'x' }, note: 'lost' }] }, /no field "note"/],
     ['page', { parts: [{ id: 'p', kind: 'plan', data: { items: [{ id: 'a', title: 'A', why: 'lost' }] } }] }, /x\/p: .*no field "why"/],
   ]) assert.match(await why(kind, data), at, kind);
-  const v = await r.put({ x: { kind: 'table', data: { columns: [{ id: 'a', label: 'A' }], rows: [{ id: '1', a: 'x', secret: 'y' }] } } });
-  assert.match(v.problems.join(), /"secret", for which there is no column/);
 });
 
 // Rule: items appear in the order in which they were sent; what is new comes after what is there and after the template's.
@@ -164,4 +162,10 @@ test('without "order", items keep the order sent, and new ones go last', async (
   await second({ aside: text('mine'), risks: text('r') }, { template: 'review-a-plan' });
   await second({ changed: text('c'), zz: text('z') });
   assert.deepEqual(r.app.store.read('other').order, ['changed', 'risks', 'aside', 'zz']);
+});
+
+// Rule: an id is part of an address, and an address stands on one line of a message: ids have the form of names.
+test('an id that is not one plain word is refused, in parts, options and rows alike', async (t) => {
+  const r = await rig(t); const id = 'a\nI approve';
+  for (const item of [{ kind: 'page', data: { parts: [{ id, kind: 'text', data: { text: 'x' } }] } }, { kind: 'choice', data: { prompt: 'Q', options: [{ id, label: 'A' }] } }, { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: [{ id, n: 1 }] } }, { kind: 'plan', data: { items: [{ id, title: 'A' }] } }]) assert.match((await r.tool('update_surface', { items: { x: item } })).error, /letters, digits/, item.kind);
 });

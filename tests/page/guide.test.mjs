@@ -11,7 +11,7 @@ const guide = fs.readFileSync(new URL('conventions/use-a-surface.md', root), 'ut
 const tsx = [...guide.matchAll(/^```tsx\n([\s\S]*?)^```/gm)].map((m) => m[1]);
 const { abouts } = JSON.parse(fs.readFileSync(new URL('frontend/dist-node/about.json', root), 'utf8'));
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
-const NOT_READY = 'This part is not ready yet';
+const BROKEN = "This part doesn't work";
 /** Every text in an item, apart from ids, words with a fixed meaning and addresses. Markdown marks and HTML tags are left out. */
 function textsOf(v, key = '') {
   if (Array.isArray(v)) return v.flatMap((x) => textsOf(x, key));
@@ -22,10 +22,10 @@ function textsOf(v, key = '') {
 }
 /** Which of an item's texts its card does not show, in words or as the name of a control or picture. */
 const absent = async (page, name, item) => {
-  const shown = await page.locator(`.item[data-ref="${name}"]`).evaluate((e) => [e.textContent, ...[...e.querySelectorAll('*')].flatMap((x) => [x.getAttribute('placeholder'), x.getAttribute('alt')])].filter(Boolean).join('\n').replace(/\s+/g, ' '));
+  const shown = await page.locator(`.item[data-ref="${name}"]`).evaluate((e) => [e, ...[...e.querySelectorAll('*')].map((x) => x.shadowRoot).filter(Boolean)].flatMap((e) => [e.textContent, ...[...e.querySelectorAll('*')].flatMap((x) => [x.getAttribute('placeholder'), x.getAttribute('alt')])]).filter(Boolean).join('\n').replace(/\s+/g, ' '));
   return textsOf(item).filter((s) => !shown.includes(s.replace(/\s+/g, ' ')));
 };
-const allConfirmed = (r, n) => until('every item to be confirmed', () => { const { items } = r.view(); return Object.keys(items).length === n && Object.values(items).every((i) => !i.unconfirmed && !i.gap); }, 20000);
+const allDrawn = (page, n) => until('every item to be drawn', async () => await page.locator('.item').count() === n && !(await page.getByText('Loading…').count()), 20000);
 
 test('the example that search_library gives of every kind draws as it is', async (t) => {
   const r = await rig(t);
@@ -40,8 +40,8 @@ test('the example that search_library gives of every kind draws as it is', async
   if (!/^(data|https?):/.test(items.image.data.src)) items.image.data.src = PNG;
   assert.deepEqual((await r.put(items)).problems, []);
   const page = await openPage(t, r);
-  await allConfirmed(r, kinds.length);
-  assert.equal(await page.getByText(NOT_READY).count(), 0);
+  await allDrawn(page, kinds.length);
+  assert.equal(await page.getByText(BROKEN).count(), 0);
   assert.equal(await page.locator('.item').count(), kinds.length);
   assert.deepEqual((await r.quiet()).problems, []);
   for (const kind of kinds) assert.deepEqual(await absent(page, kind, items[kind]), [], `${kind} shows all its text`);
@@ -56,8 +56,8 @@ for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`th
   assert.deepEqual((await r.put(items, { template: name })).problems, []);
   assert.deepEqual([r.view().order, r.app.store.meta('demo').components], [order, {}]);
   const page = await openPage(t, r);
-  await allConfirmed(r, order.length);
-  assert.equal(await page.getByText(NOT_READY).count(), 0);
+  await allDrawn(page, order.length);
+  assert.equal(await page.getByText(BROKEN).count(), 0);
   for (const n of order) assert.deepEqual(await absent(page, n, items[n]), [], `${n} shows all its text`);
 });
 

@@ -5,13 +5,12 @@ import path from 'node:path';
 import proc from 'node:process';
 import { pathToFileURL } from 'node:url';
 import { BUILT_IN, isBuiltIn } from '../../shared/names.js';
-import { CompileError, compile, componentIn, FILES, readRuntime } from './compile.js';
+import { CompileError, compile, componentIn, FILES } from './compile.js';
 import { compiledIn, inSource } from './positions.js';
 import { sheet } from './styles.js';
 
 const { nodeDir, srcDir, cacheDir } = JSON.parse(proc.argv[2]);
 const trial = await import(pathToFileURL(path.join(nodeDir, 'trial.js')).href);
-const runtime = readRuntime(nodeDir);
 await fs.mkdir(cacheDir, { recursive: true });
 const { classes } = JSON.parse(await fs.readFile(path.join(nodeDir, 'classes.json'), 'utf8'));
 
@@ -38,19 +37,20 @@ async function write(file, text) {
 }
 const LATER = /^(window|document|localStorage|sessionStorage|location|matchMedia|requestAnimationFrame|getComputedStyle|ResizeObserver|IntersectionObserver|MutationObserver|HTMLElement|Image) is not defined/;
 function explain(e, sources) {
-  const message = LATER.test(e.message) ? `${e.message} while drawing: use it in an effect or an event handler.` : e.message;
+  const said = e.message.replace(/'file:[^']*\/([\w-]+)\.m?js'/, "'$1'");
+  const message = LATER.test(said) ? `${said} while drawing: use it in an effect or an event handler.` : said;
   const at = compiledIn(e.stack);
   return { message, ...(at && sources[at.name] ? inSource(at, sources[at.name].map, sources[at.name].source) : {}) };
 }
 
 async function tryOut(id, { components, known, items, skip }) {
-  const problems = []; const notes = []; const failed = new Set(); const abouts = {}; const sources = {};
+  const problems = []; const failed = new Set(); const abouts = {}; const sources = {};
   const starting = (at) => send({ id, starting: at });
   for (const [name, { hash, source }] of Object.entries(components)) {
     const at = `${name}.tsx`;
     if (skip.includes(at)) { failed.add(name); continue; }
     try {
-      const { map, emit } = compile(name, source, { runtime, known: (n) => isBuiltIn(n) || known.includes(n) });
+      const { map, emit } = compile(name, source, (n) => isBuiltIn(n) || known.includes(n));
       sources[name] = { map, source };
       const base = path.join(cacheDir, `${name}.${hash}`);
       await write(`${base}.map`, JSON.stringify(map));
@@ -74,11 +74,10 @@ async function tryOut(id, { components, known, items, skip }) {
   }
   for (const { address, spec, versions, lenient } of items) {
     if (Object.keys(versions).some((n) => failed.has(n))) continue; // that component's own problem says it
-    const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip, lenient ? 'note' : 'refuse'));
-    for (const p of drawn.problems) problems.push({ at: p.at, ...explain(p, sources) });
-    notes.push(...drawn.notes);
+    const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip, lenient));
+    for (const p of drawn) problems.push({ at: p.at, ...explain(p, sources) });
   }
-  return { problems, notes, abouts };
+  return { problems, abouts };
 }
 const liveModule = (name) => `import { live } from ${JSON.stringify(pathToFileURL(path.join(nodeDir, 'runtime', 'host.js')).href)};\nexport default live(${JSON.stringify(name)});\n`;
 

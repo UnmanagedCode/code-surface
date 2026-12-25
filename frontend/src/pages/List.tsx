@@ -5,7 +5,7 @@ export function List({ go }: { go: (name: string) => void }) {
   const [list, setList] = useState<{ surfaces: Row[]; unreadable: string[] } | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    document.title = 'Surfaces';
+    document.title = 'Code Surface';
     const look = () => { if (!document.hidden) fetch('api/surfaces').then((r) => r.json()).then((v) => { setList(v); setFailed(false); }, () => setFailed(true)); };
     look();
     const timer = setInterval(look, 5000);
@@ -17,12 +17,12 @@ export function List({ go }: { go: (name: string) => void }) {
       <span className="min-w-0 flex-1 basis-48"><strong className="block font-semibold [overflow-wrap:anywhere]">{s.title}</strong><span className="text-sm text-muted-foreground">{new Date(s.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span>
       {s.waits && <Tag tone="ok">Waits for you</Tag>}{!s.finished && !s.running && <Tag tone="warn">Session not running</Tag>}</a></li>)}</ul></section> : null);
   return <main className="h-full overflow-y-auto p-4"><div className="mx-auto max-w-2xl">
-    <h1 className="text-xl font-semibold">Surfaces</h1>
+    <h1 className="text-xl font-semibold">Code Surface</h1>
     <p className="mt-1 text-sm text-muted-foreground">Ask a conductor to “use a surface for this” and it opens one here.</p>
     {failed && <p role="alert" className="mt-4 rounded-lg bg-muted px-3 py-2 text-sm">The plugin cannot be reached. Trying again.</p>}
     {list && !list.surfaces.length && <p className="mt-6">There are none yet.</p>}
     <Group title="Active" rows={list?.surfaces.filter((s) => !s.finished) ?? []} />
     <Group title="Finished" rows={list?.surfaces.filter((s) => s.finished) ?? []} />
-    {!!list?.unreadable.length && <p className="mt-6 text-sm text-muted-foreground">Not readable by this version of the plugin, and left as they are: {list.unreadable.join(', ')}</p>}
+    {!!list?.unreadable.length && <p className="mt-6 text-sm text-muted-foreground">Not readable, and left as they are: {list.unreadable.join(', ')}</p>}
   </div></main>;
 }

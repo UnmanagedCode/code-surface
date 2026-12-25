@@ -65,7 +65,6 @@
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
   .comment-btn.on { @apply text-primary opacity-100; }
   .comment-btn > svg { @apply pointer-events-none size-4; }
-  .free { isolation: isolate; } /* its z-indexes count only inside it */
   .md > :first-child { margin-top: 0; }
   .md > :last-child { margin-bottom: 0; }
   .md, .free {
@@ -85,4 +84,4 @@
   .pointing main, .pointing main * { cursor: crosshair !important; }
   .pointing main [data-ref]:hover { outline: 2px solid var(--primary); outline-offset: 2px; }
 }
-@media (max-width: 720px) { .part textarea, .part input { font-size: 16px; } }
+@media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

@@ -1,8 +1,8 @@
 // Loads a JavaScript library from the web for one component. A download that fails shows in that component and nowhere else.
 import { useContext, useEffect, useReducer, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
-import { Gate } from '@/runtime/host';
-import { released } from '@/state/press';
+import { OnScreen } from '@/runtime/host';
+import { post } from '@/state/api';
 
 type Options = { global?: string; styles?: string | string[] };
 type Entry = { state: 'loading' | 'ready' | 'failed'; lib?: any; done: Promise<void> };
@@ -41,7 +41,7 @@ function start(key: string, url: string, { global, styles }: Options, attempt: n
  * sets one. `status` is what to show meanwhile, and says so when the download failed; it is null once `lib` is there.
  */
 export function useLibrary<T = any>(url: string, options: Options = {}): { lib: T | null; status: ReactNode } {
-  const gate = useContext(Gate);
+  const item = useContext(OnScreen);
   const key = JSON.stringify([url, options.global, options.styles]);
   const [attempt, again] = useReducer((n: number) => n + 1, 0);
   const [, draw] = useReducer((n: number) => n + 1, 0);
@@ -50,12 +50,8 @@ export function useLibrary<T = any>(url: string, options: Options = {}): { lib: 
     let e = entries.get(key);
     if (e?.state === 'ready') return undefined;
     if (!e || e.state === 'failed') { e = start(key, url, options, attempt); draw(); }
-    const wait = gate?.wait();
-    const arrived = async () => { await released(); await wait?.go(); if (on) draw(); wait?.done(); };
-    e.done.then(arrived, (err) => {
-      gate?.note(`${url} could not be loaded: ${err instanceof Error ? err.message : err}`);
-      return arrived(); // without the library it is still a drawing that works
-    });
+    const arrived = () => { if (on) draw(); };
+    e.done.then(arrived, (err) => { void post('note', { at: item?.name, message: `${url} could not be loaded: ${err instanceof Error ? err.message : err}` }).catch(() => {}); arrived(); });
     return () => { on = false; };
   }, [key, attempt]);
   const e = entries.get(key);

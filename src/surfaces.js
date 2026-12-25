@@ -218,14 +218,14 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       const lines = what ? [
         `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`, ...faults,
         what === 'plan' ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
-          : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
+          : 'Present the question again on the surface as a "choice" with the same question text, then end your turn and wait.',
       ] : broken.length ? [...faults, 'Correct it with update_surface now.']
         : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
       t.reminded = true;
       if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
       try { await sendAsPlugin(t.sid, [MARKER, ...lines, 'Do nothing else for this message.'].join('\n')); } catch (e) {
         giveUp(`${why} ${e.code === 'UNSURE' ? 'The reminder may not have arrived' : 'The reminder could not be sent'}: ${e.message}`);
-        if (e.code !== 'UNSURE') return;
+        if (e.code !== 'UNSURE') { t.reminded = false; return; } // it starts no turn
       }
       if (ask) update(s, (st) => { st.remindedAsk = ask.toolUseId; });
     }).catch((e) => console.error('a reminder failed:', e.message));

@@ -33,13 +33,13 @@ const answering = (r, fn) => { const got = { n: 0 }; r.cc.hooks.http = (req) => 
 for (const [what, answer] of Object.entries({
   'refused by the tool, which is a 200': { body: { ok: false, code: 'OVERAGE_STOPPED_UNARMED', reason: 'the limit is reached' } },
   'refused by a cc that does not know the argument': { status: 400, body: { ok: false, code: 'ARGS_INVALID', reason: 'the limit is reached' } },
-})) test(`a reminder that was ${what}: the page says so, nothing goes out another way, and the question is reminded about later`, async (t) => {
+})) test(`a reminder that was ${what}: the page says so, nothing goes out another way, and the next turn is reminded`, async (t) => {
   const r = await started(t); const got = answering(r, () => answer);
   await r.cc.turn(r.quiet, () => r.cc.ask([STORE]));
   await until('the notice', () => /could not be sent.*the limit is reached/.test(r.view().notice?.message)); await settle();
   assert.equal(got.n, 1); assert.deepEqual(r.cc.prompts(), []);
   r.cc.hooks.http = null;
-  await r.cc.wake(r.quiet); await settle(); await r.cc.wake(r.quiet); await reminded(r);
+  await r.cc.wake(r.quiet); await reminded(r);
   assert.match(r.cc.prompts()[0], /ended on a question/);
 });
 test('a reminder that cc does not confirm in time is not sent again; the page says that it may not have arrived', async (t) => {

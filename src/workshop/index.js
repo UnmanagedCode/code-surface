@@ -15,6 +15,8 @@ export class WorkshopError extends Error {}
  */
 export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs = 20_000, startMs = 30_000, idleMs = 60_000, entry = CHILD }) {
   let child = null; // {proc, ready, current, ended}
+  let starting = null; // a child that is not ready yet
+  let closed = false;
   let last = Promise.resolve();
   let nextId = 1;
   let idle = null;
@@ -32,13 +34,14 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
   }
 
   async function ready() {
+    if (closed) throw new WorkshopError('The plugin is stopping, so this was not tried out.');
     if (child) return child;
-    const c = start();
+    const c = starting = start();
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { c.kill(); }, startMs);
       c.onMessage = (m) => { if (m.ready) { clearTimeout(timer); resolve(); } };
       c.onEnd = (why) => { clearTimeout(timer); reject(new WorkshopError(`The process that tries out components did not start (${why}). ${c.stderr}`.trim())); };
-    });
+    }).finally(() => { starting = null; });
     child = c;
     return c;
   }
@@ -86,8 +89,8 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
         skip.push(r.at); problems.push({ at: r.at, message: WHY[r.stopped] ?? WHY.exit });
       }
     } finally {
-      idle = setTimeout(() => child?.kill(), idleMs);
-      idle.unref();
+      if (!closed) idle = setTimeout(() => child?.kill(), idleMs);
+      idle?.unref();
     }
   }
   const queue = (job, args) => { const p = last.then(() => run(job, args)); last = p.catch(() => {}); return p; };
@@ -101,6 +104,7 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
     /** Writes the stylesheet for a page with these component sources to `file` in the cache. */
     styles: ({ file, sources }) => queue('styles', { file, sources }),
     pid: () => child?.proc.pid ?? null,
-    close() { clearTimeout(idle); child?.kill(); },
+    /** For good: a job that runs or waits is refused, and starts no other child. */
+    close() { closed = true; clearTimeout(idle); child?.kill(); starting?.kill(); },
   };
 }

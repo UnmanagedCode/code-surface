@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { WorkshopError } from '../../src/workshop/index.js';
 import { built, draw, shop, versions } from './shop.mjs';
 
@@ -117,4 +118,18 @@ test('The stylesheet holds the classes of a component beside those of the shippe
   await w.styles({ file: 'page.css', sources: [`<p className="mt-[37px] text-primary">`] });
   const css = fs.readFileSync(path.join(w.cacheDir, 'page.css'), 'utf8');
   assert.match(css, /37px/); assert.match(css, /\.inline-flex/);
+});
+
+// Rule: closing is final. A job that runs, waits or is still starting its child ends with an error, and no process stays behind.
+for (const [when, before] of [['its child is starting', async () => {}], ['jobs run and wait', async (w) => { await fine(w); }]]) test(`Closed while ${when}, the workshop refuses the jobs and leaves no process`, async (t) => {
+  const w = shop(t); await before(w);
+  const jobs = Promise.allSettled([1, 2].map((n) => draw(w, 'Counter', `${GOOD}\n// ${n}`, { from: 1 })));
+  await new Promise((r) => { setTimeout(r, 5); });
+  w.close();
+  const ended = await jobs;
+  assert.deepEqual(ended.map((e) => e.reason instanceof WorkshopError), [true, true]);
+  await assert.rejects(fine(w), /stopping/);
+  await new Promise((r) => { setTimeout(r, 300); });
+  const mine = () => execFileSync('ps', ['-eo', 'stat,args'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(w.cacheDir) && !l.startsWith('Z'));
+  assert.deepEqual(mine(), []);
 });

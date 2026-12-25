@@ -14,7 +14,8 @@ reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
 | `src/mcpTools.js` | The four tools and who may call them |
 | `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
-| `src/surfaces.js` | Following sessions, plan blocks, the end-of-turn check, reminders, submits, the state sent to the page |
+| `src/surfaces.js` | Following sessions, plan blocks, the end-of-turn check, reminders, submits |
+| `src/view.js` | The state sent to the page |
 | `src/message.js`, `src/blocks.js` | The text of a submit; reading `surface` blocks |
 | `src/files.js` | Files that items name, local and on other Systems |
 | `src/library.js` | Lookup, proposals, saving |

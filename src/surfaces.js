@@ -2,14 +2,15 @@
 import { EventEmitter } from 'node:events';
 import { itemOf, keyAt } from '../shared/names.js';
 import { readBlocks } from './blocks.js';
-import { hash, isObject, keysOf, markedOf, questionsOf, titlesOf } from './items.js';
+import { isObject, keysOf, markedOf, questionsOf, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, questionIndex, rejectText, said } from './message.js';
 import { refusal } from './refusals.js';
 import { problemLine } from './updates.js';
+import { createView } from './view.js';
 import { placeIn } from './workshop/positions.js';
 
 export const MARKER = '[Surface app: automatic message, not from the user]';
-const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
+export const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
 const isAsk = (ev) => (ev.kind === 'plan_request' || (ev.kind === 'user_question' && Array.isArray(ev.questions))) && !ev.parentToolUseId;
 const isPlan = (ev) => ev.kind === 'plan_request';
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
@@ -297,36 +298,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
     return { ok: true, text: message };
   }
 
-  // ── For the page ──
-  function view(s) {
-    const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
-    const done = finished(s); const plans = {};
-    for (const [item, key] of Object.entries(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, onlyText: st.plan.onlyText, key, decided: !!st.plan.decided,
-      problem: done ? DECIDED[st.plan.decided] ?? 'This plan was not decided here.' : t?.live || !row ? planProblem(st, keys, row, t?.ask, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
-    const problem = done ? null
-      : !link.isOpen() ? 'Reconnecting to code-conductor.'
-      : !t ? (st.openedAt ? 'Another surface is following this session.' : null)
-      : !row ? `The conductor session of this surface is not running. To go on, ask a conductor to continue the surface "${s}".` : null;
-    return {
-      name: s, title: surface.title, session: surface.session, order: surface.order,
-      items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
-      // When each item was sent, beside the items: in them it would draw an item again that is still the same.
-      sentAt: Object.fromEntries([...store.records(s)].map(([n, r]) => [n, r.at])), needs: needs(s),
-      answered: st.answered ?? {}, plans, finished: done, proposals: store.proposals(s).map(proposalView), problem, css: updates.ready(s),
-      sent: done ? null : st.sent ?? null, notice: st.notice ?? null,
-    };
-  }
-  /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
-  function shown(s, name, item) {
-    const { kind, title, data, waiting, absent, sources } = item;
-    return { kind, title, data, keys: keysNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
-  }
-  /** A template's example items are drawn as the parts of one page. */
-  function proposalView(p) {
-    const spec = !p.example ? null : p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
-    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
-      parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
-  }
+  const view = createView({ store, updates, link, tracked, finished, allKeys, keysNow, planProblem, needs });
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {

@@ -9,10 +9,10 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { turn } from './fake.mjs';
 import { bars, block } from './samples.mjs';
-import { bootScratch, until } from './scratch.mjs';
+import { MARKER } from '../src/reminders.js';
+import { bootScratch, frameOf, sleep, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
-const MARKER = '[Surface app: automatic message, not from the user]';
 const QUIET = { no_change: true };
 const wake = '[[cc:wake-callback]] A worker finished its turn.';
 const planItem = (title) => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps.', items: [{ id: 'one', title, verified: true, basis: 'Ran it' }, { id: 'two', title: 'Switch the reader', text: 'Behind a flag.' }] } });
@@ -20,7 +20,6 @@ const store = { kind: 'choice', data: { prompt: 'Which store?', options: [{ id: 
 const ASK = [{ question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite', description: '' }, { label: 'Files', description: '' }] }];
 const compare = { kind: 'compare', title: 'Where to keep the data', data: { criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'sqlite', title: 'SQLite', summary: 'One file.', recommended: true, values: { speed: 'Fast' }, pros: ['Transactions'] }, { id: 'files', title: 'JSON files', values: { speed: 'Slow above 10k rows' }, cons: ['No transactions'] }] } };
 const text = (t) => ({ kind: 'text', data: { text: t } });
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const cc = await bootScratch({ ccSrc, basePath: process.env.CC_BASE_PATH ?? '', log: console.log });
 const browser = await chromium.launch();
@@ -38,14 +37,13 @@ const acting = setInterval(() => {
 }, 25);
 try {
   const update = (sid, input) => cc.tool(sid, 'update_surface', input);
-  const sidOf = async (row) => row.sessionId ?? until('a session id', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
   const rowOf = async (sid) => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid);
   // What reached the CLI after `from`: prompt texts and mode changes, in order.
   const inbox = (from = 0) => cc.received().slice(from).flatMap((l) => (promptOf(l) !== null ? [promptOf(l)] : l.request?.subtype === 'set_permission_mode' ? [`mode:${l.request.mode}`] : []));
   const mark = () => cc.received().length;
   /** A conductor with a surface, which has the strip and the bar unless `bare`. `does`: words in a prompt → the update the session makes in the turn it starts. */
   async function session(name, turns, { mode, does = {}, row, first = {}, bare = false } = {}) {
-    const sid = await sidOf(row ?? await cc.conductor(turns, { mode }));
+    const sid = await cc.sidOf(row ?? await cc.conductor(turns, { mode }));
     if (name) await update(sid, { surface: name, title: name, ...first, items: { ...(bare ? {} : bars), ...first.items } });
     acts.push(...Object.entries(does).map(([on, input]) => ({ on, sid, input })));
     return sid;
@@ -56,7 +54,6 @@ try {
     page = await ctx.newPage(); page.setDefaultTimeout(12000);
     await page.goto(`${cc.url}/${address}`);
   }
-  const frameOf = () => until('the plugin\'s frame', () => page.frames().find((f) => f !== page.mainFrame() && new URL(f.url(), 'http://x').pathname.endsWith('/plugins/code-surface/')));
   async function ready(frame) {
     await frame.locator('[data-dock] footer').waitFor();
     frame.say = async (t) => { await frame.getByLabel('Message to the conductor').fill(t); await frame.getByRole('button', { name: 'Send', exact: true }).click(); };
@@ -64,7 +61,7 @@ try {
   }
   async function open(name, viewport, bare = false) {
     await show(`#plugin/code-surface/?s=${name}`, viewport);
-    const f = bare ? await frameOf() : await ready(await frameOf());
+    const f = bare ? await frameOf(page) : await ready(await frameOf(page));
     await until('the session to be followed', async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name)?.running);
     return f;
   }
@@ -225,7 +222,7 @@ try {
     await show('');
     await page.getByRole('button', { name: 'Switch app' }).first().click();
     await page.locator('[data-app-id=code-surface]').click();
-    const frame = await frameOf();
+    const frame = await frameOf(page);
     await frame.getByRole('heading', { name: 'Code Surface' }).waitFor(); await shot('list');
     await frame.getByText('From the list').click();
     const f = await ready(frame); await f.getByText('first').waitFor();
@@ -492,7 +489,7 @@ export default function Verdict({ data }) {
   /** Opens the surface as its link in the session's chat does: with that session selected in cc. */
   async function openFrom(sid, name, viewport) {
     await show(`#session=${sid}`, viewport); await page.locator('textarea').first().waitFor();
-    await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); return frameOf();
+    await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); return frameOf(page);
   }
 
   await step('a surface of two buttons only: a press reaches the conductor once and alone, and its update replaces the surface', async () => {
@@ -545,7 +542,7 @@ export default function Verdict({ data }) {
       if (size === 'phone') await page.getByRole('button', { name: 'Close plugin' }).click(); else { await page.getByRole('button', { name: 'Switch app' }).last().click(); await page.getByRole('menuitemradio', { name: 'Conductor' }).click(); }
       await page.locator('textarea').first().waitFor(); if (size === 'phone') await page.getByRole('button', { name: 'Open sidebar' }).first().click();
       await page.getByRole('button', { name: 'Switch app' }).first().click(); await page.locator('[data-app-id=code-surface]').click();
-      const list = await frameOf(); await list.getByRole('heading', { name: 'Code Surface' }).waitFor(); await sleep(300); await shot(`list-finished-${size}`);
+      const list = await frameOf(page); await list.getByRole('heading', { name: 'Code Surface' }).waitFor(); await sleep(300); await shot(`list-finished-${size}`);
       await list.getByRole('button', { name: `Reopen ${name}` }).click(); await list.getByRole('button', { name: `Reopen ${name}` }).waitFor({ state: 'detached' });
       await list.getByText(name).click(); await list.getByRole('button', { name: 'Yes', exact: true }).click(); await list.getByText('and it went on').waitFor();
     }
@@ -559,7 +556,7 @@ export default function Verdict({ data }) {
       const name = `changed-${size}`; const sid = await session(name, [], { first: { items: { a: text('one'), f1: long, b: text('two'), f2: long, c: text('three') } } });
       const f = await open(name, viewport); await f.getByText('three').waitFor(); await sleep(300); assert.equal(await f.locator('.mark, .count').count(), 0, 'a first visit marks nothing');
       await f.goto('about:blank'); await update(sid, { items: { a: text('one now'), b: text('two now') } }); await update(sid, { items: { c: text('three now') } });
-      await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const g = await ready(await frameOf()); await until('the count', async () => await count(g, /changed\. Go/) === 3); await shot(`changed-${size}`);
+      await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const g = await ready(await frameOf(page)); await until('the count', async () => await count(g, /changed\. Go/) === 3); await shot(`changed-${size}`);
       for (const [words, left] of [['one now', 2], ['two now', 1], ['three now', 0]]) {
         await g.getByRole('button', { name: /changed\. Go/ }).click(); await until(`${words} to be in view`, () => g.getByText(words).evaluate((e) => { const b = e.getBoundingClientRect(); const m = document.querySelector('main').getBoundingClientRect(); return b.top >= m.top && b.bottom <= m.bottom; }));
         await until(`${left} to be left`, async () => await count(g, /changed\. Go/) === left);

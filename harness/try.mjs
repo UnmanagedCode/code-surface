@@ -4,26 +4,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
 import { components, deliveries, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
-import { bootScratch, until } from './scratch.mjs';
+import { bootScratch, frameOf, until } from './scratch.mjs';
 import { componentOf, kindOf } from '../shared/names.js';
 
 const [ccSrc, shots] = process.argv.slice(2);
+const looks = ['light', 'dark'].flatMap((scheme) => [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]].map(([size, viewport]) => ({ scheme, size, viewport })));
 const cc = await bootScratch({ ccSrc, log: console.log });
+const conductor = async (turns) => cc.sidOf(await cc.conductor(turns));
 let stopping = false;
 const stop = async (code = 0) => { if (stopping) return; stopping = true; await cc.close(); process.exit(code); };
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop());
 try {
-  const row = await cc.conductor([turn('START', [{ plan: PLAN_TEXT }]), ...['I approve', "I'd like to revise", ''].map((t) => turn(t, ['Noted.']))]);
-  const sid = row.sessionId ?? await until('the session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
+  const sid = await conductor([turn('START', [{ plan: PLAN_TEXT }]), ...['I approve', "I'd like to revise", ''].map((t) => turn(t, ['Noted.']))]);
   await cc.tool(sid, 'update_surface', { surface: 'pick-a-store', title: 'Pick a store', items, components });
   // Another session's, with nothing but one component of its own: no strip and no bar.
-  const second = await cc.conductor([turn('', ['Noted.'])]); const sid2 = second.sessionId ?? await until('the second session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === second.id)?.sessionId);
+  const sid2 = await conductor([turn('', ['Noted.'])]);
   await cc.tool(sid2, 'update_surface', { surface: 'ship-it', title: 'Ship it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }, components: { Verdict: VERDICT } });
   await cc.tool(sid, 'update_surface', { order: order.filter((n) => n !== 'plan') });
   // Every component that comes with the plugin, with its own example.
   const shipped = path.join(import.meta.dirname, '../library/components');
   const examples = fs.readdirSync(shipped).map((n) => [kindOf(n), JSON.parse(fs.readFileSync(path.join(shipped, n, 'component.json'), 'utf8')).example]).filter(([, example]) => example);
-  const fifth = await cc.conductor([turn('', ['Noted.'])]); const sid5 = fifth.sessionId ?? await until('the fifth session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === fifth.id)?.sessionId);
+  const sid5 = await conductor([turn('', ['Noted.'])]);
   await cc.tool(sid5, 'update_surface', { surface: 'components', title: 'Components', items: { top: { kind: 'top-strip' }, ...Object.fromEntries(examples.map(([kind, data]) => [kind, { kind, title: componentOf(kind), data }])), bar: { kind: 'message-bar' } } });
   const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
   const { chromium } = shots ? await import('playwright') : {};
@@ -32,10 +33,10 @@ try {
     fs.mkdirSync(shots, { recursive: true });
     const browser = await chromium.launch();
     try {
-      for (const scheme of ['light', 'dark']) for (const [size, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+      for (const { scheme, size, viewport } of looks) {
         const page = await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
         await page.goto(link);
-        const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));
+        const frame = await frameOf(page, 'pick-a-store');
         await frame.locator('[data-dock] footer').waitFor();
         if (scheme === 'light' && size === 'desktop') {
           await frame.getByLabel('Message to the conductor').fill('START'); await frame.getByRole('button', { name: 'Send', exact: true }).click();
@@ -52,7 +53,7 @@ try {
         await frame.getByRole('button', { name: 'Enlarge' }).click(); await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-diagram-large.png`) });
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=ship-it`);
-        const alone = await until('the second surface', () => page.frames().find((f) => f.url().includes('?s=ship-it') && f !== page.mainFrame()));
+        const alone = await frameOf(page, 'ship-it');
         await alone.getByRole('button', { name: 'Yes' }).waitFor(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, `${size}-${scheme}-own-canvas.png`) });
         await cc.tool(sid2, 'update_surface', { surface: 'ship-it', items: { ask: null } }); await alone.getByRole('button', { name: 'Yes' }).waitFor({ state: 'detached' });
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-empty.png`) });
@@ -62,11 +63,10 @@ try {
         await page.context().close();
       }
       // What waits and what changed, as the user finds it after an update that came while the page was closed.
-      const looks = ['light', 'dark'].flatMap((scheme) => [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]].map(([size, viewport]) => ({ scheme, size, viewport })));
-      const visit = async (l, name) => { await l.page.goto('about:blank'); await l.page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const f = await until(name, () => l.page.frames().find((x) => x.url().includes(`?s=${name}`) && x !== l.page.mainFrame())); await f.locator('.item').first().waitFor({ state: 'attached' }); await l.page.waitForTimeout(500); return f; };
-      const third = await cc.conductor([turn('START', [{ plan: release.planText }]), turn('', ['Noted.'])]); const sid3 = third.sessionId ?? await until('the third session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === third.id)?.sessionId);
+      const visit = async (l, name) => { await l.page.goto('about:blank'); await l.page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const f = await frameOf(l.page, name); await f.locator('.item').first().waitFor({ state: 'attached' }); await l.page.waitForTimeout(500); return f; };
+      const sid3 = await conductor([turn('START', [{ plan: release.planText }]), turn('', ['Noted.'])]);
       await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', items: release.before, order: release.order.filter((n) => release.before[n]) });
-      const fourth = await cc.conductor([turn('', ['Noted.'])]); const sid4 = fourth.sessionId ?? await until('the fourth session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === fourth.id)?.sessionId);
+      const sid4 = await conductor([turn('', ['Noted.'])]);
       await cc.tool(sid4, 'update_surface', { surface: 'deliveries', title: 'Release 4.2', items: deliveries.before, components: deliveries.components });
       await Promise.all(looks.map(async (l) => { l.page = await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, reducedMotion: 'reduce', isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage(); await visit(l, 'release'); await visit(l, 'deliveries'); }));
       const [starter] = looks; const start = await visit(starter, 'release'); await start.getByLabel('Message to the conductor').fill('START'); await start.getByRole('button', { name: 'Send', exact: true }).click();
@@ -87,7 +87,7 @@ try {
       }
       // What the user entered, after the conductor changed what it was about.
       const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); await page.goto(link);
-      const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));
+      const frame = await frameOf(page, 'pick-a-store');
       const risks = frame.locator('.item[data-ref=risks]'); await frame.getByLabel('JSON files', { exact: true }).click(); await frame.getByLabel('Tick Data loss').click();
       await frame.getByRole('button', { name: 'Comment on Lock-in' }).click(); await frame.getByLabel('Your comment on Lock-in').fill('Is that so bad? We could always export to files again.');
       const shoot = async (name, item) => { await item.evaluate((e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `phone-light-${name}.png`) }); };

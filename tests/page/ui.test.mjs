@@ -52,6 +52,18 @@ test('the components of @surface/ui work in light and in dark, and what is enter
   assert.deepEqual((await r.quiet()).problems, []);
 });
 
+// Pins: in Point mode a tap names an element and never uses it, also one that acts when it is pressed and not when it is clicked.
+test('pointing at a select or a tab comments on it, and neither opens nor switches it', async (t) => {
+  const r = await rig(t); await r.put({ s: { kind: 'seven' } }, { components: { Seven: SEVEN } });
+  const page = await openPage(t, r);
+  for (const [target, quote] of [[page.getByRole('combobox', { name: 'Store' }), 'Pick one'], [page.getByRole('tab', { name: 'Second' }), 'Second']]) {
+    await page.getByRole('button', { name: 'Point' }).click(); await target.click();
+    await page.getByLabel('Your comment', { exact: true }).fill('this one'); await page.getByText(`On “${quote}”`).waitFor();
+    assert.equal(await page.getByRole('listbox').count(), 0); await page.getByText('On the first').waitFor();
+    await page.getByRole('button', { name: 'Done' }).click();
+  }
+});
+
 // Pins: what the set is built on can be imported too, so the shown source of a component works as an agent's own.
 test('a component sent as the source that search_library shows looks and works like the original', async (t) => {
   const r = await rig(t);

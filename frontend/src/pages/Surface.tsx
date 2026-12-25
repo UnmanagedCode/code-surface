@@ -153,10 +153,11 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: setOnline }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });
     void start();
-    // Point mode: the next tap names the element under it instead of using it.
+    // Point mode: the next tap names the element under it instead of using it. Some elements are used by the press already, such as a select.
+    const points = (e: Event) => pointing.current && !(e.target as Element).closest('[data-ui], footer, .dialog, .top');
     const onClick = (e: MouseEvent) => {
       const target = e.composedPath()[0] as Element; // also inside free HTML
-      if (!pointing.current || (e.target as Element).closest('[data-ui], footer, .dialog, .top')) return;
+      if (!points(e)) return;
       const host = (e.target as Element).closest<HTMLElement>('[data-ref]');
       e.preventDefault(); e.stopPropagation();
       if (!host) return;
@@ -169,7 +170,7 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
     };
     // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.
     let pressed: Node | null = null;
-    const onDown = (e: PointerEvent) => { pressed = e.composedPath()[0] as Node; };
+    const onDown = (e: PointerEvent) => { pressed = e.composedPath()[0] as Node; if (points(e)) { e.preventDefault(); e.stopPropagation(); } };
     const onTap = (e: MouseEvent) => { if (e.detail && pressed && !pressed.isConnected) { e.preventDefault(); e.stopImmediatePropagation(); } };
     const quietly = (route: string, body: object = {}) => { post(route, body).catch(() => {}); };
     const beat = setInterval(() => quietly('page'), 30000); // the backend cannot see through cc's proxy whether this page is still there

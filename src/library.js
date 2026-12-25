@@ -5,10 +5,10 @@ import path from 'node:path';
 import { BUILT_IN, COMPONENT_RE, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/names.js';
 import { componentsIn, formProblems, hash, isObject } from './items.js';
 import { refusal } from './refusals.js';
-import { writeAtomic } from './store.js';
+import { readJson, writeAtomic } from './store.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
+import { toBuild } from './workshop/index.js';
 
-const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 /** A project name is also a directory name in the library. */
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
@@ -113,7 +113,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       const fail = () => refusal('INVALID', `Nothing was proposed.\n${problems.map((p) => `- ${p.where ?? p.at}: ${p.message}`).join('\n')}`, { problems });
       if (problems.length) throw fail();
       const versions = Object.fromEntries(Object.keys(sources).map((n) => [n, meta.components[n]]));
-      const build = Object.fromEntries(Object.entries(sources).map(([n, source]) => [n, { hash: versions[n], source }]));
+      const build = toBuild(versions, (n) => sources[n]);
       const known = Object.keys(meta.components);
       // A file without a default export draws no kind: it gives its parts to other components, and there is nothing to show of it.
       if (a.type === 'component' && !exportsOf(sources[name]).includes('default')) parts = exportsOf(sources[name]);

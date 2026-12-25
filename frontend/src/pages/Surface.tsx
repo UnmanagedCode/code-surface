@@ -7,6 +7,7 @@ import { Item } from '@/components/Item';
 import { Message } from '@/components/SendStatus';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { LINK } from '@/lib/link';
 import { cn } from '@/lib/utils';
 import { showList } from '@/state/actions';
 import { goodbye, pageId, post, setSurface } from '@/state/api';
@@ -100,7 +101,7 @@ export function Surface({ name }: { name: string }) {
   }, [name]);
 
   useEffect(() => { if (s.finished) setState({ point: false, pointed: null }); }, [s.finished]);
-  if (!ready) return failed ? <main className="mx-auto mt-[10vh] max-w-xl p-4"><p>{failed}</p><button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" onClick={showList}>All surfaces</button></main> : null;
+  if (!ready) return failed ? <main className="mx-auto mt-[10vh] max-w-xl p-4"><p>{failed}</p><button type="button" className={LINK} onClick={showList}>All surfaces</button></main> : null;
   return <div className={cn(s.point && 'pointing', s.finished && '[&_.comment-btn]:hidden')}>
     {/* `isolate` keeps whatever an item draws, at any z-index, below the page's own layers. */}
     <div ref={setCanvas} className="canvas isolate flex h-dvh flex-col">

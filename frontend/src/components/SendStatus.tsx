@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Docked } from './Dock';
 import { OnScreen } from '@/runtime/host';
 import { LINK } from '@/lib/link';
+import { clock } from '@/lib/time';
 import { dismiss, openSession, retry, useRefusals, type Standing } from '@/state/actions';
 import { getState, setState, useSurface } from '@/state/page';
 
@@ -47,7 +48,7 @@ export function SendStatus() {
     {problem && <Note>{problem}</Note>}
     {notice && <Notice message={notice.message} />}
     {refusals.map((r) => <Refusal key={r.id} r={r} />)}
-    {sent && <p className="text-sm text-muted-foreground" role="status">Sent {new Date(sent.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Waiting for the next update.</p>}
+    {sent && <p className="text-sm text-muted-foreground" role="status">Sent {clock(sent.at)}. Waiting for the next update.</p>}
   </div>;
 }
 

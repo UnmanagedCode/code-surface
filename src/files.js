@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { eachPart, formProblems, hash } from './items.js';
+import { toBuild } from './workshop/index.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const MB = 1024 * 1024;
@@ -204,7 +205,7 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
         } else if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
           const { components } = store.meta(s);
           versions = updates.versionsOf(next.item, components, (n) => store.componentSource(s, n, components[n]));
-          const build = Object.fromEntries(Object.entries(versions).map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) }]));
+          const build = toBuild(versions, (n, v) => store.componentSource(s, n, v));
           ({ problems } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions, lenient: next.whole }] }));
         } else if (bad.get(id)?.key === next.key && !problems.length) ({ problems } = bad.get(id));
         if (store.record(s, name) !== r) continue; // the conductor changed it meanwhile

@@ -5,6 +5,7 @@ import { COMPONENT_RE, isBuiltIn, NAME_RE, taken } from '../shared/names.js';
 import { componentsIn, formProblems, hash, plansOf } from './items.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
+import { toBuild } from './workshop/index.js';
 
 export function createUpdates({ store, workshop, cacheDir, files, library }) {
   const cached = (name, version, ext) => fs.existsSync(path.join(cacheDir, `${name}.${version}.${ext}`));
@@ -82,8 +83,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       if (!specs.has(name) && filledOf(name, v)?.waiting) continue;
       if (specs.has(name) || JSON.stringify(old?.components ?? {}) !== JSON.stringify(versions)) redraw.push({ name, item: v, spec, versions, waiting: !!filledOf(name, v)?.waiting });
     }
-    const build = {};
-    for (const name of new Set([...sources.keys(), ...redraw.flatMap((r) => Object.keys(r.versions))])) if (components[name]) build[name] = { hash: components[name], source: sourceOf(name) };
+    const build = toBuild(Object.fromEntries([...sources.keys(), ...redraw.flatMap((r) => Object.keys(r.versions))].filter((n) => components[n]).map((n) => [n, components[n]])), sourceOf);
     const draw = redraw.filter((r) => !r.waiting);
     if (problems.length) throw refused(problems);
     if (draw.length || Object.keys(build).length) {
@@ -130,7 +130,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     while (missing.length) {
       const now = new Map();
       for (const e of [...missing]) if (!now.has(e[0])) { now.set(e[0], e[1]); missing.splice(missing.indexOf(e), 1); }
-      const components = Object.fromEntries([...now].map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) ?? '' }]));
+      const components = toBuild(Object.fromEntries(now), (n, v) => store.componentSource(s, n, v) ?? '');
       problems.push(...Object.entries(components).filter(([, c]) => !c.source).map(([n]) => ({ at: `${n}.tsx`, message: 'Its source cannot be found.' })));
       problems.push(...(await workshop.tryOut({ components, known: store.versionsInUse(s).map(([n]) => n) })).problems);
     }

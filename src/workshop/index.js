@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'child.js');
 const START_MS = 30_000;
 
+/** Component versions, name → hash, as `components` of `tryOut`. */
+export const toBuild = (versions, sourceOf) => Object.fromEntries(Object.entries(versions).map(([name, hash]) => [name, { hash, source: sourceOf(name, hash) }]));
+
 export class WorkshopError extends Error {}
 
 /**

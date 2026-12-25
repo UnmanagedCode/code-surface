@@ -1,5 +1,7 @@
 // The frame of the built-in kinds: a border, a title, a comment button, and where its files came from.
 import { useContext, useState, type ReactNode } from 'react';
+import { LINK } from '@/lib/link';
+import { clock } from '@/lib/time';
 import { cn } from '@/lib/utils';
 import { Address, Framed, Marked } from '@/runtime/host';
 import { refresh } from '@/state/actions';
@@ -10,13 +12,12 @@ import { Mark } from './Mark';
 
 /** As wide as cc's own column, and a little in from the edges of the screen. */
 export const CARD = 'part mx-auto mt-3 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 md:w-[calc(100%-2rem)] md:p-4';
-const when = (t: number) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
   const [busy, setBusy] = useState(false);
   return <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
-    {list.map((s) => <span key={s.project + s.system}>{s.unreachable ? `${s.system} cannot be reached. ${s.at ? `Showing what was read at ${when(s.at)}.` : ''}` : `From ${s.project} on ${s.system}, read ${when(s.at)}`}</span>)}
-    <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
+    {list.map((s) => <span key={s.project + s.system}>{s.unreachable ? `${s.system} cannot be reached. ${s.at ? `Showing what was read at ${clock(s.at)}.` : ''}` : `From ${s.project} on ${s.system}, read ${clock(s.at)}`}</span>)}
+    <button type="button" className={LINK} disabled={busy} onClick={() => { setBusy(true); void refresh().finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
 }
 
 type Props = { title?: string; mark?: boolean; className?: string; children?: ReactNode };

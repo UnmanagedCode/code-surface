@@ -12,7 +12,7 @@ export function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 const writeJson = (file, v) => writeAtomic(file, `${JSON.stringify(v, null, 2)}\n`);
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 /** What `read` gives, or `none` when there is no such file or directory. Whatever else goes wrong is an error. */
 const ifThere = (read, none) => { try { return read(); } catch (e) { if (e.code === 'ENOENT') return none; throw e; } };
 const names = (dir) => ifThere(() => fs.readdirSync(dir), []);

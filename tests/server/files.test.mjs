@@ -208,3 +208,20 @@ test('a component of an agent that exports `fields` refuses others; one that doe
   assert.match((await put('strict', { n: 1, m: 2 })).error, /"data" has no field "m".*It takes "n"/); assert.equal((await put('strict', { n: 1 })).error, undefined); assert.equal((await put('loose', { n: 1, m: 2 })).error, undefined);
   assert.deepEqual((await r.put({ w: r.file('w.json', { kind: 'strict', data: { n: 1, m: 2 } }) })).problems, []);
 });
+
+test('an export called `fields` in another shape is refused once, on the component, with the shape it should have', async (t) => {
+  const r = await rig(t); const own = (fields) => ({ Own: `export const fields = ${fields};\nexport default ({ data }) => <p>{data.n}</p>;` });
+  const items = { x: { kind: 'own', data: { n: 1 } }, y: { kind: 'own', data: { n: 2 } } };
+  for (const odd of ["['name', 'size']", "'n'", '{ n: { label: 1 } }', '{ n: String }']) {
+    const v = await r.tool('update_surface', { items, components: own(odd) });
+    assert.equal(v.details?.problems.length, 1, `${odd}: ${v.error}`); assert.match(v.error, /Own\.tsx: .*"fields".*'text'/); assert.doesNotMatch(v.error, /"0"/);
+  }
+  assert.equal((await r.tool('update_surface', { items, components: own("{ n: 'text', more: [{ id: 'text', state: { one: ['a'] } }], own: 'any', on: 'flag' }") })).error, undefined);
+});
+
+test('after a restart, an update beside an item whose file was not read yet leaves that item its component', async (t) => {
+  const r = await world(t); await r.put({ w: r.file('w.json', { kind: 'timeline', data: { events: [{ id: 'a', title: 'A', at: '2026' }] } }) });
+  const used = () => Object.keys(r.app.store.record('demo', 'w').components); assert.deepEqual(used(), ['Timeline']);
+  await r.stop(); await r.boot(); await r.put({ y: text('beside') }); assert.deepEqual(used(), ['Timeline']);
+  await r.later(400); assert.deepEqual([shown(r, 'w').kind, used()], ['timeline', ['Timeline']]);
+});

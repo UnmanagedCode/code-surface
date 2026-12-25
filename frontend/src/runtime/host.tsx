@@ -19,8 +19,8 @@ export type Spec = { kind: string; data?: any; title?: string };
 
 /** The address of the element being drawn, such as "options" or "options/sqlite". */
 export const Address = createContext('');
-/** The address of a part that has its frame already, a title and a comment button: a `Card` at exactly that address draws none. */
-export const Framed = createContext<string | null>(null);
+/** The nearest entry of `parts`, which has its frame already: a title, if it gives one, and a comment button. A `Card` that would only repeat it draws none. */
+export const Framed = createContext<{ ref: string; title?: string } | null>(null);
 /** Whether what is drawn here has its ready-made marks: the nearest `Card` or `Part` around it says so. With none around, a `Card` or `Part` that an agent
  *  writes has them, and nothing else: not a text, nor a built-in kind. */
 export const Marked = createContext<boolean | undefined>(undefined);

@@ -55,11 +55,63 @@ test('a value put back to what it was is not sent; one that is emptied is, and s
   await at(page, 'Backup').selectOption('Yes'); await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], '"Backup" (x/backup): Yes');
 });
 
+/** The next send stays on its way until `reply` is called, with 'refuse' for one that cc does not take. */
+const hold = (r) => { let reply; r.cc.hooks.prompt = () => new Promise((done) => { reply = done; }); return { sending: () => until('the send to be on its way', () => reply), reply: (how) => { r.cc.hooks.prompt = null; reply(how); } }; };
+const queued = (page, n) => (n ? page.getByRole('button', { name: `${n} to send`, exact: true }).waitFor() : page.getByRole('button', { name: /to send$/ }).waitFor({ state: 'detached' }));
+
+describe('a value that is put back while its send is on its way is the last word', { concurrency: 4 }, () => {
+  const store = [{ id: 'store', label: 'Store', type: 'pick', options: ['SQLite', 'Files', 'Redis'], value: 'SQLite' }]; const shows = async (page, v) => assert.equal(await at(page, 'Store').inputValue(), v);
+  const begin = async (t) => { const r = await rig(t, { items: { x: form({}, store) } }); const page = await openPage(t, r); await at(page, 'Store').selectOption('Files'); return { r, page }; };
+  test('it is shown and queued, and goes out next', async (t) => {
+    const { r, page } = await begin(t); const h = hold(r); await page.send(); await h.sending();
+    await at(page, 'Store').selectOption('SQLite'); h.reply(); await sent(r); await queued(page, 1); await shows(page, 'SQLite');
+    await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], '"Store" (x/store): SQLite'); await queued(page, 0); await shows(page, 'SQLite');
+  });
+  test('also after an earlier send', async (t) => {
+    const { r, page } = await begin(t); await page.send(); await sent(r); await queued(page, 0);
+    await at(page, 'Store').selectOption('Redis'); const h = hold(r); await page.send(); await h.sending();
+    await at(page, 'Store').selectOption('Files'); h.reply(); await sent(r, 2); await queued(page, 1); await shows(page, 'Files');
+  });
+  test('also from another tab', async (t) => {
+    const { r, page } = await begin(t); const other = await openPage(t, r, { context: page.context() }); await until('the draft there', async () => await at(other, 'Store').inputValue() === 'Files');
+    const h = hold(r); await page.send(); await h.sending(); await at(other, 'Store').selectOption('SQLite'); await until('it here', async () => await at(page, 'Store').inputValue() === 'SQLite');
+    h.reply(); await sent(r); for (const p of [page, other]) { await queued(p, 1); await shows(p, 'SQLite'); }
+  });
+  test('put back and picked again, it is what was sent, and nothing is queued', async (t) => {
+    const { r, page } = await begin(t); const h = hold(r); await page.send(); await h.sending();
+    await at(page, 'Store').selectOption('SQLite'); await at(page, 'Store').selectOption('Files'); h.reply(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0); await shows(page, 'Files');
+  });
+  test('a refused send leaves it as it was before', async (t) => {
+    const { r, page } = await begin(t); const h = hold(r); await page.send(); await h.sending();
+    await at(page, 'Store').selectOption('SQLite'); h.reply('refuse'); await until('the refusal', () => page.getByRole('button', { name: 'Send', exact: true }).isVisible()); await queued(page, 0); await shows(page, 'SQLite'); assert.deepEqual(r.cc.prompts().length, 1);
+  });
+});
+
+test('of a value only spaces are nothing: they are not shown as one, and in place of a preset it goes out as emptied', async (t) => {
+  const r = await rig(t, { items: { x: form({ owner: { value: undefined } }) } }); const page = await openPage(t, r);
+  await at(page, 'Owner').pressSequentially('  '); assert.equal(await at(page, 'Owner').inputValue(), ''); await queued(page, 0);
+  await r.put({ x: form() }); await until('the preset', async () => await at(page, 'Owner').inputValue() === 'Kim');
+  await at(page, 'Owner').fill('   '); await queued(page, 1); assert.equal(await at(page, 'Owner').inputValue(), ''); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Owner" (x/owner): (empty)');
+});
+
 describe('what was sent ends', { concurrency: 4 }, () => {
   const change = async (t, items) => { const r = await rig(t); await r.put(typeof items === 'function' ? items(r) : items); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada'); await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); return { r, page, shows: (v) => until(`"${v}"`, async () => await at(page, 'Owner').inputValue() === v) }; };
   test('with an update that has another value', async (t) => { const { r, shows } = await change(t, { x: form() }); await r.put({ x: form({ owner: { value: 'Ada L.' } }) }); await shows('Ada L.'); });
   test('with the same item sent again: the conductor did not take it over', async (t) => { const { r, shows } = await change(t, { x: form() }); await r.put({ x: form() }); await shows('Kim'); });
   test('not with an update of another item', async (t) => { const { r, page } = await change(t, { x: form() }); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); });
+  test('not when only something beside it in the item changes, through its file or a new version of the component', async (t) => {
+    const both = (words, owner = 'Kim') => ({ kind: 'page', data: { parts: [{ id: 'w', kind: 'text', data: { text: words } }, { id: 'f', ...form({ owner: { value: owner } }) }] } });
+    const { r, page, shows } = await change(t, (x) => ({ x: x.file('page.json', both('one')) }));
+    r.file('page.json', both('two')); await page.getByText('two', { exact: true }).waitFor(); await shows('Ada');
+    const { source } = (await r.tool('search_library', { name: 'form' })).matches[0];
+    await r.put(undefined, { components: { Form: source.replace('Choose…', 'Pick one…') } }); await page.locator('option', { hasText: 'Pick one…' }).first().waitFor({ state: 'attached' }); await shows('Ada');
+    r.file('page.json', both('two', 'Bo')); await shows('Bo'); r.file('page.json', both('two')); await shows('Kim');
+  });
+  test('not when the preset had changed before it was sent', async (t) => {
+    const r = await rig(t); await r.put({ x: r.file('form.json', form()) }); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada');
+    r.file('form.json', form({ owner: { value: 'Bo' }, seats: { value: 7 } })); await until('the change', async () => await at(page, 'Seats').inputValue() === '7');
+    await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
+  });
   test('with a changed file, for good; not when the plugin starts again', async (t) => {
     const { r, page, shows } = await change(t, (x) => ({ x: x.file('form.json', form()) }));
     await r.stop(); await r.boot(r.app.port); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor({ timeout: 15000 }); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
@@ -70,10 +122,9 @@ describe('what was sent ends', { concurrency: 4 }, () => {
 
 test('what is typed on during a send stays whole in its field', async (t) => {
   const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada');
-  let go; r.cc.hooks.prompt = () => new Promise((done) => { go = done; }); await page.send(); await until('the send to be on its way', () => go);
-  await at(page, 'Owner').press('End'); await page.keyboard.type(' Lovelace'); go(); await sent(r);
+  const h = hold(r); await page.send(); await h.sending(); await at(page, 'Owner').press('End'); await page.keyboard.type(' Lovelace'); h.reply(); await sent(r);
   await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada Lovelace');
-  r.cc.hooks.prompt = null; await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], '"Owner" (x/owner): Ada Lovelace');
+  await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], '"Owner" (x/owner): Ada Lovelace');
 });
 
 test('a refused send leaves every value queued and shown', async (t) => {
@@ -88,12 +139,43 @@ test('what a field cannot show or offer is refused, with the field and what to s
   assert.match(await why({ type: 'color' }), /The field "f" has the "type" "color"\. It can be "text", "number", "slider", "date", "pick", "yes-no"/);
   for (const k of ['min', 'max', 'value']) assert.match(await why({ type: 'slider', min: 0, max: 10, value: 4, [k]: undefined }), new RegExp(`slider without "${k}"`));
   assert.match(await why({ type: 'slider', min: 0, max: 10, value: 11 }), /"value" 11, outside its range from 0 up to 10/);
-  assert.match(await why({ type: 'slider', min: 0, max: 1, value: 0.5 }), /cannot stand at: from 0 it goes in steps of 1/); assert.equal(await why({ type: 'slider', min: 0, max: 1, step: 0.1, value: 0.3 }), '');
+  assert.match(await why({ type: 'slider', min: 0, max: 1, value: 0.5 }), /from 0 it goes in steps of 1/); assert.equal(await why({ type: 'slider', min: 0, max: 1, step: 0.1, value: 0.3 }), '');
   assert.match(await why({ type: 'number', min: 3, max: 3 }), /not below its "max"/); assert.match(await why({ type: 'number', value: '4' }), /needs a number as "value", not "4"/); assert.match(await why({ type: 'number', step: 0 }), /above 0 as "step"/);
   assert.match(await why({ type: 'date', value: '2026-02-30' }), /needs a date such as/); assert.match(await why({ type: 'date', max: '2026-03-01', value: '2026-03-02' }), /outside its range up to 2026-03-01/);
   assert.match(await why({ type: 'pick' }), /needs "options"/); assert.match(await why({ type: 'pick', options: ['A', 'A'] }), /same option twice/); assert.match(await why({ type: 'pick', options: ['A', 'B'], value: 'C' }), /"C", which is not among its options "A", "B"/);
   assert.match(await why({ type: 'yes-no', value: 'yes' }), /needs true or false/); assert.match(await why({ type: 'text', value: { a: 1 } }), /needs text/);
   assert.match(await why({ type: 'text', placeholder: 'x' }), /no field "placeholder".*It takes/);
+});
+
+test('a field is refused what its type does not show, with the types that do', async (t) => {
+  const r = await rig(t); const why = async (f) => (await r.tool('update_surface', { items: { x: form({}, [{ id: 'f', label: 'F', ...f }]) } })).error ?? '';
+  for (const [f, types] of [[{ type: 'pick', options: ['A'], unit: 'ms' }, /"unit".*"number", "slider"/], [{ type: 'text', min: 1 }, /"min".*"number", "slider", "date"/], [{ type: 'number', options: ['A'] }, /"options".*"pick"/], [{ type: 'date', step: 2 }, /"step".*"number", "slider"/]]) assert.match(await why(f), types);
+});
+
+test('a typed value outside what the field asks for is said at the field, and can still be sent', async (t) => {
+  const r = await rig(t, { items: { x: form({}, [{ id: 'n', label: 'Seats', type: 'number', min: 10, max: 50, step: 5 }, { id: 'd', label: 'Start', type: 'date', min: '2026-03-01', max: '2026-03-31' }]) } }); const page = await openPage(t, r);
+  const said = async (label, words) => { await until(`${words}`, async () => words.test((await page.locator('main [role=status]').allInnerTexts()).join(''))); assert.equal(await at(page, label).getAttribute('aria-invalid'), 'true'); };
+  const fine = async () => { await until('nothing to say', async () => !(await page.locator('main [role=status]').allInnerTexts()).join('')); };
+  await at(page, 'Seats').fill('20'); await fine();
+  for (const [v, words] of [['5', /10/], ['55', /50/], ['22', /5.*10/]]) { await at(page, 'Seats').fill(v); await said('Seats', words); }
+  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Seats" (x/n): 22'); await at(page, 'Seats').fill('20'); await fine();
+  for (const [v, words] of [['2026-02-28', /2026-03-01/], ['2026-04-01', /2026-03-31/]]) { await at(page, 'Start').fill(v); await said('Start', words); }
+});
+
+test('a long unit leaves the control its width and stays in the card', async (t) => {
+  for (const unit of ['requests per second', 'x'.repeat(80)]) {
+    const r = await rig(t, { items: { x: form({}, [{ id: 's', label: 'Load', type: 'slider', min: 0, max: 10, value: 4, unit }, { id: 'n', label: 'Limit', type: 'number', unit }, { id: 'a', label: 'A', type: 'text' }, { id: 'b', label: 'B', type: 'text' }]) } });
+    for (const width of [390, 1280]) {
+      const page = await openPage(t, r, { width }); await at(page, 'Load').waitFor();
+      for (const label of ['Load', 'Limit']) assert.ok((await at(page, label).boundingBox()).width >= 100, `${label} at ${width} px`);
+      assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), `no sideways scrolling at ${width} px`);
+    }
+  }
+});
+
+test('on a finished surface its fields are off', async (t) => {
+  const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
+  for (const f of FIELDS) assert.ok(await at(page, f.label).isDisabled(), f.label);
 });
 
 test('a comment on a field goes out under its name; only the field that changed is marked', async (t) => {

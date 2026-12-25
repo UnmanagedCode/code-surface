@@ -20,10 +20,11 @@ function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
 }
 
 type Props = { title?: string; mark?: boolean; className?: string; children?: ReactNode };
-/** Who frames an element does so once: in `parts` the part has done it. */
+/** Who frames an element does so once: in `parts` the part has done it, and a `Card` without a title of its own would only repeat that. */
 export function Card({ mark: asked, ...rest }: Props) {
   const ref = useContext(Address); const around = useContext(Marked); const mark = asked ?? around ?? true;
-  return useContext(Framed) === ref ? <Marked.Provider value={mark}>{rest.children}</Marked.Provider> : <Frame {...rest} mark={mark} />;
+  const part = useContext(Framed);
+  return part?.ref === ref && (!rest.title || rest.title === part.title) ? <Marked.Provider value={mark}>{rest.children}</Marked.Provider> : <Frame {...rest} mark={mark} />;
 }
 function Frame({ title, mark, className, children }: Props) {
   const ref = useContext(Address);

@@ -51,7 +51,8 @@ export function set(section: Section, id: string, value: any) {
   notify();
 }
 export const setText = (text: string) => set('text', '', text || null);
-const filled = (v: unknown) => String(v ?? '').trim() !== '';
+/** Whether there is something to send in it. */
+export const filled = (v: unknown) => String(v ?? '').trim() !== '';
 /** Everything that a Send would carry. */
 export function pending(): Pending {
   if (current) return current;
@@ -68,7 +69,7 @@ export function pending(): Pending {
 }
 /** What was typed on after `was` had been sent; null when the text was edited in another way, or in the middle of a word. */
 const typedOn = (now: unknown, was: string) => { const more = String(now ?? '').startsWith(was) ? String(now).slice(was.length) : ''; return /^\s/.test(more) || (more && /\s$/.test(was)) ? more.trimStart() : null; };
-/** Clears what was sent, in any tab. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole, and so does a value (`stays`). */
+/** Clears what was sent, in any tab. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole, and so does a value that `useValues` keeps. */
 export function clearSent(sent: Pending) {
   for (const [section, id, rev, was] of [['text', '', sent.textRev, sent.text], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev, e.text ?? e.value]))] as [Section, string, string | undefined, string | undefined][]) {
     if (!rev) continue; // it was not sent
@@ -77,7 +78,7 @@ export function clearSent(sent: Pending) {
     if (!now) continue;
     if (now.rev === rev) { set(section, id, null); continue; }
     const part = section === 'comments' ? 'text' : 'value';
-    const more = typeof was === 'string' && !now.v.stays ? typedOn(section === 'text' ? now.v : now.v[part], was) : null;
+    const more = typeof was === 'string' && now.v.start === undefined ? typedOn(section === 'text' ? now.v : now.v[part], was) : null;
     if (more !== null) set(section, id, !more ? null : section === 'text' ? more : { ...now.v, [part]: more });
   }
 }

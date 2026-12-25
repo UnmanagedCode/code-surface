@@ -81,6 +81,8 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
       const old = store.record(s, name);
       const gone = Object.keys(old?.components ?? {}).filter((n) => !components[n]);
       if (gone.length && !specs.has(name)) problems.push({ at: `${gone[0]}.tsx`, message: `The item "${name}" still uses this component.` });
+      // What its file holds is not known now: the follower sees to its components once it is.
+      if (!specs.has(name) && filledOf(name, v)?.waiting) continue;
       if (specs.has(name) || JSON.stringify(old?.components ?? {}) !== JSON.stringify(versions)) redraw.push({ name, item: v, spec, versions, waiting: !!filledOf(name, v)?.waiting });
     }
     const build = {};

@@ -55,25 +55,37 @@ describe('each component', { concurrency: 4 }, () => {
     test(`${c.kind}: in the parts of a page it has one title, one comment button and no second frame`, async (t) => {
       const r = await rig(t); await r.put({ x: { kind: 'page', title: 'All of it', data: { parts: [{ id: 'a', ...item(c) }] } } });
       const page = await openPage(t, r); const x = page.locator('.item[data-ref=x]'); await x.getByRole('heading', { name: 'What we show' }).waitFor();
-      assert.deepEqual([await x.getByRole('heading', { name: 'What we show' }).count(), await page.getByRole('button', { name: 'Comment on What we show' }).count(), await page.locator('main section').count()], [1, 1, 1]);
+      assert.deepEqual([await x.getByRole('heading', { name: 'What we show' }).count(), await page.getByRole('button', { name: 'Comment on What we show' }).count(), await page.locator('main section[data-ref]').count()], [1, 1, 1]);
       assert.equal(await page.getByText("This part doesn't work").count(), 0);
     });
 
     test(`${c.kind}: its shown source, changed and sent under the same name, is what draws`, async (t) => {
       const r = await rig(t); await r.put({ x: item(c) });
       const { source } = (await r.tool('search_library', { name: c.kind })).matches[0];
+      assert.ok(source.includes(`export default function ${c.name}(`), `${c.name}.tsx must have "export default function ${c.name}(": this test puts its own version around it`);
       const own = `${source.replace(`export default function ${c.name}(`, 'function Shown(')}\nexport default (p) => <div><p>My own version</p><Shown {...p} /></div>;`;
       const page = await openPage(t, r); await page.getByRole('heading', { name: 'What we show' }).waitFor(); assert.equal(await page.getByText('My own version').count(), 0);
       assert.deepEqual((await r.put(undefined, { components: { [c.name]: own } })).problems, []);
       await page.getByText('My own version').waitFor(); await page.getByRole('heading', { name: 'What we show' }).waitFor();
     });
 
-    test(`${c.kind}: on a finished surface nothing in it can be changed`, async (t) => {
+    test(`${c.kind}: on a finished surface nothing in it puts anything in the queue`, async (t) => {
       const r = await rig(t); await r.put({ x: item(c) }); const page = await openPage(t, r);
       await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
-      assert.deepEqual(await page.locator('main :is(input, select, textarea):enabled').evaluateAll((l) => l.map((e) => e.outerHTML)), []);
+      // A control that only chooses what to look at may go on working, so each one is used.
+      const controls = page.locator('main :is(input, select, textarea, button, summary, [tabindex]):visible:enabled');
+      for (let i = 0; i < await controls.count(); i++) { await controls.nth(i).click(); for (const key of ['ArrowRight', 'ArrowDown', '1', 'Enter']) await page.keyboard.press(key); }
+      const queue = await page.evaluate(() => Object.keys(localStorage).filter((k) => /^code-surface:demo:(text|comments|answers|ticks|fields):/.test(k))); assert.deepEqual(queue, []);
     });
   }
+});
+
+test('in a part, a Card that repeats the part draws no frame, and one with a title of its own stays a card', async (t) => {
+  const r = await rig(t); const Two = `import { Card } from '@surface/kit';\nexport default ({ title }) => <><Card title={title}>the same</Card><Card>none</Card><Card title="Cost">12</Card><Card title="Risk">low</Card></>;`;
+  await r.put({ x: { kind: 'page', title: 'All', data: { parts: [{ id: 'a', kind: 'two', title: 'Part A' }, { id: 'b', kind: 'two' }] } } }, { components: { Two } });
+  const page = await openPage(t, r); await page.getByRole('heading', { name: 'Cost' }).first().waitFor();
+  assert.deepEqual(await page.locator('main section section').evaluateAll((l) => l.map((e) => e.querySelector('h2')?.textContent)), ['Cost', 'Risk', 'Cost', 'Risk']);
+  assert.equal(await page.getByRole('heading', { name: 'Part A' }).count(), 1);
 });
 
 test('a page with built-in kinds only asks for no compiled component, and for neither @surface/ui nor radix-ui', async (t) => {

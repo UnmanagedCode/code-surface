@@ -1,46 +1,63 @@
 // Values that a component shows and the user changes, such as a slider or the column of a card. A draft ends with its send, but
 // the page must go on showing what was sent until the conductor answers it: that is kept as a `ui` draft, `sent:<address>`.
-import { useContext } from 'react';
+import { useContext, useEffect } from 'react';
 import { Address } from '@/runtime/host';
 import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { enter as enterDraft, useKeys } from './entries';
-import { getState, useStable, useSurface, type ServerState } from './page';
+import { getState, useStable, useSurface } from './page';
 
-/** `at` and `key`: when the item had been sent, and its content key, before the value went out. */
-type Sent = { value: string; at?: number; key?: string };
+/** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer. */
+type Sent = { value: string; start: string; at?: number };
 const PREFIX = 'sent:';
 /** A draft without words is not sent, so an emptied field goes out in these. */
 const EMPTIED = '(empty)';
 const shown = (words: string) => (words === EMPTIED ? '' : words);
-const holds = (s: Sent | undefined, id: string, { items, sentAt }: Pick<ServerState, 'items' | 'sentAt'>) => { const name = itemOf(id); return !!s && !!items[name] && s.at === sentAt[name] && s.key === items[name].keys[name]; };
+/** What counts as nothing is what a send leaves out. */
+const text = (v: unknown) => (drafts.filled(v) ? String(v) : '');
+const sentAt = (id: string) => getState().sentAt[itemOf(id)];
+const holds = (s: Sent, id: string, start: string) => s.at === sentAt(id) && s.start === start;
+/** What shows at an address when nothing is queued for it. */
+const without = (id: string, start: string) => { const s: Sent | undefined = drafts.get('ui', PREFIX + id); return s && holds(s, id, start) ? shown(s.value) : start; };
 
-/** What of these fields the page goes on showing once they have gone out. Called before the send: an update may come before its reply. */
-export function sentValues(fields: { key: string; [k: string]: any }[]): () => void {
-  const { items, sentAt } = getState();
-  const all = fields.filter((f) => f.stays).map(({ key: id, value }): [string, Sent] => [PREFIX + id, { value, at: sentAt[itemOf(id)], key: items[itemOf(id)]?.keys[itemOf(id)] }]);
-  return () => { for (const [id, s] of all) drafts.set('ui', id, s); };
-}
-/** Ends what was sent on an item that is another one now. Content that is put back later does not bring it back. */
-export function endSent(next: ServerState) {
-  for (const [id, s] of Object.entries(drafts.all('ui'))) {
-    if (!id.startsWith(PREFIX)) continue;
-    const at = id.slice(PREFIX.length);
-    if (!next.items[itemOf(at)]?.waiting && !holds(s, at, next)) drafts.set('ui', id, null);
-  }
+/** Address → its `start` as last drawn: a file may have changed it since the draft was made. */
+const starts = new Map<string, string>();
+const here = (id: string) => `${getState().name}:${id}`;
+
+/** For these fields of a send; the result is called once they have gone out. Whatever the user chose in the meantime is their last word. */
+export function sentValues(fields: { key: string; rev: string; [k: string]: any }[]): () => void {
+  const all = fields.filter((f) => f.start !== undefined).map(({ key: id, rev: _, ...draft }) => {
+    const start = starts.get(here(id)) ?? draft.start;
+    return { id, draft, was: without(id, start), sent: { value: draft.value, start, at: sentAt(id) } as Sent };
+  });
+  return () => {
+    for (const { id, draft, was, sent } of all) {
+      const now = drafts.get('fields', id);
+      // Put back to what it was: that was no draft then, but it is one now that the other value has gone out. Unless another tab sent the same.
+      if (!now && drafts.get('ui', PREFIX + id)?.value !== sent.value) drafts.set('fields', id, { ...draft, value: was || EMPTIED });
+      if (now?.value === sent.value) drafts.set('fields', id, null);
+      drafts.set('ui', PREFIX + id, sent);
+    }
+  };
 }
 
 /** For components: see `@surface/kit`. */
 export function useValues() {
-  const own = useContext(Address); const keys = useKeys(own);
+  const own = useContext(Address); const keys = useKeys(own); const over = new Map<string, Sent>();
   useStable(drafts.subscribe, () => { const mine = (section: 'fields' | 'ui') => Object.entries(drafts.all(section)).filter(([id]) => itemOf(id.replace(PREFIX, '')) === itemOf(own)); return [mine('fields'), mine('ui')]; });
-  useSurface((s) => [s.sentAt[itemOf(own)], s.items[itemOf(own)]?.keys[itemOf(own)]]);
-  const without = (id: string, start: unknown) => { const s = drafts.get('ui', PREFIX + id); return holds(s, id, getState()) ? shown(s.value) : String(start ?? ''); };
+  const { online } = useSurface((s) => ({ online: s.online, at: s.sentAt[itemOf(own)] }));
+  // What was answered ends for good: data that is put back later does not bring it back. A page that is behind cannot tell.
+  useEffect(() => { for (const [id, s] of over) if (drafts.get('ui', PREFIX + id) === s) drafts.set('ui', PREFIX + id, null); });
   return {
-    valueOf: (id: string, start?: unknown): string => { const d = drafts.get('fields', id); return d ? shown(String(d.value)) : without(id, start); },
+    valueOf: (id: string, start?: unknown): string => {
+      const from = text(start); const d = drafts.get('fields', id); const s: Sent | undefined = drafts.get('ui', PREFIX + id);
+      starts.set(here(id), from);
+      if (online && s && !holds(s, id, from)) over.set(id, s);
+      return d && drafts.filled(d.value) ? shown(String(d.value)) : without(id, from);
+    },
     enter: (id: string, label: string, value: unknown, start?: unknown) => {
-      const words = String(value ?? '');
-      enterDraft('fields', id, words === without(id, start) ? null : { label, value: words || EMPTIED, stays: true }, keys);
+      const words = text(value); const from = text(start);
+      enterDraft('fields', id, words === without(id, from) ? null : { label, value: words || EMPTIED, start: from }, keys);
     },
   };
 }

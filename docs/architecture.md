@@ -21,9 +21,9 @@ user ◄────────────────────────
 | `src/store.js`, `src/items.js` | Storage; what an item is and what can be read from one |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Kind and component names, for server, page and workshop |
-| `shared/seen.js` | The fingerprint of an element that ties an input to the version it was made on, for server and page |
+| `shared/seen.js` | What became of the element an input was made on: the one check, for server and page |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `press.ts` holds changes back while the user presses; `gate.ts` watches a first try |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `press.ts` holds changes back while the user presses; `inputs.ts` stamps what is entered; `gate.ts` watches a first try |
 | `frontend/src/components/`, `pages/` | The built-in kinds; the list and the surface |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
 
@@ -36,17 +36,24 @@ user ◄────────────────────────
 - Items are keyed by name and drawn again only when they change, so scroll, focus and typed text stay. A new version of a component waits while a text field in that item has the focus; `useDraft` and `useKept` values survive it.
 - One active surface per session. Another session can take a surface over only when its own has ended or the surface is finished. Workers are refused.
 
-- **Nothing sent is dropped silently.** Each built-in kind exports the `fields` it draws. An item with any other field is refused with the names it could have had; an extra key in a table row is told to the conductor, and the row is shown.
+- **Nothing sent is dropped silently.** Each built-in kind exports the `fields` it draws. An item with any other field is refused with the names it could have had; an extra key in a table row is told to the conductor, and the row is shown. So is an unknown field in an item that a file holds as a whole, since its writer sees no refusal. A list or object where a kind takes any value is drawn in words (`words`, `runtime/data.ts`).
 - Items stand in the order they were sent, after those already there; with a template, after the template's. `order` overrides it.
 
 ### Input counts for what was on screen
-- The page stamps each answer, tick and field with the fingerprint (`seenAt`) of the element as it was drawn, and sends with every submit and save which version of each item it shows (`drawn`). The server compares both with what is open now (`unseenProblems`, `questionProblem`, `src/surfaces.js`; `save`, `src/library.js`) and refuses the whole submit on a difference.
-- The fingerprint covers the innermost part that holds the element, so a change to a neighbour does not matter. An agent-made component counts with its source.
-- Typed words are the user's own, as comments are, and are never refused: they go out with the label they were written under. What an agent-made component sets with `useDraft` is tied.
-- While a pointer or key is down, the page changes nothing (`released`, `state/press.ts`), so a press acts on what it began on.
+`shared/seen.js` decides this for server and page alike; nothing else compares versions of an element.
+
+1. **What is drawn.** The page notes which version of each item it has drawn (`onScreen`, `state/page.ts`), as it was sent. Components get a copy of the data (`own`, `runtime/data.ts`), so one that sorts it in place changes neither the note nor another part. While a pointer or key is down nothing on the page changes (`released`, `state/press.ts`).
+2. **What an input belongs to.** Each draft carries a stamp (`seenAt`) of its element in the version drawn when it was made: for words the element they stand at; for a tick in the built-in table its row, with title and columns; for anything else the whole part. An agent-made component counts with its source.
+3. **What is stale.** `judge` compares the stamp with a version: `same`, `changed` or `gone`. The same content sent again, or put back, is `same`, and a change elsewhere does not matter.
+4. **What is refused.** A pick, tick or value is tied: unless it is `same` it is not shown as made, a notice names it, and the server refuses it. So it does when the screen it was sent from showed another version of the element. A plan is decided only from a screen with the open version of its item, and an offer is saved only in the version shown.
+5. **What is marked.** Words the user typed (comments, text fields, an own answer without a pick) always go out, under the name they were written for. When their element is `changed` or `gone`, the line says so to the conductor (`MARK`, `src/message.js`), and the page says so to the user. Later typing does not renew the stamp.
+6. **What the user can do.** *Still right* stamps an input anew and takes its name from the screen; it is offered only where the page can tell what would go out. What is gone can only be discarded or, if typed, sent marked.
+7. **Nothing blocks the rest.** A refusal lists the drafts that caused it (`details.held`), and the page offers to send without them. A draft of the wrong form is put right or held by itself (`tidy`).
+
+Whether a text field counts as typed is seen from the page (`isTyped`, `state/inputs.ts`): a text field sets the value, or holds it. No component has to say so. `tests/page/inputs.test.mjs` tries each kind of input against each kind of change.
 
 ### Plans and answers
-- **A plan can be approved** only while the item shown is the one that came in that plan's own block and cc reports the plan as pending. cc checks neither, so the server reads cc afresh right before sending, and again between leaving plan mode and sending the approval. If that look or the send fails, it restores plan mode.
+- **A plan can be approved** only while the item shown has the content that came in that plan's own block and cc reports the plan as pending. cc checks neither, so the server reads cc afresh right before sending, and again between leaving plan mode and sending the approval. If that look or the send fails, it restores plan mode.
 - **Whether a choice was answered in chat is worked out, never recorded**: `askState` (`src/asks.js`) derives it from cc's events and the item as it is now, so it does not depend on what arrived first or whether the backend ran. `lookBack` (`src/surfaces.js`) reads older history for a question that is not in cc's snapshot.
 - An answer to a pending AskUserQuestion goes out in cc's own format, so cc pairs them. A choice belongs to it only if its `prompt` has the question's words (`questionIndex`, `src/message.js`). Any other answer names its own question.
 - **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. If cc does not confirm a send, the server looks for the message in the session's record; if it cannot tell, it says so and does not retry.
@@ -123,6 +130,7 @@ Drafts are in the browser's `localStorage`, under keys that start with `code-sur
 - Whether a message is the user's or cc's own is told by how it starts (`INJECTED`, `src/turns.js`).
 - History is read back a bounded number of pages (`LOOK_BACK_PAGES`, `src/surfaces.js`). An older question counts as never asked.
 - New data in a file is drawn in the workshop, but not tried in a browser first. A component that worked can still fail in an effect on such data: it then shows the neutral line and the conductor is told.
+- A pick in an agent-made component is dropped at any change of its part or source, since the page cannot tell what else in it mattered.
 - A field that an agent-made component does not draw is not noticed: only its own `check` can refuse it.
 - A long word without a break in a flex row of an agent-made component can stick out of its card, unless the component gives that child `min-width: 0`.
 - A component's plain `useState` is lost when its source changes.

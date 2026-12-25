@@ -46,6 +46,17 @@ try {
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
         await page.context().close();
       }
+      // What the user entered, after the conductor changed what it was about.
+      const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); await page.goto(link);
+      const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));
+      const risks = frame.locator('.item[data-ref=risks]'); await frame.getByLabel('JSON files', { exact: true }).click(); await frame.getByLabel('Tick Data loss').click();
+      await frame.getByRole('button', { name: 'Comment on Lock-in' }).click(); await frame.getByLabel('Your comment on Lock-in').fill('Is that so bad? We could always export to files again.');
+      const shoot = async (name, item) => { await item.evaluate((e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `phone-light-${name}.png`) }); };
+      await shoot('row-comment', risks);
+      const next = structuredClone(items); next.risks.data.rows[0].days = 5; next.risks.data.rows[1].name = 'Losing a day'; next.store.data.options[1].label = 'One file per day';
+      await cc.tool(sid, 'update_surface', { items: { risks: next.risks, store: next.store } }); await frame.getByText('It now reads').waitFor();
+      await shoot('changed-tick', risks); await shoot('changed-pick', frame.locator('.item[data-ref=store]'));
+      await frame.getByRole('button', { name: 'Send', exact: true }).click(); await frame.getByRole('alert').waitFor(); await shoot('refused', frame.locator('.item[data-ref=store]'));
     } finally { await browser.close(); }
     console.log(`pictures in ${shots}`);
     await stop();

@@ -280,6 +280,30 @@ try {
     await f.getByRole('button', { name: 'Send', exact: true }).click(); await f.getByText('second').waitFor();
   });
 
+  await step('a page folded into the side rail goes on: what is sent meanwhile is tried and there when it is unfolded, with the drafts', async () => {
+    const sid = await session('rail-demo', [], { first: { items: { a: text('before'), f: { kind: 'comment', data: { prompt: 'Why?' } } } } });
+    const f = await open('rail-demo'); await f.getByRole('textbox', { name: 'Why?', exact: true }).fill('because');
+    await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300);
+    const said = await update(sid, { components: { Beat: "import { useEffect, useState } from 'react';\nexport default () => { const [n, set] = useState(0); useEffect(() => { requestAnimationFrame(() => set(1)); }, []); return <p>beat {n}</p>; };" }, items: { a: text('after'), d: { kind: 'diagram', data: { mermaid: 'flowchart LR; One-->Two' } }, b: { kind: 'beat' } } });
+    const state = async () => (await (await fetch(`${cc.url}/plugins/code-surface/api/surfaces`)).json()).surfaces.length && Object.fromEntries(['d', 'b'].map((n) => [n, JSON.parse(fs.readFileSync(path.join(cc.dataDir, 'surfaces/rail-demo/items', `${n}.json`), 'utf8')).unconfirmed ? 'not tried' : 'tried']));
+    await sleep(7000); console.log('   seen, folded for 7 s:', JSON.stringify(await state()), 'problems:', JSON.stringify((said.structured ?? said).problems)); await shot('rail');
+    await page.getByRole('button', { name: 'Expand plugin dock' }).click();
+    await f.getByText('after').waitFor(); await f.getByText('beat 1').waitFor(); await f.locator('.diagram svg').waitFor();
+    assert.ok(await f.locator('.diagram svg').evaluate((s) => s.getBoundingClientRect().width > 100 && s.textContent.includes('Two')), 'the diagram has its size');
+    await until('both to be tried', async () => Object.values(await state()).every((v) => v === 'tried'));
+    assert.deepEqual((await update(sid, QUIET)).problems ?? [], []); assert.equal(await f.getByRole('textbox', { name: 'Why?', exact: true }).inputValue(), 'because');
+  });
+
+  await step("a whole item in a worker's file, with fields that its kind does not know, is shown, and the conductor is told", async () => {
+    const dir = path.join(cc.root, 'work'); fs.mkdirSync(dir); execFileSync('git', ['init', '-q', dir]); await cc.api('POST', '/api/projects/external', { name: 'work', path: dir });
+    const write = (title, more) => fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ kind: 'idea', data: { pitch: title, ...more } }));
+    const sid = await session('extra-demo', []); const f = await open('extra-demo'); const problems = (v) => (v.structured ?? v).problems.join('\n');
+    console.log('   seen, before the file is there:', problems(await update(sid, { items: { i: { file: { project: 'work', path: 'plan.json' } } } }))); await f.getByText('Waiting for a file to be written').waitFor();
+    write('First pitch', { owner: 'me', sections: [{ id: 'a', title: 'A', text: 'T', priority: 1 }] }); await f.getByText('First pitch').waitFor();
+    const told = await until('the conductor to hear of it', async () => { const p = problems(await update(sid, QUIET)); return /owner/.test(p) && /priority/.test(p) && p; }); console.log('   seen, with unknown fields:', told);
+    write('Second pitch', { owner: 'you' }); await f.getByText('Second pitch').waitFor();
+  });
+
   part = 3;
   await step('after a restart of cc, the plan approved before it is not taken for the plan of the next turn', async () => {
     const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],

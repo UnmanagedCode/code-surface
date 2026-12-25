@@ -17,17 +17,18 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet |
 | **Point**, then tap anything | A comment on that element |
-| **Enlarge** under a diagram | Shows it over the whole page, with zoom. In its card a wide diagram or table scrolls sideways |
+| **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
 | **Save** / **Not now** on a proposal | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
-| **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read: how each plan and question ended, and nothing to send. Closing the tab does not. What you had not sent is back after **Reopen** |
+| **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read: how each plan and question ended, and nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
-- Every answer, tick, decision and save counts only for the version that was on your screen. If that is no longer the open one, nothing at all is sent, the page says why, and the drafts stay. The same holds for a plan or question that was already decided, was overtaken by a chat message, or whose session has ended.
-- When something changes after you filled it in, it says so. **Still right** keeps your input for the new version. Words you typed always go out, under the label you wrote them for.
+- Every pick, tick, decision and save counts only for what was on your screen. If that is no longer what is open, nothing is sent, the page says why, and **Send without this** sends the rest. The same holds for a plan or question that was already decided, was overtaken by a chat message, or whose session has ended.
+- A pick or tick on something that changed since is no longer shown as made; a notice names it. **Still right** makes it again for what is there now, **Discard** drops it.
+- What you typed always goes out. If its subject changed or was removed since, the page tells you, and the message tells the conductor.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, the page shows a notice with a link to the session.
 - To go on with a surface whose session is gone, ask a new conductor to continue it by name.
 
@@ -68,6 +69,7 @@ Needs Node as in `engines` of [package.json](package.json), and network access f
 - It draws every item first. If one fails, or the plugin has a surface of that name, it says why and writes nothing.
 - It never changes the source. Pictures and files elsewhere are read from where they are, so keep the source directory while the surface shows them.
 - An answer or plan whose item was changed afterwards is not carried over; the output names it.
+- A field that its kind does not show is kept in the item; the output names it.
 
 ## Test
 

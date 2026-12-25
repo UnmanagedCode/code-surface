@@ -164,7 +164,7 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   /** The session says that nothing needs to change. While the backend is stopped it cannot. */
   r.quiet = async () => r.app.stopped || good(await r.tool('update_surface', { surface: 'demo', no_change: true }));
   /** A file outside the surface, and the item that shows it. */
-  r.file = (name, v) => { fs.writeFileSync(path.join(dir, name), typeof v === 'string' ? v : JSON.stringify(v)); return { file: { path: path.join(dir, name) } }; };
+  r.file = (name, v) => { fs.writeFileSync(path.join(dir, name), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v)); return { file: { path: path.join(dir, name) } }; };
   /** Writes an item while the backend is stopped, as an update shortly before the stop would have. */
   r.offline = (name, item) => createStore({ dataDir: r.data }).putItem('demo', name, { item, components: {} });
   r.stop = async () => { r.app.stopped = true; await r.app.close(); };

@@ -23,12 +23,14 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | **Save** / **Not now** on a proposal | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
-| **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read: how each plan and question ended, and nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |
+| **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
-- Every pick, tick, decision and save counts only for what was on your screen. If that is no longer what is open, nothing is sent, the page says why, and **Send without this** sends the rest. The same holds for a plan or question that was already decided, was overtaken by a chat message, or whose session has ended.
-- A pick or tick on something that changed since is no longer shown as made; a notice names it. **Still right** makes it again for what is there now, **Discard** drops it.
+- Every pick, tick, decision and save counts only for what was on your screen. If that has changed, nothing is sent, the page says why, and **Send without this** sends the rest.
+- A pick or tick on something that changed since is no longer shown as made; a notice names it. Make it again if it still holds, or **Discard** it.
 - What you typed always goes out. If its subject changed or was removed since, the page tells you, and the message tells the conductor.
+- A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
+- A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, the page shows a notice with a link to the session.
 - To go on with a surface whose session is gone, ask a new conductor to continue it by name.
 
@@ -70,6 +72,7 @@ Needs Node as in `engines` of [package.json](package.json), and network access f
 - It never changes the source. Pictures and files elsewhere are read from where they are, so keep the source directory while the surface shows them.
 - An answer or plan whose item was changed afterwards is not carried over; the output names it.
 - A field that its kind does not show is kept in the item; the output names it.
+- An item with an id that is not one word of letters, digits and `. _ : -` is refused; the output names it.
 
 ## Test
 

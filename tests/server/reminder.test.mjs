@@ -135,8 +135,9 @@ describe('a part that failed in the browser', { concurrency: 8 }, () => {
     const r = await rig(t, { items: { a: text('one') } });
     await fail(r); await fail(r); await reminded(r); await settle();
     assert.match(r.cc.prompts()[0], /does not work[^]*a: In the user's browser: x is null/);
+    await r.quiet(); r.cc.end(); await settle(); await fail(r); await settle(); assert.equal(r.cc.prompts().length, 1, 'a page opened later');
     const old = r.key('a');
-    await r.put({ a: text('two') }); r.cc.end(); await settle();
+    r.cc.echo('go'); await r.put({ a: text('two') }); r.cc.end(); await settle();
     await fail(r, { key: old }); await settle(); assert.equal(r.cc.prompts().length, 1, 'a page that is behind');
     await fail(r); await reminded(r, 2);
   });

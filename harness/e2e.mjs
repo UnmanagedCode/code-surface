@@ -50,7 +50,7 @@ try {
     acts.push(...Object.entries(does).map(([on, input]) => ({ on, sid, input })));
     return sid;
   }
-  const slow = (on, parts) => turn(on, parts, { delay_ms: 100 }); // leaves time for the session's update
+  const slow = (on, parts) => turn(on, parts, { delay_ms: 250 }); // before each line: a real turn ends only after its own update
   async function show(address, viewport = { width: 1280, height: 850 }) {
     const ctx = await browser.newContext({ viewport, hasTouch: viewport.width < 500, isMobile: viewport.width < 500 });
     page = await ctx.newPage(); page.setDefaultTimeout(12000);

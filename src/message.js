@@ -3,6 +3,8 @@
 // shared/userQuestionAnswers.ts): it recognises its own wording and pairs it with the pending card.
 const squash = (s, fallback = '') => (typeof s === 'string' && s.trim() ? s : fallback).replace(/\s+/g, ' ').trim();
 const q = (s) => JSON.stringify(s);
+/** What came from outside, as words. */
+export const str = (v) => (v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).trim();
 
 /** Which of an AskUserQuestion's questions `prompt` is, or -1. */
 export const questionIndex = (questions, prompt) => questions.findIndex((x) => squash(x?.question) === squash(prompt));

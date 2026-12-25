@@ -5,6 +5,7 @@ conductor ── update_surface ─► POST /api/mcp ─► workshop draws it �
           ── plan with a ```surface block ─► cc /ws events ─┘                        │
 user ◄─────────────────────────────────────────────────────────────────────────────┤
      ── POST api/submit ─► checks against cc ─► /ws `mode` + `prompt` frames ─► conductor
+reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
 ```
 
 | Path | Holds |
@@ -94,7 +95,10 @@ At the end of a turn the server sends the conductor one message at most (`remind
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
-- Nothing is sent while cc waits on an ask that the surface shows: to cc a reminder is a user message and would settle it.
+- It goes out as the plugin's own message, not the user's: `POST <cc>/mcp/tools/send_prompt` with `{"sessionId": "<sessionId>", "text": "…", "plugin": "code-surface"}`. What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
+- cc goes on waiting on an ask after a reminder. So the server remembers which one it reminded about (`remindedAsk` in `state.json`), and applies only the other two rows to it from then on.
+- Nothing is sent while cc waits on an ask that the surface shows: the next step is the user's.
+- A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.
 - Nothing is sent once a new turn has started, after finishing, or before the first open.
 - A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the surface instead.
 
@@ -142,7 +146,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                 items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, the ask last reminded about, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped

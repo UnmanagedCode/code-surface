@@ -111,7 +111,7 @@ test('a message without the answer leaves the question open, as plain text', asy
   assert.equal(r.cc.prompts().at(-1), 'My answer to "Which store?" (q): Files');
 });
 
-test('criterion 10: cc\'s answer format carries only an answer to that very question; the one left unanswered stays open, as plain text', async (t) => {
+test('cc\'s answer format carries only an answer to that very question; the one left unanswered stays open, as plain text', async (t) => {
   const r = await rig(t);
   await r.cc.turn(() => r.put({ tests: choice('Which tests?', ['Unit', 'E2E']) })); await settle();
   await r.cc.turn(() => r.put({ store: choice() }), () => r.cc.ask([QUESTION])); await settle();
@@ -131,7 +131,7 @@ test('answers to the pending question and to another one go out together, each u
   assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"\n\nMy answer to "Which tests?" (tests): Unit');
 });
 
-test('criterion 3: a draft that already went out is left out of a later message, whichever tab sends it', async (t) => {
+test('a draft that already went out is left out of a later message, whichever tab sends it', async (t) => {
   const r = await rig(t);
   const c = { ref: 'a', label: 'A', text: 'slow', rev: 'r1' };
   const [one, two] = await Promise.all([r.submit({ text: 'hello', textRev: 'r0', comments: [c] }), r.submit({ text: 'hello', textRev: 'r0', comments: [c] })]);
@@ -202,7 +202,7 @@ test('an approval that cannot be delivered restores plan mode', async (t) => {
   assert.equal(r.cc.row.mode, 'plan');
 });
 
-test('criterion 11: a plan that is a part of another item is approved and sent back like any other, and refused when stale', async (t) => {
+test('a plan that is a part of another item is approved and sent back like any other, and refused when stale', async (t) => {
   const part = (title) => block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan(title).data }] } } } });
   const r = await rig(t);
   const show = async (title) => { r.cc.row.mode = 'plan'; let id; await r.cc.turn(() => { id = r.cc.plan(part(title)); }); await settle(); return (action) => r.submit({ plan: { action, toolUseId: id, item: 'p/steps' } }); };

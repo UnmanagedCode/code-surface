@@ -3,8 +3,9 @@ import { Md, Part } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Address } from '@/runtime/host';
+import { say } from '@/state/actions';
 import { post } from '@/state/api';
-import { setState, useSurface, type Proposal } from '@/state/page';
+import { useSurface, type Proposal } from '@/state/page';
 import { CARD } from './Card';
 import { ItemView } from './Item';
 
@@ -16,8 +17,8 @@ function Offer({ p, saved }: { p: Proposal; saved: (words: string) => void }) {
   const css = useSurface((s) => !!s.css);
   const [busy, setBusy] = useState(false); const [drawn, setDrawn] = useState(false);
   const act = (route: string) => {
-    setBusy(true); setState({ failure: null });
-    post(route, { id: p.id, hash: p.hash }).then(() => { if (route === 'save') saved(`Saved “${p.name}” for ${p.scope}.`); }, (e) => setState({ failure: { message: e.message } })).finally(() => setBusy(false));
+    setBusy(true); say(null);
+    post(route, { id: p.id, hash: p.hash }).then(() => { if (route === 'save') saved(`Saved “${p.name}” for ${p.scope}.`); }, (e) => say(e.message)).finally(() => setBusy(false));
   };
   const id = `proposal-${p.name.toLowerCase()}`;
   return <Part id={id} label={`Proposal: ${p.name}`} as="section" className={cn(CARD, 'proposal border-primary')}>

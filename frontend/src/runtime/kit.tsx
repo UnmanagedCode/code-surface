@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
 import { Address, Draw } from '@/runtime/host';
 import * as drafts from '@/state/drafts';
-import { queued, type Entry } from '@/state/actions';
+import { send as sendQueued, useQueued, type Entry } from '@/state/actions';
 import { useEntry, usePending } from '@/state/entries';
 import { getState, setState, useSurface as readSurface, type PageState } from '@/state/page';
 import { useComment } from '@/components/CommentBox';
@@ -23,7 +23,7 @@ export { Card } from '@/components/Card';
  *  Put it where the user presses. Without one on the surface, the page shows a refusal over its bottom edge. */
 export { SendStatus } from '@/components/SendStatus';
 /** `send()` sends everything queued as one message; `send((entry) => …)` only the entries of `useQueue` for which it returns true, and the rest stays queued.
- *  Resolves to whether it went; if not, all of it is still queued. To send one press at once, enter it with `useDraft` and call `send((e) => e.ref === ref)`. */
+ *  Resolves to whether it went; if not, all of it is still queued. For one press at once use the `send` that `useDraft` gives: a comment on the same element stays queued. */
 export { send } from '@/state/actions';
 /** `finish()` and `reopen()` the surface; `showList()` goes to the list of surfaces.
  *  `openSession(id)` opens a session's own page beside the surface: a worker's, or without `id` yours; `openSession(null)` closes it. */
@@ -35,11 +35,10 @@ export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read
 
 /** What the user entered and has not sent: `{ text, setText, entries }`. `text` is the message they are writing; it is also an entry, with the section "text".
  *  An entry is `{ section, key, ref, label, says, old, held, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
- *  `old`: that has changed since; `held`: it is why the last send was refused. */
+ *  `old`: that has changed since; `held`: it is why a send was refused. */
 export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[] } {
   const { text } = usePending();
-  readSurface((s) => [s.failure, s.finished, Object.values(s.items).map((i) => i.keys)]); // what `queued` judges by
-  return { text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: queued() };
+  return { text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: useQueued() };
 }
 
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
@@ -48,14 +47,15 @@ export const usePoint = (): [boolean, (on: boolean) => void] => [readSurface((s)
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 
-/** What the user enters, kept in the browser until it is sent: `[value, set]`; `set(null)` takes it back.
+/** What the user enters, kept in the browser until it is sent: `[value, set, send]`; `set(null)` takes it back.
+ *  `send()` sends this entry at once and alone, also right after `set`. Without it, the entry waits for a send of what is queued.
  *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
  *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
  *  Once sent it is gone: to stay on the page, a value must come back in the item's data. */
-export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
+export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
   if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
-  return [(value ?? fallback) as T, set];
+  return [(value ?? fallback) as T, set, () => sendQueued((e) => e.section === section && e.key === id)];
 }
 
 const kept = new Map<string, unknown>();

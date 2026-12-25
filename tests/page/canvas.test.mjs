@@ -1,8 +1,9 @@
 // Rule: a surface is empty. What is on it is what the conductor put there, drawn from edge to edge if it wants that; any
 // component can send, point, open the session and finish; and what goes wrong with a send is said even where no item says it.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
-import { rig as plain, settle, text, until } from '../rig.mjs';
+import { block, plan, rig as plain, settle, text, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
 
 const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
@@ -16,10 +17,15 @@ const alert = (page) => page.getByRole('alert');
 /** Two buttons that send at once, and one that sends all. `status`: it says itself what became of it. */
 const VERDICT = (status = true) => `import { send, SendStatus, useAddress, useDraft } from '@surface/kit';
 export default function Verdict() {
-  const ref = useAddress(); const [, enter] = useDraft('fields', ref);
-  const press = (value) => { enter({ label: 'Go on?', value }); send((e) => e.ref === ref); };
+  const [, enter, sendThis] = useDraft('fields', useAddress());
+  const press = (value) => { enter({ label: 'Go on?', value }); sendThis(); };
   return <div className="p-6" data-testid="verdict"><button onClick={() => press('Yes')}>Yes</button> <button onClick={() => press('No')}>No</button> <button onClick={send}>All</button>${status ? '<SendStatus />' : ''}</div>;
 }`;
+/** The one in the instructions, word for word. */
+const GUIDE_VERDICT = [...fs.readFileSync(new URL('../../conventions/use-a-surface.md', import.meta.url), 'utf8').matchAll(/```tsx\n([\s\S]*?)```/g)].map((m) => m[1]).find((s) => s.includes('function Verdict'));
+const ASK = `import { useAddress, useDraft } from '@surface/kit';
+export default function Ask({ data }) { const [, enter, sendThis] = useDraft('fields', useAddress());
+  return <button className="m-4 block" onClick={() => { enter({ label: data.q, value: 'Yes' }); sendThis(); }}>Yes to {data.q}</button>; }`;
 /** A row that a press ticks and sends at once. */
 const TICK = `import { Part, send, SendStatus, useAddress, useDraft } from '@surface/kit';
 function Go({ name }) { const ref = useAddress(); const [, tick] = useDraft('ticks', ref); const [, say] = useDraft('fields', ref + '/why');
@@ -117,6 +123,57 @@ for (const size of SIZES) {
     assert.deepEqual(r.cc.prompts().slice(was), ['"Go on?" (v): No']); assert.equal(await noteOf(page).inputValue(), 'not yet');
   });
 
+  // Pins: a decision takes along every note that is queued when it is pressed, except what was the reason for the refusal.
+  for (const own of [false, true]) test(`Approve without this takes along a note made after the refusal, ${own ? 'without' : 'with'} a bar${at(size)}`, async (t) => {
+    const rows = (name) => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: name }] } });
+    const r = await plain(t, { items: { tab: rows('Loss'), n: note, ...(own ? {} : { b: bar }) } }); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan('Archive it') } }))); await settle();
+    const page = await openPage(t, r, { ...size, wait: false }); await page.getByLabel('Tick Loss').click(); await r.put({ tab: rows('Theft') }); await page.getByText('Theft', { exact: true }).waitFor();
+    await page.getByRole('button', { name: /^Approve with 1/ }).click(); await alert(page).getByText('“Loss” changed').waitFor(); assert.deepEqual(r.cc.acts(), []);
+    await noteOf(page).fill('mind the backup'); await press(page, 'Approve without this'); await until('the approval', () => r.cc.prompts().length);
+    assert.match(r.cc.prompts()[0], /mind the backup/); assert.doesNotMatch(r.cc.prompts()[0], /Loss|Theft/); await until('the note to be sent', async () => await noteOf(page).inputValue() === '');
+  });
+
+  // Pins: the button an agent copies from the instructions sends the press and nothing else, also with a comment on the same element.
+  test(`the Verdict of the instructions sends only the press, not a comment being written on it${at(size)}`, async (t) => {
+    const r = await plain(t); await r.put({ v: { kind: 'verdict', title: 'Verdict', data: { question: 'Go on?' } }, b: bar }, { components: { Verdict: GUIDE_VERDICT } });
+    const page = await openPage(t, r, size); await press(page, 'Point'); await page.locator('.item[data-ref=v] > div').click({ position: { x: 5, y: 5 } });
+    await page.getByLabel('Your comment', { exact: true }).fill('half a thou'); await press(page, 'Done'); await press(page, 'Yes');
+    await until('the answer', () => r.cc.prompts().length); await settle(); assert.deepEqual(r.cc.prompts(), ['"Go on?" (v): Yes']);
+    await press(page, '1 to send'); assert.equal(await page.getByLabel(/^Edit: On/).inputValue(), 'half a thou');
+  });
+
+  // Pins: what did not arrive stays named, whatever else is sent or fails, until it is sent or removed.
+  test(`each press that did not arrive stays visible until it is sent or removed, also when another went through${at(size)}`, async (t) => {
+    const r = await plain(t); await r.put(Object.fromEntries(['one', 'two', 'three'].map((k) => [k, { kind: 'ask', data: { q: k } }])), { components: { Ask: ASK } });
+    const page = await openPage(t, r, { ...size, wait: false }); const missing = async () => (await alert(page).locator('li b').allInnerTexts()).sort();
+    r.cc.hooks.prompt = () => 'refuse'; await press(page, 'Yes to one'); await until('one', async () => (await missing()).length === 1);
+    await press(page, 'Yes to two'); await until('both', async () => (await missing()).length === 2); assert.deepEqual(await missing(), ['one', 'two']);
+    r.cc.hooks.prompt = null; let was = r.cc.prompts().length; await press(page, 'Yes to three'); await until('the third', () => r.cc.prompts().length > was);
+    await alert(page).getByText('Not sent yet').waitFor(); assert.deepEqual(await missing(), ['one', 'two']);
+    await page.getByLabel('Remove what was not sent: one').click(); await until('it to go', async () => (await missing()).length === 1); assert.deepEqual(await missing(), ['two']);
+    was = r.cc.prompts().length; await press(page, 'Send again'); await until('the rest', () => r.cc.prompts().length > was); await alert(page).waitFor({ state: 'detached' });
+    assert.deepEqual(r.cc.prompts().slice(was), ['"two" (two): Yes']);
+  });
+
+  // Pins: Send again sends the very words that were refused; words that were changed are an ordinary draft.
+  test(`Send again sends exactly what was refused, and what was changed since is no longer refused${at(size)}`, async (t) => {
+    const other = { kind: 'comment', data: { prompt: 'And else?' } };
+    const r = await plain(t, { items: { n: note, o: other, b: bar } }); const page = await openPage(t, r, size); const again = page.getByRole('button', { name: 'Send again' });
+    r.cc.hooks.prompt = () => 'refuse'; await page.box.fill('the old words'); await page.send(); await again.waitFor();
+    await page.box.fill(''); await alert(page).waitFor({ state: 'detached' }); await page.box.fill('the new words'); await settle(); assert.equal(await alert(page).count(), 0);
+    await noteOf(page).fill('kept as it was'); await page.send(); await again.waitFor(); await page.box.fill('newer words');
+    r.cc.hooks.prompt = null; const was = r.cc.prompts().length; await again.click(); await until('it to go', () => r.cc.prompts().length > was); await alert(page).waitFor({ state: 'detached' });
+    assert.deepEqual(r.cc.prompts().slice(was), [`"${QUEUED}" (n): kept as it was`]); assert.equal(await page.box.inputValue(), 'newer words');
+  });
+
+  // Pins: where it is unknown whether it arrived, the page does not offer to send it a second time.
+  test(`a send that may have arrived has no Send again: it says to check the session, and keeps what was entered${at(size)}`, async (t) => {
+    const r = await plain(t, { items: { n: note, b: bar } }); const page = await openPage(t, r, size); await noteOf(page).fill('once');
+    r.cc.hooks.prompt = () => 'arrive-unconfirmed'; await page.send(); await alert(page).getByText('Check the session').waitFor({ timeout: 15000 });
+    assert.equal(await page.getByRole('button', { name: /^Send (again|without)/ }).count(), 0); assert.equal(await alert(page).getByRole('button', { name: 'Open the session' }).count(), 1);
+    assert.equal(await noteOf(page).inputValue(), 'once'); await settle(); assert.equal(r.cc.prompts().length, 1);
+  });
+
   // Pins: the page says that a turn failed, and nothing that the user has no part in.
   test(`without a SendStatus the page shows a notice, which opens the session, and not that the session has ended${at(size)}`, async (t) => {
     const r = await plain(t, { items: { a: text('hello') } }); const page = await openPage(t, r, { ...size, wait: false }); await page.getByText('hello').waitFor();
@@ -197,6 +254,6 @@ export default function Mine() { const { text, setText, entries } = useQueue();
   await page.getByLabel('Edit fields').click(); await until('the field', async () => await noteOf(page).inputValue() === 'fine!');
   await press(page, 'Ask now'); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.cc.prompts(), ['And now?']);
   await r.put({ tab: rows('Theft') }); await page.getByText('Loss; Ticked; old').waitFor(); await press(page, 'Send all 2'); await alert(page).getByText('“Loss” changed').waitFor();
-  await page.getByLabel('Drop ticks').click(); await alert(page).waitFor({ state: 'detached' });
-  await press(page, 'Send all 1'); await until('the rest', () => r.cc.prompts().length === 2); assert.equal(r.cc.prompts()[1], `"${QUEUED}" (n): fine!`);
+  await page.getByLabel('Drop ticks').click(); await alert(page).getByText('Not sent yet').waitFor(); assert.match(await alert(page).innerText(), /fine!/);
+  await press(page, 'Send all 1'); await until('the rest', () => r.cc.prompts().length === 2); await alert(page).waitFor({ state: 'detached' }); assert.equal(r.cc.prompts()[1], `"${QUEUED}" (n): fine!`);
 });

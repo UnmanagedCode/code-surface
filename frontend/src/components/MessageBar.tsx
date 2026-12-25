@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { send, SendStatus, usePoint, useQueue, useSurface } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -17,8 +17,6 @@ export default function MessageBar() {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const others = entries.filter((e) => e.section !== 'text');
-  const held = entries.some((e) => e.held);
-  useEffect(() => { setOpen(held); }, [held]); // what is in the way is shown, until it is not
   if (finished) return null;
   const submit = async () => {
     if (busy || !entries.length) return;

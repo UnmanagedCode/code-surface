@@ -28,8 +28,22 @@ export type ServerState = {
 export type At = { section: 'text' | 'comments' | 'answers' | 'ticks' | 'fields'; key: string; rev?: string };
 /** `decide` answers a plan along with what is sent. */
 export type Decision = { action: 'approve' | 'reject'; toolUseId: string; item: string; key: string };
-/** Why something was refused. `held`: the entries that were the reason; `retry`: what can be sent after all. */
-export type Failure = { message: string; held?: At[]; retry?: { label: string; keys: At[]; plan?: Decision } };
+/** What did not arrive, or may not have, and why. It is a mark on entries of the queue, each in the version that was sent: an entry
+ *  that has been changed, removed or sent since is no longer marked, whatever else went on. */
+export type Refusal = {
+  id: number; message: string;
+  at: At[];
+  /** Those of `at` that were the reason. */
+  held: At[];
+  /** The decision that did not arrive either. */
+  plan?: Decision;
+  /** All that was queued was sent, not a choice of it. */
+  all?: boolean;
+  /** It may have arrived. */
+  unsure?: boolean;
+  /** Something else was sent since, so that `message` is no longer the last word. */
+  later?: boolean;
+};
 export type PageState = ServerState & {
   /** Whether the page is connected to the plugin. */
   online: boolean;
@@ -39,13 +53,13 @@ export type PageState = ServerState & {
   pointed: string | null;
   /** The session whose page is open beside the surface. */
   dialog: string | null;
-  failure: Failure | null;
+  refusals: Refusal[];
   /** How many `SendStatus` are on the page. Without one the page shows a refusal itself. */
   statuses: number;
 };
 
 export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null,
-  online: true, point: false, pointed: null, dialog: null, failure: null, statuses: 0 };
+  online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: 0 };
 let state: PageState = EMPTY;
 const listeners = new Set<() => void>();
 export const getState = () => state;

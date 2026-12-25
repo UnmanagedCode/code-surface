@@ -52,11 +52,11 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 ### Input counts for what was on screen
 - **One key per element.** The server gives every item, part and table row a content key (`keysOf`, `src/items.js`). It changes exactly when what is shown there may look different: the same content sent again, or put back, has the same key.
 - **A draft carries the key** of its element in the version that was drawn (`enter`, `state/entries.ts`). Typed text keeps the key it was begun with.
-- **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others. A plan is decided only with the key of its open version.
+- **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others: for a decision or a full send, all that is queued by then. A plan is decided only with the key of its open version.
 - **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when its element has another key or is gone.
 - **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
-- **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
-- **A refusal is never silent** (`failure`, `state/page.ts`). `SendStatus` shows it where it stands. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor. It is over once the user changes what it names, or nothing of what it could send is left.
+- **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part, and the `send` of a `useDraft` that one draft. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
+- **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
 - **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay (`clearSent`, `state/drafts.ts`).
 - **A message calls things by what the page shows**, each on one line. Ids inside an item have the form `ID_RE` (`shared/names.js`).
 
@@ -147,7 +147,10 @@ Input and components:
 - The keyboard goes through the items in `order`, not by where the strip and the bar are docked.
 - A component whose root scrolls or clips its own content (`overflow-*`) can be squeezed to nothing on a surface that is longer than the screen, as in any flex column. `flex-none` on it prevents that.
 - `Card` is also the name of a component in `@surface/ui`, which has no comment button. The import tells them apart, and a search for the name gives both.
-- **Send without this** sends what was chosen when it was refused, not what was entered after that.
+- The same button that sends at once, pressed in two tabs within milliseconds, sends twice.
+- A reload forgets that a send was refused. What was entered stays queued, but on a surface without a bar or another list of the queue nothing says so.
+- If the reply is lost on the way to the page while cc also did not confirm the send, the page offers **Send again** although the message may have arrived.
+- Presses that failed for the same reason are listed together, and **Send again** sends them as one message.
 - The copies of cc's components lag behind cc until they are refreshed, and a change to cc's `button.tsx` shows only then.
 - When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
 - Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.

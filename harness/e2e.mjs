@@ -477,11 +477,11 @@ export default function Gauge({ data }) {
   part = 5;
   const SIZES = [['desktop', { width: 1280, height: 850 }], ['phone', { width: 390, height: 844 }]];
   /** Two buttons over the whole screen, each of which sends at once. `once`: they are off until the surface is updated. */
-  const verdict = (once) => `import { send, SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
+  const verdict = (once) => `import { SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
 import { Button } from '@surface/ui';
 export default function Verdict({ data }) {
-  const ref = useAddress(); const [, enter] = useDraft('fields', ref); const off = useSurface((s) => s.finished || !!s.sent)${once ? '' : ' && false'};
-  const press = (value) => { enter({ label: data.question, value }); send((e) => e.ref === ref); };
+  const [, enter, sendThis] = useDraft('fields', useAddress()); const off = useSurface((s) => s.finished || !!s.sent)${once ? '' : ' && false'};
+  const press = (value) => { enter({ label: data.question, value }); sendThis(); };
   return <div className="grid h-full place-content-center gap-3 p-6 text-center"><h1 className="text-xl font-semibold">{data.question}</h1>
     <Button disabled={off} onClick={() => press('Yes')}>Yes</Button><Button disabled={off} variant="outline" onClick={() => press('No')}>No</Button><SendStatus /></div>;
 }`;

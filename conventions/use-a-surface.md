@@ -62,14 +62,13 @@ function Remark({ label }) {
 This one fills the screen, and a press sends at once:
 
 ```tsx
-import { send, SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
+import { SendStatus, useAddress, useDraft, useSurface } from '@surface/kit';
 import { Button } from '@surface/ui';
 
 export default function Verdict({ data }) {
-  const ref = useAddress();
-  const [, enter] = useDraft('fields', ref);
+  const [, enter, sendThis] = useDraft('fields', useAddress());
   const off = useSurface((s) => s.finished || !!s.sent); // `sent`: until you update the surface
-  const press = (value) => { enter({ label: data.question, value }); send((e) => e.ref === ref); }; // `send()` sends all that is queued
+  const press = (value) => { enter({ label: data.question, value }); sendThis(); }; // `send()` from the kit sends all that is queued
   return <div className="grid h-full place-content-center gap-3 p-6 text-center">
     <h1 className="text-xl font-semibold">{data.question}</h1>
     <Button disabled={off} onClick={() => press('Yes')}>Yes</Button>

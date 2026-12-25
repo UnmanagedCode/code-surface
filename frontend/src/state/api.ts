@@ -5,7 +5,7 @@ export const setSurface = (name: string) => { surface = name; };
 export async function post(route: string, body: object = {}) {
   const r = await fetch(`api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface, page: pageId, ...body }) });
   const v = await r.json().catch(() => ({ error: `The plugin answered ${r.status}.` }));
-  if (!r.ok) throw Object.assign(new Error(v.error ?? `The plugin answered ${r.status}.`), { details: v.details });
+  if (!r.ok) throw Object.assign(new Error(v.error ?? `The plugin answered ${r.status}.`), { code: v.code, details: v.details });
   return v;
 }
 /** For a page that is being left: arrives even if the browser stops the page right away. */

@@ -60,8 +60,9 @@ describe('what is entered, against what happens to its element', { concurrency: 
       if (updates[0].x) await page.getByRole('button', { name: 'Discard' }).waitFor();
       await page.getByRole('button', { name: 'Send without this' }).click();
       await until('the rest', () => r.cc.prompts().length); assert.deepEqual(r.cc.prompts(), ['and this']);
-      await tray.click(); await page.getByRole('button', { name: /^Remove:/ }).click();
-      await tray.waitFor({ state: 'detached' });
+      await page.getByRole('alert').getByText('Not sent yet').waitFor(); // it has still not arrived
+      await page.getByRole('button', { name: /^Remove:/ }).click();
+      await tray.waitFor({ state: 'detached' }); await page.getByRole('alert').waitFor({ state: 'detached' });
     });
   }
 });
@@ -73,11 +74,11 @@ test('of several ticked rows only those that changed or went are held back: the 
   await r.put({ x: table(['a', 'Delete the logs'], ['c', 'Tell the team']) }); await page.getByText('Delete the logs', { exact: true }).waitFor();
   assert.deepEqual([await page.getByLabel('Tick Delete the logs').isChecked(), await page.getByLabel('Tick Tell the team').isChecked()], [false, true]);
   await page.send(); const alert = page.getByRole('alert');
-  assert.match(await alert.innerText(), /“Archive the logs”, “Zip the rest” changed/); assert.doesNotMatch(await alert.innerText(), /Tell the team/);
+  assert.match(await alert.locator('p').innerText(), /“Archive the logs”, “Zip the rest” changed/); assert.doesNotMatch(await alert.locator('p').innerText(), /Tell the team/);
   await page.getByRole('button', { name: 'Send without these' }).click(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'Ticked in "Cleanup" (x): Tell the team');
   r.cc.end(); await page.send(); await alert.waitFor();
-  await page.getByLabel('Tick Delete the logs').click(); await alert.waitFor({ state: 'detached' }); // what it was about has been dealt with
-  await page.getByText('“Zip the rest” changed').getByRole('button', { name: 'Discard' }).click();
+  await page.getByLabel('Tick Delete the logs').click(); await until('the row ticked again to be no longer named', async () => !(await alert.locator('li').allInnerTexts()).join().includes('Archive the logs'));
+  await page.getByText('“Zip the rest” changed').getByRole('button', { name: 'Discard' }).click(); await alert.waitFor({ state: 'detached' });
   await page.send(); await until('the message', () => r.cc.prompts().length === 2); assert.equal(r.cc.prompts()[1], 'Ticked in "Cleanup" (x): Delete the logs');
 });
 

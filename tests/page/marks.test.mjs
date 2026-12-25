@@ -164,6 +164,17 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
     await r.put(its('two')); const page = await back(); assert.deepEqual([await count(page, 'waiting'), await count(page, 'changed'), await bars(page)], [1, 0, ['two']]);
   });
 
+  // Pins: what was entered and not sent may rest on what changed since, so that change is counted, also when it came while the page was closed.
+  test('an item whose waiting part is answered but not sent is counted as changed', async (t) => {
+    const its = (budget) => ({ p: { kind: 'page', data: { parts: [{ id: 'about', ...text(budget) }, { id: 'q', ...choice() }] } },
+      t: { kind: 'table', needs_you: ['a'], data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Same' }, { id: 'b', n: budget }] } } });
+    const { r, back } = await visited(t, size, its('Budget: 100')); const before = await back(); await countIs(before, 'waiting', 2);
+    await before.getByLabel('Files', { exact: true }).click(); await before.getByLabel('Tick Same').click(); await countIs(before, 'waiting', 0); await settle(); await before.close();
+    await r.put(its('Budget: 90000')); const page = await back();
+    assert.deepEqual([await count(page, 'waiting'), await count(page, 'changed'), await bars(page)], [0, 2, ['Budget: 90000', 'Budget: 90000']]);
+    await page.getByLabel('Files', { exact: true }).click(); await countIs(page, 'waiting', 1); assert.equal(await count(page, 'changed'), 1, 'it waits again, and is counted once');
+  });
+
   // Pins: a block of code is one thing, however long its lines are, and can be seen.
   test('a changed block of code has its bar on the block, and is seen', async (t) => {
     const code = (s) => text(`Intro.\n\n\`\`\`\nconst long = "${'x'.repeat(30)}";\n${s}\n\`\`\``); const { r, back } = await visited(t, size, { a: code('y') }); await r.put({ a: code('z') });

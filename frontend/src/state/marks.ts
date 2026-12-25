@@ -131,8 +131,8 @@ function markOf(ref: string): Mark | null {
 }
 /** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState(); const waits = new Set(needs.map(itemOf));
-  return { waiting: needs.filter((r) => markOf(r) === 'waiting'), changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
+  const { needs, order } = getState(); const waiting = needs.filter((r) => markOf(r) === 'waiting'); const waits = new Set(waiting.map(itemOf));
+  return { waiting, changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 
 const fresh = new Map<string, Set<string> | null>(); // item → its new lines

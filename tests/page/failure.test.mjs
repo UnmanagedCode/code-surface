@@ -2,7 +2,7 @@
 // conductor hears of it, with the place in the source. What the workshop refuses never replaces what works.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { settle, sleep, text, until } from '../rig.mjs';
+import { settle, text, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const NOTICE = "This part doesn't work right now. The conductor has been told.";
@@ -84,6 +84,6 @@ test('data from a file follows the file; content that does not draw leaves what 
   const { file } = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
   await r.put({ r: { kind: 'rows', files: { rows: file } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
   await page.getByText('rows: ONE').waitFor();
-  write(5); await sleep(300); assert.ok(await page.getByText('rows: ONE').isVisible());
+  write(5); await until('the bad content to be told', async () => (await r.quiet()).problems.length); assert.ok(await page.getByText('rows: ONE').isVisible());
   write('two'); await page.getByText('rows: TWO').waitFor();
 });

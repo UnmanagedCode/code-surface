@@ -60,7 +60,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
    */
   function startOver(t, { live = false, liveAfter = Infinity } = {}) {
     const stamps = stampsOf(t);
-    Object.assign(t, { turn: {}, events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, epoch: t.epoch + 1 });
+    Object.assign(t, { turn: {}, events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, lastEnd: null, remindedAfter: null, epoch: t.epoch + 1 });
   }
   async function refresh() {
     rows = await get('/api/instances');
@@ -343,15 +343,15 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     });
   }
 
-  /** The one place that sends a reminder. A turn gets one at most: `t.turn` says whether the last one had it. */
+  /** The one place that sends a reminder. A turn gets one at most: `t.remindedAfter` is the end of the last turn that had it. */
   async function remind(t, { still, giveUp, lines }) {
     await locked(t.sid, async () => {
       rows = await get('/api/instances');
       const row = rowOf(t.sid);
-      if (!still() || t.turn.reminded || tracked.get(t.name) !== t || finished(t.name)) return;
+      if (!still() || (t.lastEnd && t.remindedAfter === t.lastEnd) || tracked.get(t.name) !== t || finished(t.name)) return;
       if (!row || row.status !== 'idle' || shownAskWaits(t, row)) return;
       if (row.overageStoppedUnarmed || row.overageActive) return void giveUp();
-      t.turn.reminded = true;
+      t.remindedAfter = t.lastEnd;
       const text = [MARKER, ...lines, 'Do nothing else for this message.'].join('\n');
       try { await link.request({ t: 'prompt', id: row.id, text }); } catch (e) { giveUp(`The reminder could not be sent: ${e.message}`); }
     });

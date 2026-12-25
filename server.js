@@ -20,6 +20,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(HERE, 'frontend', 'dist'); const NODE = path.join(HERE, 'frontend', 'dist-node');
 const STATUS = { STALE: 409, INVALID: 400, NO_SURFACE: 404, HAS_SURFACE: 409, SESSION: 409, UNSURE: 504, OFFLINE: 503, REFUSED: 502 };
 const KEEPALIVE_MS = 25000;
+/** cc's proxy keeps a stream open after the browser has gone, so a page counts as open only while it is heard from.
+ *  Longer than a browser holds back the timer of a page in the background. */
+const GONE_MS = 150_000;
 
 /** Components may load code, styles, fonts and data from any website; the page itself is framed by cc only. */
 const csp = (importMap) => [
@@ -28,7 +31,7 @@ const csp = (importMap) => [
   "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
-export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, graceMs, leaseMs, pollMs, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/?s=${s}` }) {
+export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, graceMs, leaseMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/?s=${s}` }) {
   const built = fs.existsSync(path.join(NODE, 'about.json')) && fs.existsSync(path.join(DIST, 'index.html'));
   const { build, abouts } = built ? JSON.parse(fs.readFileSync(path.join(NODE, 'about.json'), 'utf8')) : { build: 'none', abouts: {} };
   const cacheDir = given?.cacheDir ?? path.join(dataDir, 'cache', build);
@@ -85,12 +88,12 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     const s = String(req.query.s ?? '');
     if (!store.exists(s)) return res.status(404).json({ code: 'NO_SURFACE', error: `There is no surface called "${s}".` });
     res.set({ 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' }).flushHeaders();
-    const c = { surface: s, page: String(req.query.page ?? ''), visible: req.query.visible === '1', clean: false, last: null };
+    const c = { surface: s, page: String(req.query.page ?? ''), visible: req.query.visible === '1', clean: false, last: null, heard: Date.now() };
     clients.set(res, c);
     push(res, c);
     updates.prepare(s).then(() => surfaces.changed(s)).catch((e) => console.error(`preparing ${s}:`, e.message));
     follower.check(s).catch((e) => console.error(`files of ${s}:`, e.message));
-    const ping = setInterval(() => res.write(': ping\n\n'), KEEPALIVE_MS);
+    const ping = setInterval(() => { if (Date.now() - c.heard > goneMs) res.end(); else res.write(': ping\n\n'); }, Math.min(KEEPALIVE_MS, goneMs / 2));
     res.on('close', () => { clearInterval(ping); clients.delete(res); confirm.left(s, c.page, c.clean); });
     return undefined;
   });
@@ -102,6 +105,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     const b = req.body ?? {};
     try {
       if (!store.exists(String(b.surface ?? ''))) throw refusal('NO_SURFACE', `There is no surface called "${b.surface}".`);
+      for (const c of clientOf(b)) c.heard = Date.now();
       res.json(await fn(b.surface, b) ?? { ok: true });
       surfaces.changed(b.surface);
     } catch (e) {
@@ -113,7 +117,10 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   post('finish', (s) => surfaces.setFinished(s, true));
   post('reopen', (s) => surfaces.setFinished(s, false));
   post('submit', (s, b) => surfaces.submit(s, b));
-  post('page', (s, b) => { for (const c of clientOf(b)) { if (typeof b.visible === 'boolean') c.visible = b.visible; if (b.leaving) { c.clean = true; c.visible = false; } } if (b.leaving) confirm.left(s, b.page, true); }); // its stream may have ended first
+  post('page', (s, b) => {
+    for (const [res, c] of clients) if (c.surface === s && c.page === b.page) { if (typeof b.visible === 'boolean') c.visible = b.visible; if (b.leaving) { c.clean = true; clients.delete(res); res.end(); } }
+    if (b.leaving) confirm.left(s, b.page, true); // its stream may have ended first
+  });
   post('drawing', (s, b) => confirm.drawing(s, b));
   post('drawn', (s, b) => confirm.drawn(s, b));
   post('note', (s, b) => confirm.note(s, b));

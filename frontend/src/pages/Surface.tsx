@@ -154,13 +154,14 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
       setPointed(key);
     };
     const onVisible = () => { void report('page', { visible: !document.hidden }); };
+    const beat = setInterval(onVisible, 30000); // the backend cannot see through cc's proxy whether this page is still there
     const onError = (e: ErrorEvent) => { if (e.error?.stack) void report('note', { message: e.error.message, stack: e.error.stack }); };
     const onRejection = (e: PromiseRejectionEvent) => { if (e.reason?.stack) void report('note', { message: e.reason.message, stack: e.reason.stack }); };
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); };
     document.addEventListener('click', onClick, true); document.addEventListener('visibilitychange', onVisible);
     addEventListener('error', onError); addEventListener('unhandledrejection', onRejection); addEventListener('pagehide', goodbye); addEventListener('pageshow', onShow);
     return () => {
-      on = false; clearTimeout(retry); goodbye(); close();
+      on = false; clearTimeout(retry); clearInterval(beat); goodbye(); close();
       document.removeEventListener('click', onClick, true); document.removeEventListener('visibilitychange', onVisible);
       removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); removeEventListener('pagehide', goodbye); removeEventListener('pageshow', onShow);
     };

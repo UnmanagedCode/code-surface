@@ -245,3 +245,14 @@ test('a later turn that asks something the surface does not show is reminded, th
   await until('the reminder', () => r.cc.prompts().length);
   assert.match(r.cc.prompts()[0], /ended on a question/);
 });
+
+test('each turn can have its own reminder, however many came before', async (t) => {
+  const r = await rig(t, { items: { a: text('a') } });
+  for (const [n, say] of ['Done.', 'Shall I go on with SQLite?', 'Done again.'].entries()) {
+    r.cc.echo(`go ${n}`); await r.cc.turn(say);
+    await until('the reminder', () => r.cc.prompts().length === n + 1);
+    await r.cc.turn(r.quiet, 'Noted.'); await settle();
+    assert.equal(r.cc.prompts().length, n + 1, 'the turn that a reminder starts gets none');
+  }
+  assert.match(r.cc.prompts()[1], /ended on a question/);
+});

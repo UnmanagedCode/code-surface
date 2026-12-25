@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { choice, rig, settle, text, until } from '../rig.mjs';
+import { choice, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** A page's stream, as the browser holds it. */
@@ -165,4 +165,16 @@ test('a restart of the backend: the page gets the files\' content again', async 
   await r.put({ a: r.file('a.json', text('one')) });
   await r.stop(); await r.boot(); await r.later(400);
   assert.equal(shown(r).data.text, 'one');
+});
+
+test('a page that said goodbye, or is no longer heard from, is not open, though its stream never closes', async (t) => {
+  const r = await world(t, { goneMs: 400 });
+  const page = async () => (await r.tool('read_surface')).page;
+  await openStream(t, r); assert.equal(await page(), 'open');
+  for (let i = 0; i < 5; i++) { await sleep(150); await r.post('page', { page: 'p1', visible: true }); }
+  assert.equal(await page(), 'open', 'heard from in time');
+  await r.post('page', { page: 'p1', leaving: true });
+  assert.equal(await page(), 'closed');
+  await openStream(t, r); assert.equal(await page(), 'open');
+  await until('the silent page to be given up', async () => await page() === 'closed', 2000);
 });

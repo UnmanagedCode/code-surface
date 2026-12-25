@@ -29,7 +29,11 @@ export function createTools({ store, surfaces, updates, confirm, library, files,
       const sid = await conductor(caller);
       const active = surfaces.activeOf(sid);
       const s = a.surface ?? active;
-      if (!s) throw refusal('NO_SURFACE', 'This session has no active surface. Name one in "surface", with a "title" to create it.');
+      if (!s) {
+        const done = store.list().findLast((n) => store.meta(n).session === sid && surfaces.finished(n));
+        throw done ? refusal('FINISHED', `The surface "${done}" is finished. The user can reopen it on its page: ${linkOf(done)}`)
+          : refusal('NO_SURFACE', 'This session has no active surface. Name one in "surface", with a "title" to create it.');
+      }
       const exists = named(s);
       const { session } = exists ? store.meta(s) : {};
       if (active && active !== s) throw refusal('HAS_SURFACE', `This session is working on the surface "${active}". Finish it first, with finished: true.`, { surface: active });

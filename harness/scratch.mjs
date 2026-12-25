@@ -124,11 +124,15 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
   return {
     url, root, api, close, logFile, plugins,
     projects: path.join(iso, 'projects'),
+    /** Where cc keeps the plugin's data. */
+    dataDir: path.join(iso, 'projects/.code-conductor/plugins/data/code-surface'),
+    /** Processes of this cc whose command line holds `word`. */
+    pids: (word) => descendants(child.pid).filter((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(word); } catch { return false; } }),
     /** Calls a tool as the session does. Resolves to the structured answer; a refusal throws with its text. */
     async tool(sid, name, args) {
       const r = await fetch(`${url}/mcp/${sid}/tools/code-surface__${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
       const v = await r.json();
-      if (!r.ok || v.isError || v.error) throw new Error(`${name}: ${JSON.stringify(v).slice(0, 1500)}`);
+      if (!r.ok || v.ok === false) throw new Error(`${name}: ${JSON.stringify(v).slice(0, 1500)}`);
       return v;
     },
     /** Every user text line and control request the fake CLI has received, in order. */

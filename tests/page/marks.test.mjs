@@ -2,7 +2,7 @@
 // with a tap. The marks end by themselves, move nothing, and an agent's own component has them only if it asks.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, settle, text, until } from '../rig.mjs';
 import { namedIn } from '../../src/items.js';
 import { browser, openPage, rig } from './browser.mjs';
 
@@ -18,12 +18,14 @@ const countIs = (page, is, n) => until(`${n} ${is}`, async () => await count(pag
 const jump = (page, is) => page.locator(`.count[data-is=${is}]`).click();
 /** Moves the pointer, as a user does who is there. */
 const act = async (page) => { await page.mouse.move(100, 300); await page.mouse.move(110, 306); };
-const look = async (page) => { await act(page); await sleep(LOOK); };
+/** Lets `LOOK` pass on the page's clock. */
+const wait = (page) => page.clock.runFor(LOOK);
+const look = async (page) => { await act(page); await wait(page); };
 /** The texts beside which a bar is drawn. */
 const bars = (page) => page.evaluate(() => [...document.querySelectorAll('main *')].filter((e) => { const s = getComputedStyle(e, '::before'); return s.content.includes('Changed') && s.display !== 'none' && s.width === '3px'; })
   .map((e) => (e.matches('td') ? e.parentElement : e).innerText.replace(/\s+/g, ' ').trim()));
 const hide = (page, hidden) => page.evaluate((h) => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
-const contextOf = async (t, size, more = {}) => { const c = await (await browser()).newContext({ viewport: size, reducedMotion: 'reduce', ...more }); t.after(() => c.close()); return c; };
+const contextOf = async (t, size, more = {}) => { const c = await (await browser()).newContext({ viewport: size, reducedMotion: 'reduce', ...more }); await c.clock.install(); t.after(() => c.close()); return c; };
 /** A page that has seen `items`, then closed: `back()` opens it again in the same browser. */
 async function visited(t, size, items, more = {}) {
   const r = await rig(t, { items }); if (more.components) await r.put(more.items, { components: more.components });
@@ -100,7 +102,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
   // Pins: seen is what was on screen for a moment while the user did something. A page left open sees nothing, and nor does a covered place.
   test('an untouched page has seen nothing; then what is on screen is seen, and what is below or covered is not', async (t) => {
     const { r, back } = await visited(t, size, { a: text('one'), f: filler(), z: text('last') });
-    await r.put({ a: text('one, changed'), z: text('last, changed') }); const page = await back(); await sleep(LOOK); assert.equal(await count(page, 'changed'), 2);
+    await r.put({ a: text('one, changed'), z: text('last, changed') }); const page = await back(); await wait(page); assert.equal(await count(page, 'changed'), 2);
     await page.evaluate(() => { const d = document.createElement('dialog'); d.style = 'width:100vw;height:100vh;max-width:none;max-height:none'; document.body.append(d); d.showModal(); }); await look(page); assert.equal(await count(page, 'changed'), 2, 'covered');
     await page.evaluate(() => document.querySelector('body > dialog').remove()); await act(page); await countIs(page, 'changed', 1); assert.equal(await pill(page, 'a'), 'Changed', 'its mark stays for the reader');
     // Its first line is behind the bar's upper edge, so it is not in view yet.

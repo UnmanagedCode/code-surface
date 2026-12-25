@@ -58,7 +58,9 @@ test('a download that fails shows in that component only, loses no input, is tol
 test('a script that sets a global works the same way, and may take its time', async (t) => {
   const r = await rig(t); const state = { seen: [], down: false };
   await r.put({ o: { kind: 'old' } }, { components: { Old: `import { useLibrary } from '@surface/kit';\nexport default () => { const { lib, status } = useLibrary('https://cdn.example/old.js', { global: 'OldLib' }); return <div>{status}{lib && <b>{lib.say()}</b>}</div>; };` } });
-  const page = await openPage(t, r, { init: async (p) => { await web(state)(p); await p.route('https://cdn.example/old.js', async (route) => { await new Promise((d) => setTimeout(d, 2500)); return route.fallback(); }); } });
-  await page.getByText('from a script').waitFor({ timeout: 8000 });
+  const held = Promise.withResolvers();
+  const page = await openPage(t, r, { init: async (p) => { await web(state)(p); await p.route('https://cdn.example/old.js', async (route) => { await held.promise; return route.fallback(); }); } });
+  await page.getByRole('status').getByText('Loading…').waitFor(); held.resolve();
+  await page.getByText('from a script').waitFor();
   assert.deepEqual((await r.quiet()).problems, []);
 });

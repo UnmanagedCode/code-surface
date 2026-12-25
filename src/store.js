@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NAME_RE } from '../shared/names.js';
 
-export const FORMAT = 1;
+const FORMAT = 1;
 
 export function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -19,7 +19,7 @@ const names = (dir) => { try { return fs.readdirSync(dir); } catch { return []; 
  * `live(surface, name, item)` gives an item as its files make it now: `{item, key, at, waiting}`, or null when it names none.
  * `key` changes with the files' content.
  */
-export function createStore({ dataDir, live = () => null }) {
+export function createStore({ dataDir, live }) {
   const root = path.join(dataDir, 'surfaces');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const versionFile = path.join(dataDir, 'store.json');

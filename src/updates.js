@@ -107,7 +107,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
     const first = change.order ?? change.templateOrder ?? meta.order.filter((n) => !removed.includes(n));
     const patch = { components, order: [...new Set([...first, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])] };
-    for (const k of ['title', 'template', 'project', 'session']) if (change[k] !== undefined) patch[k] = change[k];
+    for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
     store.patchMeta(s, patch);
     store.dropUnused(s);
     await prepare(s);

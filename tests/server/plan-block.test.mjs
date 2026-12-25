@@ -46,7 +46,7 @@ test('a block that cannot be used changes nothing, and the reminder and the next
   assert.match(r.cc.prompts()[0], /ended on a plan[^]*no component called "nope"[^]*Present the plan again/);
   assert.match((await r.quiet()).problems.join(), /no component called "nope"/);
   assert.deepEqual((await r.quiet()).problems, [], 'once');
-  for (const [bad, why] of [[block({ surface: 'other', items: { a: text('x') } }), /names the surface "other"/], ['```surface\n{oops}\n```', /not valid JSON/]]) {
+  for (const [bad, why] of [[block({ surface: 'other', items: { a: text('x') } }), /names the surface "other"/], [block({ session: 'other', project: '../..', items: { a: text('x') } }), /no field "session", "project"/], ['```surface\n{oops}\n```', /not valid JSON/]]) {
     await r.cc.turn(() => r.cc.plan(bad));
     assert.match((await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length && p; })).join(), why);
   }

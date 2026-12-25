@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { namedIn } from '../../src/items.js';
 import { browser, openPage, rig } from './browser.mjs';
 
 const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
@@ -78,7 +79,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
     const Own = `import { Card, useAddress, useDraft } from '@surface/kit';\nexport default () => { const [, enter, send] = useDraft('fields', useAddress()); return <Card title="Own"><button onClick={() => { enter({ label: 'Own', value: 'Yes' }); send(); }}>Yes</button></Card>; };`;
     const its = { n: { kind: 'comment', title: 'Look', needs_you: true, data: { prompt: 'Why?' } }, i: { kind: 'idea', needs_you: ['missing'], data: { pitch: 'A pitch.', parts: [{ id: 'missing', kind: 'comment', data: { prompt: 'What is missing?' } }] } }, o: { kind: 'own', needs_you: true } };
     const r = await rig(t); await r.put(its, { components: { Own } }); const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
-    const own = page.locator('.item[data-ref=o] .mark'); const entry = page.locator('[data-ref="i/missing"] > .mark'); assert.deepEqual([await own.innerText(), await entry.innerText(), await pill(page, 'i')], ['Waiting on you', 'Waiting on you', '']);
+    const own = page.locator('.item[data-ref=o] .mark'); const entry = page.locator('[data-ref="i/missing"] .mark'); assert.deepEqual([await own.innerText(), await entry.innerText(), await pill(page, 'i')], ['Waiting on you', 'Waiting on you', '']);
     await page.box.fill('about something else'); await page.send(); await until('it to go', async () => !(await page.box.inputValue())); await settle(); assert.equal(await count(page, 'waiting'), 3);
     await page.getByRole('button', { name: 'Yes', exact: true }).click(); await countIs(page, 'waiting', 2);
     await page.getByRole('textbox', { name: 'What is missing?', exact: true }).fill('A price'); await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('Because'); await until('both to be entered', async () => await entry.innerText() === 'Not sent yet' && await pill(page, 'n') === 'Not sent yet');
@@ -114,13 +115,85 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
     await page.getByRole('button', { name: 'Close', exact: true }).click(); await act(page); await countIs(page, 'changed', 0);
   });
 
-  // Pins: a mark that was seen ends with the next update, the next send, a reload or when the page is hidden, and stays gone; one that was not seen stays.
-  for (const [how, end] of Object.entries({ reload: async (page) => { await page.reload(); await page.box.waitFor(); }, 'an update': (_, r) => r.put({ other: text('new here') }), 'a send': async (page) => { await page.box.fill('hello'); await page.send(); }, 'a hidden page': async (page) => { await hide(page, true); await hide(page, false); } }))
+  // Pins: a mark that was seen ends with the next update of its item, the next send, a reload or when the page is hidden, and stays gone; one that was not seen stays.
+  for (const [how, end] of Object.entries({ reload: async (page) => { await page.reload(); await page.box.waitFor(); }, 'a send': async (page) => { await page.box.fill('hello'); await page.send(); }, 'a hidden page': async (page) => { await hide(page, true); await hide(page, false); } }))
     test(`a seen mark ends with ${how}, and an unseen one stays`, async (t) => {
       const { r, back } = await visited(t, size, { a: text('one'), f: filler(), z: text('last') }); await r.put({ a: text('one, changed'), z: text('last, changed') });
       const page = await back(); await act(page); await countIs(page, 'changed', 1); assert.equal(await pill(page, 'a'), 'Changed'); await end(page, r); await pillIs(page, 'a', ''); assert.equal(await pill(page, 'z'), 'Changed');
       await page.reload(); await page.box.waitFor(); await settle(); assert.deepEqual([await pill(page, 'a'), await pill(page, 'z')], ['', 'Changed']);
     });
+
+  // Pins: reading one item goes on when another is updated, by the conductor or by a file. Its own update ends the mark, and marks only what is new since.
+  test('an update of another item, or its file, leaves a seen mark; an update of its own ends it', async (t) => {
+    const { r, back } = await visited(t, size, { a: text('one\n\ntwo'), b: text('other') }); await r.put({ a: text('one now\n\ntwo') });
+    const page = await back(); await act(page); await countIs(page, 'changed', 0); assert.deepEqual(await bars(page), ['one now']);
+    await r.put({ b: r.file('b.json', text('from a file')) }); await page.getByText('from a file').waitFor(); await settle(); assert.deepEqual([await pill(page, 'a'), (await bars(page))[0]], ['Changed', 'one now']);
+    r.file('b.json', text('live')); await page.getByText('live').waitFor(); await settle(); assert.equal(await pill(page, 'a'), 'Changed');
+    await r.put({ a: text('one now\n\ntwo now') }); await page.getByText('two now').waitFor(); await settle(); assert.deepEqual((await bars(page)).filter((x) => /one|two/.test(x)), ['two now']);
+  });
+
+  // Pins: having seen a surface empty is a visit; a file read after the first look belongs to that look.
+  test('what arrives on a surface that was seen empty is new; a file read a moment after the first visit is not', async (t) => {
+    const r = await rig(t); const page = await openPage(t, r, { context: await contextOf(t, size) }); await settle(); await r.put({ a: text('one') }); await pillIs(page, 'a', 'New'); await countIs(page, 'changed', 1);
+    const slow = await rig(t, { open: false, items: { w: { kind: 'text', data: { text: 'x' } } } }); await slow.put({ w: slow.file('w.json', text('from a file')) }); await slow.stop(); await slow.boot();
+    const first = await openPage(t, slow, { context: await contextOf(t, size) }); await first.getByText('from a file').waitFor(); await settle(); assert.equal(await first.locator('.mark, .count').count(), 0);
+  });
+
+  // Pins: what a closed fold holds is seen with its item, so the count can end.
+  test('a change in a closed fold is seen with its item', async (t) => {
+    const Fold = "import { Card, Part } from '@surface/kit';\nexport default ({ data }) => <Card title=\"Fold\"><p>Above</p><details><summary>More</summary>{data.rows.map((x) => <Part key={x.id} id={x.id} label={x.t}>{x.t}</Part>)}</details></Card>;";
+    const its = (s) => ({ o: { kind: 'fold', data: { rows: [{ id: 'a', t: s }] } } }); const { r, back } = await visited(t, size, {}, { items: its('one'), components: { Fold } });
+    await r.put(its('two')); const page = await back(); await countIs(page, 'changed', 1); await act(page); await countIs(page, 'changed', 0); assert.equal(await page.locator('.item[data-ref=o] .mark').first().innerText(), 'Changed');
+  });
+
+  // Pins: a draft answers the version it was made for. A new question waits, whatever lies on it; a file that changed makes no new question.
+  test('words on an earlier version leave the new one waiting; words begun before a file changed end it', async (t) => {
+    const ask = (prompt) => ({ kind: 'comment', needs_you: true, data: { prompt } }); const r = await rig(t, { items: { n: ask('Why?'), q: choice() } });
+    await r.put({ l: { kind: 'text', needs_you: true, files: { text: r.file('l.md', 'live one').file } } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
+    await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await pillIs(page, 'n', 'Not sent yet'); await item(page, 'q').locator('.comment-btn').first().click(); await item(page, 'q').locator('textarea').first().fill('hm'); await until('a comment on q', async () => await pill(page, 'q') === 'Not sent yet');
+    await r.put({ n: ask('Why not?'), q: choice('Which queue?') }); await pillIs(page, 'n', 'Waiting on you'); await pillIs(page, 'q', 'Waiting on you'); assert.equal(await count(page, 'waiting'), 3);
+    await item(page, 'l').locator('.comment-btn').first().click(); await item(page, 'l').locator('textarea').first().fill('seen it'); await pillIs(page, 'l', 'Not sent yet');
+    r.file('l.md', 'live two'); await page.getByText('live two').waitFor(); await settle(); assert.equal(await pill(page, 'l'), 'Not sent yet');
+    await page.send(); await until('l to be settled', () => !r.view().needs.includes('l')); assert.deepEqual(r.view().needs.sort(), ['n', 'q']);
+  });
+
+  // Pins: one item is counted once.
+  test('an item that waits through a part of it is not counted as changed as well', async (t) => {
+    const its = (s) => ({ p: { kind: 'page', data: { parts: [{ id: 'about', ...text(s) }, { id: 'q', ...choice() }] } } }); const { r, back } = await visited(t, size, its('one'));
+    await r.put(its('two')); const page = await back(); assert.deepEqual([await count(page, 'waiting'), await count(page, 'changed'), await bars(page)], [1, 0, ['two']]);
+  });
+
+  // Pins: a block of code is one thing, however long its lines are, and can be seen.
+  test('a changed block of code has its bar on the block, and is seen', async (t) => {
+    const code = (s) => text(`Intro.\n\n\`\`\`\nconst long = "${'x'.repeat(30)}";\n${s}\n\`\`\``); const { r, back } = await visited(t, size, { a: code('y') }); await r.put({ a: code('z') });
+    const page = await back(); assert.deepEqual(await page.locator('.fresh').evaluateAll((all) => all.map((e) => e.tagName)), ['PRE']); await act(page); await countIs(page, 'changed', 0);
+  });
+
+  // Pins: a waiting part is framed. The pill is there only where it covers nothing of the part.
+  test('a waiting part has a frame, and no pill where the part has no room for it', async (t) => {
+    const Lines = "import { Card, Part } from '@surface/kit';\nexport default ({ data }) => <Card title=\"Lines\">{data.rows.map((x) => <Part key={x.id} id={x.id} label={x.id} className={x.pad}>{x.id}</Part>)}</Card>;";
+    const r = await rig(t); await r.put({ o: { kind: 'lines', needs_you: ['low', 'high'], data: { rows: [{ id: 'low' }, { id: 'high', pad: 'p-3' }] } } }, { components: { Lines } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 2); await settle();
+    const of = (id) => page.locator(`[data-ref="o/${id}"]`).evaluate((e) => { const f = e.querySelector('.frame'); const a = e.getBoundingClientRect(); const b = f.getBoundingClientRect(); const s = getComputedStyle(f); return [b.left <= a.left && b.right >= a.right && b.top <= a.top && b.bottom >= a.bottom, s.borderTopStyle, !!e.querySelector('.mark'), f.innerText.trim()]; });
+    assert.deepEqual([await of('low'), await of('high')], [[true, 'solid', false, 'Waiting on you'], [true, 'solid', true, 'Waiting on you']]);
+  });
+
+  // Pins: a component that did not ask has no mark through what it draws either, and mark={false} holds for all that is in it.
+  test('a built-in kind in an own component is marked only inside a Card or Part that is', async (t) => {
+    const Bare = `import { Card, Draw } from '@surface/kit';\nexport default ({ data }) => { const all = <><Draw kind="table" data={data.t} /><Draw kind="idea" data={data.i} /></>; return data.in ? <Card title="In" mark={data.in === 'marked'}>{all}</Card> : <div>{all}</div>; };`;
+    const its = (s) => Object.fromEntries([['bare'], ['off', 'plain'], ['on', 'marked']].map(([n, within]) => [n, { kind: 'bare', needs_you: ['a'], data: { in: within, t: { columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'x' }, { id: 'b', n: s }] }, i: { pitch: 'Same.', sections: [{ id: 'who', title: 'Who', text: s }] } } }]));
+    const { r, back } = await visited(t, size, {}, { items: its('one'), components: { Bare } }); await r.put(its('two')); const page = await back(); await countIs(page, 'waiting', 3);
+    const marks = (n) => page.evaluate((name) => document.querySelectorAll(['.mark', '.frame', '.bar', '.waits', '.fresh'].map((c) => `.item[data-ref=${name}] ${c}`).join()).length, n);
+    assert.deepEqual([await marks('bare'), await marks('off')], [0, 0]); assert.ok(await marks('on') >= 3);
+  });
+
+  // Pins: the ids that `needs_you` may name in a built-in kind are those the page gives an address.
+  if (size.width === 1280) test('every id that needs_you can name is on the page', async (t) => {
+    const its = { p: { kind: 'plan', data: { items: [{ id: 'a', title: 'A' }] } }, c: { kind: 'compare', data: { options: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }] } }, i: { kind: 'idea', data: { pitch: 'P', sections: [{ id: 'who', title: 'Who', text: 'x' }] } }, t: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 1 }] } }, g: { kind: 'page', data: { parts: [{ id: 'in', ...text('x') }] } } };
+    const r = await rig(t, { items: its }); const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.getByText('Who').waitFor();
+    for (const [name, it] of Object.entries(its)) { const { named } = namedIn(it); assert.ok(named.length, name); assert.deepEqual((await page.locator(`.item[data-ref=${name}] [data-ref^="${name}/"]`).evaluateAll((all) => all.map((e) => e.dataset.ref))).sort(), named.map((id) => `${name}/${id}`).sort()); }
+  });
 
   // Pins: the bar is beside the smallest thing that changed, and nowhere else.
   test('one paragraph, list entry, step, option, section and row have a bar, and nothing else has', async (t) => {
@@ -168,11 +241,11 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
   test('an own component draws its own marks from the hooks; mark={false}, and one that asks for nothing, have none', async (t) => {
     const Plain = "import { Md } from '@surface/kit';\nexport default ({ data }) => <div><p>{data.t}</p><Md text={data.t} /></div>;";
     const { r, back } = await visited(t, size, {}, { items: { x: tiles('one', 'two', 'three'), y: { kind: 'plain', data: { t: 'a\n\nb' } } }, components: { Tiles: TILES, Plain } });
-    await r.put({ x: { ...tiles('one', 'two changed', 'three', 'four'), needs_you: ['three'] }, y: { kind: 'plain', needs_you: true, data: { t: 'a\n\nb now' } } }); const page = await back();
-    assert.deepEqual(await Promise.all(['one', 'two', 'three', 'four'].map((id) => page.getByTestId(id).innerText())), ['one: null', 'two changed: changed', 'three: waiting', 'four: new']);
+    await r.put({ x: tiles('one', 'two changed', 'three', 'four'), w: { ...tiles('five'), needs_you: ['five'] }, y: { kind: 'plain', needs_you: true, data: { t: 'a\n\nb now' } } }); const page = await back();
+    assert.deepEqual(await Promise.all(['one', 'two', 'five', 'four'].map((id) => page.getByTestId(id).innerText())), ['one: null', 'two changed: changed', 'five: waiting', 'four: new']);
     assert.deepEqual([await page.locator('main .mark').count(), await bars(page), await page.locator('main .waits, main .ring-warning').count()], [0, [], 0]);
-    await page.getByRole('button', { name: /^waiting/ }).click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'x/three'); assert.equal(await page.getByRole('button', { name: /^waiting/ }).innerText(), 'waiting x/three,y');
-    await page.getByRole('button', { name: 'changed x' }).click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'x/two', 'the first place that changed and was not seen');
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: /^waiting/ }).first().click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'w/five'); assert.equal(await page.getByRole('button', { name: /^waiting/ }).first().innerText(), 'waiting y,w/five');
+    await page.getByRole('button', { name: /^changed x/ }).first().click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'x/two', 'the first place that changed and was not seen');
   });
 
   // Pins: a table row takes a mark without a cell for it.

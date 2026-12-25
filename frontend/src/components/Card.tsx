@@ -19,8 +19,8 @@ function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
     <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); post('refresh').catch(() => {}).finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
 }
 
-export function Card({ title, mark = true, className, children }: { title?: string; mark?: boolean; className?: string; children?: ReactNode }) {
-  const ref = useContext(Address);
+export function Card({ title, mark: asked, className, children }: { title?: string; mark?: boolean; className?: string; children?: ReactNode }) {
+  const ref = useContext(Address); const around = useContext(Marked); const mark = asked ?? around ?? true;
   const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources } : null; });
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');

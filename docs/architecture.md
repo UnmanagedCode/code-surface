@@ -70,14 +70,14 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
 
 ### What waits and what changed
-- **What waits is decided by the server** (`needs`, `src/surfaces.js`), so it is the same on every device: open questions, plans that can be decided, and what an item's `needs_you` names (`markedOf`, `src/items.js`). A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided, and not by words written on an older version (`settled` in `submitLocked`). `replied` in the state holds when the item had been sent that was replied to, so the same item sent again waits again. `needs_you` is in no content key: it makes no pick outdated.
+- **What waits is decided by the server** (`needs`, `src/surfaces.js`), so it is the same on every device: open questions, plans that can be decided, and what an item's `needs_you` names (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun on the item as the conductor sent it last (`itemAt`); what a file changed since makes no difference to words (`submitLocked`). `replied` in the state holds when the item had been sent that was replied to, so the same item sent again waits again. `needs_you` is in no content key: it makes no pick outdated. An id that is certainly not in the item is refused (`namedIn`); in an own component, or where a file fills the item or part, every id is taken.
 - **What changed is decided by the page** (`state/marks.ts`), against what was last seen in this browser. An item and each entry with an `id` in its data has a hash (`printOf`); white space and the order of keys make no difference. The version of the component that draws an item is part of its hash.
-- **Three snapshots.** `now` is what the surface holds, `seen` what was looked at, `base` what the marks compare with. A mark is `now` against `base`, a count `now` against `seen`. `settle` sets `base` to `seen`: at an update, a send, and when the page is hidden. `seen` is one entry in `localStorage`, shared by the tabs. While it is empty, nothing is marked.
-- **Seen** is an item when each changed place in it was on screen and uncovered for `LOOK_MS`, and the user has moved, scrolled, tapped or typed since it changed (`look`). A place that the user pressed or typed in was seen at once.
-- **A count holds what the conductor sent** (`sentAt`): an item whose content changed without that has the pill only. An item that waits is not in the count of changes.
+- **Three snapshots.** `now` is what the surface holds, `seen` what was looked at, `base` what the marks compare with. A mark is `now` against `base`, a count `now` against `seen`. `settle` sets `base` to `seen`: for one item when its content changes, for all at a send and when the page is hidden. `seen` is one entry in `localStorage`, shared by the tabs. Where there is none, this is the first visit and nothing is marked; a surface that was seen empty has one.
+- **Seen** is an item when each changed place in it was on screen and uncovered for `LOOK_MS`, and the user has moved, scrolled, tapped or typed since it changed (`look`). What a closed fold or tab holds is seen with its item. A place that the user pressed or typed in was seen at once.
+- **A count holds what the conductor sent** (`sentAt`): an item whose content changed without that has the pill only. An item that waits, or in which something does, is not in the count of changes.
 - **Where the change is**: the smallest named element that changed, unless only some of its text did; then the paragraph or list entry. `isPlace` and the rules for `.bar` and `.fresh` in `index.css` say the same, and change together.
 - **`take` runs right before the page draws a state**, so a mark comes with its content. Pills and bars are positioned out of the flow, so nothing moves.
-- **Own components** have no mark unless they ask. `Card` and `Part` mark themselves, and the texts of `Md` in them, unless `mark={false}`. `Mark` and `Attention` use only `useMark` and `useAttention`, so both can be rebuilt.
+- **Own components** have no mark unless they ask. `Card` and `Part` mark themselves, and the texts of `Md` and the built-in kinds in them, unless `mark={false}`, which holds for all that is inside. A waiting `Part` has a frame, and the pill only where its padding leaves room (`PartMark`). `Mark` and `Attention` use only `useMark` and `useAttention`, so both can be rebuilt.
 
 `tests/page/marks.test.mjs` pins these.
 
@@ -177,7 +177,7 @@ Marks:
 - Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
 - What was moved or removed gives its item the pill, and no place in it a bar.
 - An offer in `save-offer` is not counted: nothing waits on it.
-- An id in `needs_you` that nothing on the page has is counted all the same, and a tap shows its item.
+- An id in `needs_you` that an own component or a file does not have is counted all the same, and a tap shows its item.
 - `useAttention` lists changed items, not the entries that changed in them.
 
 Running it:

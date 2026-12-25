@@ -2,12 +2,12 @@
 // found here, by comparing what the surface holds with what was last seen in this browser.
 // Three snapshots: `now`, what the surface holds; `seen`, what was looked at, kept in localStorage and shared by the tabs;
 // `base`, what the marks compare with. A mark is `now` against `base`, a count is `now` against `seen`: so the count goes down as soon
-// as a change was looked at, while its mark stays for the reader until `settle`.
+// as a change was looked at, while its mark stays for the reader until `settle`, which goes item by item.
 import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
 import { componentOf, ID_RE, itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { isOld } from './entries';
+import { isForNow } from './entries';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
 /** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
@@ -23,7 +23,8 @@ const LOOK_EVERY_MS = 250;
 const MOST_LINES = 3000;
 
 let now: Snapshot = {};
-let seen: Snapshot = {};
+/** Null: this browser never had the surface open. That is not the same as having seen it empty. */
+let seen: Snapshot | null = null;
 let base: Snapshot = {};
 let sent: number | undefined;
 let place: string | null = null; // the storage key
@@ -60,7 +61,7 @@ function printOf(name: string, { kind, title, data, components }: ItemState, at:
   of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + text);
   return { at, of, lines: lines.size > MOST_LINES ? [] : [...lines] };
 }
-const hashOf = (s: Snapshot, name: string) => s[name]?.of[name];
+const hashOf = (s: Snapshot | null, name: string) => s?.[name]?.of[name];
 const unseen = () => Object.keys(now).filter((n) => hashOf(now, n) !== hashOf(seen, n));
 
 // ── The snapshots ──
@@ -70,9 +71,14 @@ function keep(change: (s: Snapshot) => void) {
   seen = { ...(read() ?? seen) }; change(seen);
   try { localStorage.setItem(place!, JSON.stringify(seen)); } catch { /* full or blocked: the page still holds it */ }
 }
-const settle = () => { base = seen; };
+/** Ends the marks of what was seen, on all items or on one. */
+function settle(name?: string) {
+  if (name === undefined) { base = { ...seen }; return; }
+  if (seen?.[name]) base[name] = seen[name]; else delete base[name];
+}
 const arrived = new Map<string, number>(); // item → when it became what it is now
 const keyed = new Map<string, string>(); // item → its content key, which tells that its print still holds
+const unread = new Set<string>(); // items whose file was not read yet at the first visit: they belong to it
 
 /** Takes a new state of the surface, right before the page draws it, so that a mark comes with its content. */
 export function take(next: ServerState) {
@@ -84,14 +90,19 @@ export function take(next: ServerState) {
     if (item.waiting) { if (had) now[name] = had; continue; }
     now[name] = had && keyed.get(name) === key ? { ...had, at } : printOf(name, item, at);
     keyed.set(name, key);
-    if (hashOf(now, name) !== had?.of[name]) arrived.set(name, t);
+    if (hashOf(now, name) !== had?.of[name]) { arrived.set(name, t); settle(name); }
   }
   const names = Object.keys(now);
-  if (!Object.keys(seen).length) { keep((s) => Object.assign(s, now)); settle(); } // nothing was seen here before: all of it is new, so nothing is marked
-  else {
-    if (names.length !== Object.keys(old).length || names.some((n) => hashOf(now, n) !== hashOf(old, n)) || next.sent?.at !== sent) settle();
-    const gone = Object.keys(seen).filter((n) => !next.items[n]);
-    const same = names.filter((n) => hashOf(now, n) === hashOf(seen, n) && now[n].at !== seen[n].at);
+  if (!seen) { // a first visit: all of it is new, so nothing is marked
+    keep((s) => Object.assign(s, now)); settle();
+    for (const [n, item] of Object.entries(next.items)) if (item.waiting) unread.add(n);
+  } else {
+    const late = names.filter((n) => unread.delete(n));
+    if (late.length) { keep((s) => { for (const n of late) s[n] = now[n]; }); for (const n of late) settle(n); }
+    const had = seen;
+    if (next.sent && next.sent.at !== sent) settle();
+    const gone = Object.keys(had).filter((n) => !next.items[n]);
+    const same = names.filter((n) => hashOf(now, n) === hashOf(had, n) && now[n].at !== had[n].at);
     if (gone.length || same.length) keep((s) => { for (const n of gone) delete s[n]; for (const n of same) s[n] = now[n]; });
   }
   sent = next.sent?.at;
@@ -107,11 +118,10 @@ function newsOf(ref: string): News | null {
   if (was?.[ref] !== undefined) return 'changed';
   return ref === name || was?.[parent(ref)] !== undefined ? 'new' : null;
 }
-/** Whether something on this element or in it was entered and not sent. A pick or tick on an earlier version does not count as made. */
+/** Whether something on this element or in it was entered, on what is there now, and not sent. What lies there from an earlier version answers nothing. */
 function isUnsent(ref: string): boolean {
-  const { comments, answers, ticks, fields } = drafts.pending(); const { items } = getState();
-  const on = (d: { [k: string]: any }) => `${d.ref}/`.startsWith(`${ref}/`);
-  return [...comments, ...fields].some(on) || [...answers, ...ticks].some((d) => on(d) && !isOld(d as any, items[itemOf(d.ref)]?.keys ?? {}));
+  const all = drafts.pending();
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && isForNow(section, d as any)));
 }
 /** A plan waits until it is decided, whatever was noted on it. */
 function markOf(ref: string): Mark | null {
@@ -119,10 +129,10 @@ function markOf(ref: string): Mark | null {
   if (!finished && !plans[ref] && isUnsent(ref)) return 'unsent';
   return needs.includes(ref) ? 'waiting' : newsOf(ref);
 }
-/** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content. */
+/** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState();
-  return { waiting: needs.filter((r) => markOf(r) === 'waiting'), changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen[n]?.at && !needs.includes(n)) };
+  const { needs, order } = getState(); const waits = new Set(needs.map(itemOf));
+  return { waiting: needs.filter((r) => markOf(r) === 'waiting'), changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 
 const fresh = new Map<string, Set<string> | null>(); // item → its new lines
@@ -146,9 +156,10 @@ export function usePlace(ref: string, show = true): { 'data-mark'?: News; marks:
 }
 
 // ── Where it is on the page ──
-const hasBox = (e: Element) => e.getClientRects().length > 0;
+/** Not what a closed fold or tab holds: `details` still gives that a box. */
+const isDrawn = (e: Element) => e.checkVisibility({ visibilityProperty: true });
 /** The elements that are drawn at an address: a wrapper that has no box itself stands for what is in it. */
-const elementsAt = (ref: string) => [...document.querySelectorAll<HTMLElement>(`.canvas [data-ref="${CSS.escape(ref)}"]`)].flatMap((e) => (e.matches('.contents') ? [...e.children] as HTMLElement[] : [e])).filter(hasBox);
+const elementsAt = (ref: string) => [...document.querySelectorAll<HTMLElement>(`.canvas [data-ref="${CSS.escape(ref)}"]`)].flatMap((e) => (e.matches('.contents') ? [...e.children] as HTMLElement[] : [e])).filter(isDrawn);
 /** A block of text that is as it was. */
 const STALE = '.md > :not(.fresh, ul, ol), .md li:not(.fresh)';
 /** The smallest named element that holds the change, unless only some of its text changed: then that text. index.css draws by the same rule. */
@@ -158,12 +169,14 @@ function isPlace(e: Element): boolean {
 }
 function placesOf(name: string): HTMLElement[] {
   const all = elementsAt(name);
-  const inner = all.flatMap((e) => [...(e.matches('[data-mark], .fresh') ? [e] : []), ...e.querySelectorAll<HTMLElement>('[data-mark], .fresh')]).filter((e) => hasBox(e) && isPlace(e));
+  const inner = all.flatMap((e) => [...(e.matches('[data-mark], .fresh') ? [e] : []), ...e.querySelectorAll<HTMLElement>('[data-mark], .fresh')]).filter((e) => isDrawn(e) && isPlace(e));
   return inner.length ? inner : all.slice(0, 1);
 }
 /** Whether its beginning can be seen, or what is in view of it when that is further up: not scrolled away, and not covered. */
 function isOnScreen(e: Element): boolean {
-  const r = e.getBoundingClientRect(); const f = (e.closest('main, [data-dock]') ?? document.documentElement).getBoundingClientRect();
+  const [r] = e.getClientRects(); // its first line, for one that runs over several
+  if (!r) return false;
+  const f = (e.closest('main, [data-dock]') ?? document.documentElement).getBoundingClientRect();
   const y = Math.min(Math.max(r.top + Math.min(r.height / 2, 24), f.top + 1), f.bottom - 1);
   if (y < r.top || y > r.bottom) return false;
   return e.contains(document.elementFromPoint((Math.max(r.left, f.left) + Math.min(r.right, f.right)) / 2, y));
@@ -194,7 +207,7 @@ const follow = () => { if (unseen().length) timer ??= setInterval(look, LOOK_EVE
 /** Starts on a surface; the result stops it. */
 export function start(surface: string): () => void {
   place = `code-surface:${surface}:seen`;
-  now = {}; seen = read() ?? {}; sent = undefined; settle(); arrived.clear(); keyed.clear();
+  now = {}; seen = read(); sent = undefined; settle(); arrived.clear(); keyed.clear(); unread.clear();
   const off = new AbortController(); const { signal } = off; const quietly = { signal, capture: true, passive: true };
   // A browser reports a pointer that did not move when it draws something new under it.
   const act = (e: Event) => {

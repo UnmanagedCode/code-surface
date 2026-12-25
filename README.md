@@ -32,9 +32,9 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 | Mark | Means | Ends |
 |---|---|---|
-| **Waiting on you**: filled, with a frame | A question to answer, a plan to decide, or something the conductor marked | When you have sent an answer, a decision, or for what the conductor marked anything about it. A comment on a question does not answer it |
+| **Waiting on you**: filled, with a frame. A part too low for the words has the frame only | A question to answer, a plan to decide, or something the conductor marked | When you have sent an answer, a decision, or for what the conductor marked anything about it. A comment on a question does not answer it |
 | **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting | With the send |
-| **New**, **Changed**: outlined, and a bar beside the paragraph, step, option, section or row | It is not as you last saw it in this browser. Several updates while you were away add up | The count goes down once you have had it on screen for a moment. The mark stays while you read, until the next update, your next send, or when you leave the page |
+| **New**, **Changed**: outlined, and a bar beside the paragraph, step, option, section or row | It is not as you last saw it in this browser. Several updates while you were away add up | The count goes down once you have had it on screen for a moment. The mark stays while you read, until that item is updated, you send something, or you leave the page |
 
 - On a table row, what waits has the frame alone.
 - An item that waits is not counted as changed as well.

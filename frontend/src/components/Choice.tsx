@@ -1,9 +1,9 @@
-import { useContext, useId, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Md, needList, useAddress } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
-import { Marked } from '@/runtime/host';
+import { useMarked } from '@/runtime/host';
 import { useSurface } from '@/state/page';
 import { useEntry, useKeys } from '@/state/entries';
 import { usePlace } from '@/state/marks';
@@ -17,7 +17,7 @@ export const about = {
 export const fields = { prompt: 'text', detail: 'text', multi: 'flag', options: [{ id: 'text', label: 'text', description: 'text', recommended: 'flag' }] };
 export const check = (d: any) => (typeof d.prompt !== 'string' || !d.prompt ? '"prompt" must hold the question.' : needList(d, 'options', ['id', 'label']));
 function Option({ at, label, className, children }: { at: string; label: string; className: string; children: ReactNode }) {
-  const { marks, ...place } = usePlace(at, useContext(Marked));
+  const { marks, ...place } = usePlace(at, useMarked());
   return <label className={cn(className, marks)} {...place} data-ref={at} data-label={label}>{children}</label>;
 }
 export default function Choice({ data }: { data: any }) {

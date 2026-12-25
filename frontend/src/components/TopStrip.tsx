@@ -1,9 +1,9 @@
-import { Dock, finish, openSession, reopen, showList, useSurface } from '@surface/kit';
+import { Attention, Dock, finish, openSession, reopen, showList, useSurface } from '@surface/kit';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
 export const about = {
-  description: "The strip at the top of the screen: back to the list of surfaces, the surface's title, the session beside it, and Finish or Reopen.",
+  description: "The strip at the top of the screen: back to the list of surfaces, the surface's title, how much waits on the user and has changed, the session beside it, and Finish or Reopen.",
   example: {},
 };
 export const fields = {};
@@ -16,6 +16,7 @@ export default function TopStrip() {
       <Button type="button" variant="ghost" size="sm" aria-label="All surfaces" title="All surfaces" onClick={showList}>←</Button>
       <h1 className="min-w-0 flex-1 truncate font-semibold">{title}</h1>
       {!online && <Badge variant="outline" className="border-current text-caution">Reconnecting…</Badge>}
+      <Attention />
       {session && <Button type="button" variant="outline" size="sm" onClick={() => openSession(dialog ? null : session)}>Session</Button>}
       {finished ? <Button type="button" size="sm" onClick={reopen}>Reopen</Button> : <Button type="button" variant="outline" size="sm" onClick={finish}>Finish</Button>}
     </div>

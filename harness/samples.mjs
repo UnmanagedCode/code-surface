@@ -15,7 +15,7 @@ export const items = {
   store: { kind: 'choice', data: { prompt: 'Which store?', options: [{ id: 'sqlite', label: 'SQLite', description: 'One file', recommended: true }, { id: 'files', label: 'JSON files' }] } },
   flow: { kind: 'diagram', title: 'How it fits', data: { mermaid: 'flowchart LR; App[Phone app]-->Gate[Access check]; Gate-->Reader[Day reader]; Reader-->Cache[Warm cache]; Cache-->Store[(SQLite file)]; Store-->Copy[Nightly copy]; Worker-->Store', caption: 'Only the reader changes' } },
   risks: { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Risk' }, { id: 'days', label: 'Days' }, { id: 'known', label: 'Seen before' }, { id: 'sign', label: 'First sign' }, { id: 'answer', label: 'What we do' }], rows: [{ id: 'lock', name: 'Lock-in', days: 3, known: false, sign: 'Queries that only SQLite understands', answer: 'Keep every query behind the reader' }, { id: 'loss', name: 'Data loss', days: 1, known: true, sign: 'A nightly copy that is smaller than the last', answer: 'Compare the row counts and stop the writer' }] } },
-  idea: { kind: 'idea', title: 'Weekly digest', data: { pitch: 'One mail on Friday with what changed.', sections: [{ id: 'who', title: 'Who it is for', text: 'People who skip the daily feed.', status: 'assumption' }, { id: 'cost', title: 'Cost', text: 'Two days.', status: 'settled' }], parts: [{ id: 'missing', kind: 'comment', data: { prompt: 'What is missing?' } }] } },
+  idea: { kind: 'idea', title: 'Weekly digest', needs_you: ['missing'], data: { pitch: 'One mail on Friday with what changed.', sections: [{ id: 'who', title: 'Who it is for', text: 'People who skip the daily feed.', status: 'assumption' }, { id: 'cost', title: 'Cost', text: 'Two days.', status: 'settled' }], parts: [{ id: 'missing', kind: 'comment', data: { prompt: 'What is missing?' } }] } },
   load: { kind: 'load-bars', title: 'Load per hour', data: { bars: [{ id: 'h9', label: '09:00', value: 34 }, { id: 'h12', label: '12:00', value: 88 }, { id: 'h15', label: '15:00', value: 61 }] } },
 };
 export const components = { LoadBars: `import { Card, useKept, Part } from '@surface/kit';
@@ -31,6 +31,56 @@ export default function LoadBars({ data, title }) {
     <Button variant="outline" size="sm" onClick={() => setNumbers(!numbers)}>{numbers ? 'Hide' : 'Show'} the numbers</Button>
   </div></Card>;
 }` };
+/** A release as the user left it, and as they find it again: for the pictures of what waits and what changed. */
+const row = (id, name, state, tests) => ({ id, name, state, tests });
+const step = (id, title, text, verified = true) => ({ id, title, text, verified });
+const releasePlan = (half) => ({ kind: 'plan', title: 'Switch the customers over', data: { summary: 'Three steps. Customers notice nothing.', items: [step('copy', 'Copy the data', 'One night, while the old version keeps running.'), step('half', 'Switch half of the customers', half, false), step('rest', 'Switch the rest', 'After two quiet days.')] } });
+const releaseItems = ({ fast, half, rows, risk }) => ({
+  ...bars,
+  now: { kind: 'text', title: 'Where we are now', data: { text: ['Six of nine changes are merged. The import runs on a copy of the real data.', 'The nightly export failed on Tuesday because the disk of the build machine was full. It has run without errors since.', fast, 'Still to do: the help pages, and the notes for the users.'].join('\n\n') } },
+  plan: releasePlan(half),
+  work: { kind: 'table', title: 'The nine changes', data: { columns: [{ id: 'name', label: 'Change' }, { id: 'state', label: 'State' }, { id: 'tests', label: 'Tests' }], rows } },
+  compare: { kind: 'text', title: 'Two ways to send the notes', data: { text: 'By mail: everyone gets them, few read them. In the app: only who opens it sees them, at the moment that it matters.' } },
+  notes: { kind: 'choice', data: { prompt: 'How do the users hear about this release?', options: [{ id: 'app', label: 'In the app', description: 'A short message after signing in.' }, { id: 'mail', label: 'By mail', description: 'On the morning of the release.' }] } },
+  risks: { kind: 'text', title: 'Risks', data: { text: `- The old version cannot read data written by the new one.\n- ${risk}` } },
+  check: { kind: 'page', title: 'Try the new sign-in page', needs_you: true, data: { intro: 'Sign in once on your own phone and say here what you noticed. I cannot check the look on a real phone myself.', parts: [{ id: 'noticed', kind: 'comment', data: { prompt: 'What did you notice?' } }] } },
+});
+const later = { later: { kind: 'text', title: 'Moved to the next release', data: { text: '- Sign in with a passkey\n- Import from Google Sheets' } } };
+const HALF = 'On Monday at 07:00 instead of Friday. Going back takes two minutes.';
+export const release = {
+  before: { ...releaseItems({ fast: 'The import is still slow: 40 000 rows in 44 seconds.', half: 'On Friday at 07:00. Going back takes two minutes.', risk: 'Two customers use their own import.',
+    rows: [row('import', 'Faster import', 'In review', 190), row('signin', 'New sign-in page', 'Merged', 48), row('excel', 'Export to Excel', 'Not started', 0), row('dark', 'Dark theme', 'Merged', 9), row('help', 'Help pages', 'Not started', '–')] }), ...later },
+  after: { ...releaseItems({ fast: '**The import is now four times as fast**: 40 000 rows in 11 seconds. That was the last measurement we were waiting for.', half: HALF, risk: 'Two customers use their own import.',
+    rows: [row('import', 'Faster import', 'Merged', 212), row('signin', 'New sign-in page', 'Merged', 48), row('excel', 'Export to Excel', 'In review', 31), row('dark', 'Dark theme', 'Merged', 9), row('help', 'Help pages', 'Not started', '–')] }),
+    help: { kind: 'text', title: 'First help page', data: { text: 'Draft of the page about importing, ready to read. The pictures follow tomorrow.' } }, ...later },
+  order: ['top', 'now', 'plan', 'work', 'compare', 'notes', 'risks', 'check', 'help', 'later', 'bar'],
+  planText: block({ items: { plan: releasePlan(HALF) } }),
+};
+/** A component with marks of its own look, on a surface without a strip or a bar. */
+const TILES = [['import', 'Faster import', '40 000 rows in 11 seconds'], ['signin', 'New sign-in page', 'Merged on Tuesday'], ['excel', 'Export to Excel', 'Columns follow the screen'], ['dark', 'Dark theme', 'Merged on Monday'], ['passkey', 'Sign in with a passkey', 'First version to look at'], ['help', 'Help pages', 'The page about importing']].map(([id, name, text]) => ({ id, name, text }));
+export const deliveries = {
+  before: { board: { kind: 'deliveries', title: 'Release 4.2', data: { tiles: TILES.filter((x) => x.id !== 'passkey') } } },
+  after: { board: { kind: 'deliveries', title: 'Release 4.2', needs_you: ['excel', 'help'], data: { tiles: TILES } } },
+  components: { Deliveries: `import { Part, SendStatus, useAddress, useAttention, useDraft, useMark } from '@surface/kit';
+import { Button } from '@surface/ui';
+export const about = { description: 'What was delivered, each with a verdict.', example: { tiles: [{ id: 'a', name: 'Dark theme', text: 'Merged on Monday' }] } };
+export const check = (d) => (Array.isArray(d.tiles) ? null : '"tiles" must be a list.');
+function Tile({ name, text }) {
+  const is = useMark(); const [, enter, sendThis] = useDraft('fields', useAddress());
+  const say = (value) => { enter({ label: name, value }); sendThis(); };
+  return <div className={'flex h-32 flex-col gap-1.5 rounded-xl border px-4 py-3.5 ' + (is === 'waiting' ? 'border-warning bg-warning/15' : 'bg-card')}><strong className="font-semibold">{name}</strong><span className="text-sm text-muted-foreground">{text}</span>
+    <span className="mt-auto flex items-center gap-2 text-[13px] font-semibold">{is === 'waiting' ? <><Button size="sm" onClick={() => say('Good')}>Good</Button><Button size="sm" variant="outline" onClick={() => say('Not yet')}>Not yet</Button></>
+      : is === 'new' || is === 'changed' ? <><i className="size-2.25 rounded-full bg-news" /><span className="text-news">New since you last looked</span></> : <span className="text-muted-foreground">Done</span>}</span></div>;
+}
+/** With a key of its length, so that the list has as many hooks each time. */
+function News({ at }) { const n = at.map((x) => useMark(x)).filter((is) => is === 'new' || is === 'changed').length; return n > 0 && <span className="text-muted-foreground">, {n} {n === 1 ? 'is' : 'are'} new</span>; }
+export default function Deliveries({ data, title }) {
+  const own = useAddress(); const { waiting, changed, jump } = useAttention();
+  return <div className="mx-auto max-w-[75rem] p-4 md:p-6"><p className="text-sm text-muted-foreground">{title}</p>
+    <button className="mt-0.5 mb-4.5 cursor-pointer text-left text-[26px] leading-tight font-semibold tracking-tight" onClick={() => jump(waiting.length ? waiting : changed)}>{waiting.length} deliveries wait for your verdict<News key={data.tiles.length} at={data.tiles.map((x) => own + '/' + x.id)} /></button>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">{data.tiles.map((x) => <Part key={x.id} id={x.id} label={x.name} mark={false} className="[&>.comment-btn]:hidden"><Tile name={x.name} text={x.text} /></Part>)}</div><SendStatus /></div>;
+}` },
+};
 export const order = ['top', 'now', 'options', 'store', 'plan', 'flow', 'load', 'risks', 'idea', 'bar'];
 /** The component in the skill that fills the screen and sends a press at once. */
 export const VERDICT = /```tsx\n([^`]*function Verdict[^]*?)```/.exec(fs.readFileSync(new URL('../conventions/use-a-surface.md', import.meta.url), 'utf8'))[1];

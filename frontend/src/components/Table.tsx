@@ -2,8 +2,10 @@ import { needList, useAddress, useDraft } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
+import { useMarked } from '@/runtime/host';
 import * as drafts from '@/state/drafts';
 import { useEntry, useFinished, useKeys, useOldTicks } from '@/state/entries';
+import { usePlace } from '@/state/marks';
 import { useComment } from './CommentBox';
 import { Warn } from './Tag';
 export const about = {
@@ -40,8 +42,8 @@ export default function Table({ data }: { data: any }) {
 const side = 'sticky right-0 w-px bg-card p-0';
 function Line({ r, data, sides, closed }: { r: Row; data: any; sides: string[]; closed: boolean }) {
   const ref = `${useAddress()}/${r.id}`; const name = nameOf(r, data.columns); const key = useKeys(ref)[ref];
-  const { button, box } = useComment(ref, name); const { value: ticked, set } = useEntry('ticks', ref);
-  return <><tr className="row" data-ref={ref} data-label={name}>
+  const { button, box } = useComment(ref, name); const { value: ticked, set } = useEntry('ticks', ref); const { marks, ...place } = usePlace(ref, useMarked());
+  return <><tr className={cn('row', marks)} {...place} data-ref={ref} data-label={name}>
       {/* A new box for another version of the row, so that a press that began on the old one does nothing. */}
       {data.tick && <td className={cn(cell, 'w-px')}><input key={key} className="size-4.5 accent-primary" type="checkbox" aria-label={`Tick ${name}`} checked={!!ticked} disabled={closed} onChange={() => set(ticked ? null : { ref, label: name })} /></td>}
       {data.columns.map((col: any, i: number) => <td key={col.id} className={cn(cell, sides[i])}>{words(r[col.id])}</td>)}

@@ -39,6 +39,7 @@
   --color-warning: var(--warning);
   --color-caution: color-mix(in oklab, var(--warning) 65%, var(--foreground));
   --color-info: var(--info);
+  --color-news: color-mix(in oklab, var(--info) 72%, var(--foreground));
   --color-plan: var(--plan);
 }
 
@@ -59,12 +60,27 @@
 @layer components {
   /* The comment button is a part's first child and floats, so whatever the part holds flows around it. */
   /* Not `anywhere`: that lets a table column or a flex row squeeze a word down to one letter per line. */
-  .part { overflow-wrap: break-word; }
+  .part { overflow-wrap: break-word; position: relative; }
   .part::after { content: ''; display: block; clear: both; }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
   .comment-btn.on { @apply text-primary opacity-100; }
   .comment-btn > svg { @apply pointer-events-none size-4; }
+  /* Where the change is: a bar beside it, out of the flow. The smallest named element that changed has it, unless only some of its text
+     changed: then that text has it. `isPlace` in state/marks.ts goes by the same rule. */
+  :where(.bar, .fresh, tr:is(.bar, .waits) > :first-child) { position: relative; }
+  .bar:not(tr)::before, .fresh::before, tr.bar > :first-child::before { content: '' / 'Changed'; position: absolute; left: -9px; top: 2px; bottom: 2px; width: 3px; border-radius: 3px; @apply bg-news; }
+  .md li.fresh::before { left: -1.4em; }
+  /* These clip what sticks out. */
+  .md :is(pre, table).fresh::before, tr.bar > :first-child::before { left: 0; }
+  .bar:has([data-mark])::before, .bar:has(.fresh):has(.md > :not(.fresh, ul, ol), .md li:not(.fresh))::before,
+  [data-mark]:not(:has([data-mark]), :has(.md > :not(.fresh, ul, ol), .md li:not(.fresh))) .fresh::before { display: none; }
+  /* A table row has no place for a pill, so what waits has the frame alone. The cells draw it: a sticky one would cover that of the row. */
+  tr.waits > * { --edge: 0 0 transparent; box-shadow: inset 0 2px var(--warning), inset 0 -2px var(--warning), var(--edge); }
+  tr.waits > :first-child { --edge: inset 2px 0 var(--warning); }
+  tr.waits > :last-child { --edge: inset -2px 0 var(--warning); }
+  tr.waits > :first-child::after { content: '' / 'Waiting on you'; }
+  [data-arrived] { outline: 2px solid var(--ring); outline-offset: 3px; }
   .md > :first-child { margin-top: 0; }
   .md > :last-child { margin-bottom: 0; }
   .md, .free {

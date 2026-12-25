@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { components, items, order, PLAN_TEXT, VERDICT } from './samples.mjs';
+import { components, deliveries, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
 import { bootScratch, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
@@ -55,6 +55,24 @@ try {
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
         await page.context().close();
       }
+      // What waits and what changed, as the user finds it after an update that came while the page was closed.
+      const looks = ['light', 'dark'].flatMap((scheme) => [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]].map(([size, viewport]) => ({ scheme, size, viewport })));
+      const visit = async (l, name) => { await l.page.goto('about:blank'); await l.page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const f = await until(name, () => l.page.frames().find((x) => x.url().includes(`?s=${name}`) && x !== l.page.mainFrame())); await f.locator('.item').first().waitFor({ state: 'attached' }); await l.page.waitForTimeout(500); return f; };
+      const third = await cc.conductor([turn('START', [{ plan: release.planText }]), turn('', ['Noted.'])]); const sid3 = third.sessionId ?? await until('the third session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === third.id)?.sessionId);
+      await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', items: release.before, order: release.order.filter((n) => release.before[n]) });
+      const fourth = await cc.conductor([turn('', ['Noted.'])]); const sid4 = fourth.sessionId ?? await until('the fourth session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === fourth.id)?.sessionId);
+      await cc.tool(sid4, 'update_surface', { surface: 'deliveries', title: 'Release 4.2', items: deliveries.before, components: deliveries.components });
+      await Promise.all(looks.map(async (l) => { l.page = await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, reducedMotion: 'reduce', isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage(); await visit(l, 'release'); await visit(l, 'deliveries'); }));
+      const [starter] = looks; const start = await visit(starter, 'release'); await start.getByLabel('Message to the conductor').fill('START'); await start.getByRole('button', { name: 'Send', exact: true }).click();
+      await until('the plan', async () => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid3)?.awaitingUser === 'plan' && !(await start.getByLabel('Message to the conductor').inputValue())); await starter.page.goto('about:blank');
+      await cc.tool(sid3, 'update_surface', { items: release.after, order: release.order }); await cc.tool(sid4, 'update_surface', { items: deliveries.after });
+      await Promise.all(looks.map(async (l) => {
+        const take = (name) => l.page.screenshot({ path: path.join(shots, `${l.size}-${l.scheme}-marks-${name}.png`) });
+        const f = await visit(l, 'release'); await take('1-top'); const waiting = f.getByRole('button', { name: /waiting on you/ });
+        await waiting.click(); await l.page.waitForTimeout(100); await waiting.click(); await l.page.waitForTimeout(1700); await take('2-after-two-taps');
+        await f.getByText('In the app', { exact: true }).click(); await l.page.waitForTimeout(150); await take('3-picked');
+        await visit(l, 'deliveries'); await take('4-own-look'); await l.page.context().close();
+      }));
       // What the user entered, after the conductor changed what it was about.
       const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); await page.goto(link);
       const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));

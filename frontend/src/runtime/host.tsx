@@ -19,6 +19,12 @@ export type Spec = { kind: string; data?: any; title?: string };
 
 /** The address of the element being drawn, such as "options" or "options/sqlite". */
 export const Address = createContext('');
+/** Whether what is drawn here has its ready-made marks: the nearest `Card` or `Part` around it says so. With none around, a `Card` or `Part` that an agent
+ *  writes has them, and nothing else: not a text, nor a built-in kind. */
+export const Marked = createContext<boolean | undefined>(undefined);
+export const useMarked = () => useContext(Marked) === true;
+/** Around a built-in kind: what it is made of does not ask for marks itself. */
+function BuiltIn({ children }: { children: ReactNode }) { return <Marked.Provider value={useMarked()}>{children}</Marked.Provider>; }
 /** Component name → version hash, for the item being drawn. */
 export const Versions = createContext<Record<string, string>>({});
 /** The item around a component, in the version that is on screen: its name and content keys. */
@@ -35,6 +41,9 @@ const moduleOf = (name: string, versions: Record<string, string>) => (versions[n
 
 /** Whether the page puts a card around an item: only around built-in kinds, and what will be one once its file is there. */
 export const isFramed = (kind?: string) => { const m = kind && builtIn.get(componentOf(kind)); return m ? !m.bare : !kind; };
+
+/** Whether it is a built-in kind that is drawn without a card. */
+export const isBare = (kind?: string) => !!kind && !!builtIn.get(componentOf(kind))?.bare;
 
 /** The component and data for a spec, or what is wrong with it. `strict`: a field that a built-in kind does not know is wrong too. */
 export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
@@ -70,9 +79,8 @@ export function Draw({ kind, data, title }: Spec) {
   if (queue) { queue({ kind, data, title }, address); return null; }
   // Kept while the data is the same, so that an effect that depends on it runs once.
   const found = useMemo<ReturnType<typeof prepare>>(() => { try { return prepare({ kind, data }, versions); } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; } }, [kind, data, versions]);
-  return <Boundary of={found} at={address || on?.name || ''}>
-    {'problem' in found ? <Refused problem={found.problem} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>}
-  </Boundary>;
+  const view = 'problem' in found ? <Refused problem={found.problem} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>;
+  return <Boundary of={found} at={address || on?.name || ''}>{versions[componentOf(kind)] ? view : <BuiltIn>{view}</BuiltIn>}</Boundary>;
 }
 
 const stands = new Map<string, ComponentType<any>>();
@@ -82,11 +90,11 @@ export function live(name: string, part: string) {
   let C = stands.get(key);
   if (!C) {
     C = function Live(props: object) {
-      const m = moduleOf(name, useContext(Versions));
+      const versions = useContext(Versions); const m = moduleOf(name, versions);
       if (!m) throw new Error(`There is no component named ${name}.`);
       const View = (m as any)[part];
       if (!View) throw new Error(`The component ${name} has no ${part === 'default' ? 'default export' : `export named "${part}"`}.`);
-      return <View {...props} />;
+      return versions[name] ? <View {...props} /> : <BuiltIn><View {...props} /></BuiltIn>;
     };
     stands.set(key, C);
   }

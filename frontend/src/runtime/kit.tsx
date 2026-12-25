@@ -6,18 +6,20 @@ import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
 import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
-import { Address, Draw } from '@/runtime/host';
+import { Address, Draw, Marked, useMarked } from '@/runtime/host';
 import * as drafts from '@/state/drafts';
 import { send as sendQueued, useQueued, type Entry } from '@/state/actions';
 import { useEntry, usePending } from '@/state/entries';
+import { isFresh, useFreshLines, useMarkAt, usePlace, type Mark as MarkName } from '@/state/marks';
 import { getState, setState, useSurface as readSurface, type PageState } from '@/state/page';
 import { useComment } from '@/components/CommentBox';
+import { PartMark } from '@/components/Mark';
 import { ID_RE } from '../../../shared/names.js';
 
 /** `<Draw kind data title />` draws another kind in place; `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
-/** `<Card title>`: the frame of the built-in kinds, with a title and a comment button. In a layout of your own, `className` changes its width and margins. */
+/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it. */
 export { Dock } from '@/components/Dock';
@@ -45,6 +47,16 @@ export function useQueue(): { text: string; setText: (words: string) => void; en
 
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
 export const usePoint = (): [boolean, (on: boolean) => void] => [readSurface((s) => s.point), (on) => { if (!getState().finished) setState({ point: on }); }];
+
+/** `<Mark />` is the pill that `Card` has on its edge, for this element or, with `address`, another; what it stands in must be positioned.
+ *  `<Attention />` is the two counts in `top-strip`; a tap goes to the next. Both use only the two hooks below, so you can draw your own. */
+export { Attention, Mark } from '@/components/Mark';
+/** What to mark this element with, or the one at `address`: 'waiting' on the user, 'unsent' (entered, not sent), 'new' or 'changed' since the user last looked, or null.
+ *  What you mark so must be a `Part` (with `mark={false}`, if you draw the mark yourself): that is how the page finds it, and knows that the user has seen it. */
+export const useMark = (address?: string): MarkName | null => { const own = useContext(Address); return useMarkAt(address ?? own); };
+/** `{ waiting, changed, jump }`: the addresses of what waits on the user, and the items that you sent again and the user has not looked at, unless something in them waits;
+ *  `jump(list)` shows the next address in a list. The theme's colours for them are `warning` and `news`. */
+export { useAttention } from '@/state/marks';
 
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
@@ -92,15 +104,18 @@ export function useColors(): Colors {
 }
 
 /** A named element the user can comment on. Its address is its parent's plus `id`.
- *  Its comment button is its first child. As a table row, `as="tr"`, it has none: the user comments on it with Point. */
-export function Part({ id, label, as: As = 'div', className, children, ...rest }: { id: string; label?: string; as?: ElementType; className?: string; children?: ReactNode; [k: string]: unknown }) {
+ *  Its comment button is its first child. As a table row, `as="tr"`, it has none: the user comments on it with Point.
+ *  It shows that it waits on the user, and where in it something changed; `mark={false}` leaves that to you, also in what it holds. */
+export function Part({ id, label, as: As = 'div', mark: asked, className, children, ...rest }: { id: string; label?: string; as?: ElementType; mark?: boolean; className?: string; children?: ReactNode; [k: string]: unknown }) {
   const parent = useContext(Address);
   const ref = parent ? `${parent}/${id}` : id;
   const name = label ?? id;
   // The button floats, so whatever the part holds flows around it.
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
-  if (As === 'tr') return <Address.Provider value={ref}><tr {...rest} className={className} data-ref={ref} data-label={name}>{children}</tr></Address.Provider>;
-  return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>{button}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As></Address.Provider>;
+  const around = useContext(Marked); const mark = asked ?? around ?? true;
+  const { marks, ...place } = usePlace(ref, mark);
+  return <Address.Provider value={ref}><Marked.Provider value={mark}>{As === 'tr' ? <tr {...rest} className={cn(className, marks)} {...place} data-ref={ref} data-label={name}>{children}</tr>
+    : <As {...rest} className={cn('part', className, marks)} {...place} data-ref={ref} data-label={name}>{button}{mark && <PartMark address={ref} />}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As>}</Marked.Provider></Address.Provider>;
 }
 
 /** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
@@ -110,9 +125,24 @@ export function Parts({ parts }: { parts?: { id: string; kind: string; title?: s
 }
 
 const LINKS: Components = { a: ({ node: _, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> };
-/** Markdown. HTML in it shows as text. */
+/** Gives a block of markdown with a new line in it the class `fresh`; a list, entry by entry. */
+const markFresh = (lines: Set<string>) => (tree: any, file: unknown) => {
+  const source = String(file).split('\n');
+  const isList = (n: any) => n.tagName === 'ul' || n.tagName === 'ol';
+  const mark = (n: any) => {
+    if (!n.position || n.type !== 'element') return;
+    if (isList(n)) { n.children.forEach(mark); return; }
+    const inner = n.tagName === 'li' ? n.children.filter(isList) : [];
+    inner.forEach(mark);
+    const end = inner.length ? inner[0].position.start.line - 1 : n.position.end.line;
+    if (source.slice(n.position.start.line - 1, end).some((l) => isFresh(lines, l))) n.properties.className = [...(n.properties.className ?? []), 'fresh'];
+  };
+  tree.children.forEach(mark);
+};
+/** Markdown. HTML in it shows as text. In a `Card` or `Part` a bar marks the paragraphs and list entries that changed. */
 export const Md = memo(function Md({ text, className }: { text?: unknown; className?: string }) {
-  return <div className={cn('md', className)}><ReactMarkdown remarkPlugins={[remarkGfm]} components={LINKS}>{words(text)}</ReactMarkdown></div>;
+  const lines = useFreshLines(useContext(Address)); const fresh = useMarked() ? lines : null;
+  return <div className={cn('md', className)}><ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={fresh ? [[markFresh, fresh]] : []} components={LINKS}>{words(text)}</ReactMarkdown></div>;
 });
 /** Markdown on one line, for titles and list entries. */
 export const Inline = memo(function Inline({ text }: { text?: unknown }) {

@@ -36,7 +36,7 @@
             },
             "items": {
               "type": "object",
-              "description": "Item name → item `{kind, title?, data?, files?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file."
+              "description": "Item name → item `{kind, title?, data?, files?, needs_you?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file. `needs_you: true`, or a list of ids in the item (`part/row` for one inside a part), marks what waits on the user until they send something about it; sending the item with it again asks again. An open `choice` and a plan to approve are marked by themselves."
             },
             "order": {
               "type": "array",

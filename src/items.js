@@ -75,6 +75,12 @@ export function keysOf(name, item, components = {}) {
   });
   return out;
 }
+/** The titles in an item. ref → title. */
+export function titlesOf(name, item) {
+  const out = {};
+  eachPart(name, item, (ref, { title }) => { if (title) out[ref] = title; });
+  return out;
+}
 /** Every question on an item. ref → data. */
 export function questionsOf(name, item) {
   const out = {};

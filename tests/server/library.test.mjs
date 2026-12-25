@@ -126,7 +126,7 @@ test('following a template records its name and order, puts none of its example 
   await settle();
 });
 
-// Rule: what `@surface/ui` holds is found in the library: one entry per file, by its name or by anything it exports, with its source.
+// Rule: what a component can import is found in the library, with its source: one entry per file of `@surface/ui`, and the kit.
 test('every file of @surface/ui is listed once, and found by its name and by the names it exports', async (t) => {
   const r = await rig(t);
   const files = fs.readdirSync(new URL('../../frontend/src/components/ui', import.meta.url)).map((f) => f.replace('.tsx', ''));
@@ -138,4 +138,6 @@ test('every file of @surface/ui is listed once, and found by its name and by the
     assert.match(found[0].source, /function SelectItem/);
   }
   assert.match((await r.tool('search_library', { name: 'select' }, { format: 'text' })).text, /^ui select \(built-in\): Select, .*\nImport from '@surface\/ui'\. Source:\nimport/);
+  for (const name of ['kit', 'Part', 'useDraft']) assert.match((await r.tool('search_library', { name }, { format: 'text' })).text, /^kit kit \(built-in\): .*\nImport from '@surface\/kit'\. Source:\n[^]*export function useDraft/, name);
+  assert.equal(matches.filter((m) => m.type === 'kit').length, 1);
 });

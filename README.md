@@ -39,7 +39,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 
 - **Templates** that come with it: the directories in [library/templates](library/templates).
 - **Kinds** that come with it: the components in [frontend/src/components](frontend/src/components); `search_library` shows each with an example.
-- **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](frontend/src/components/ui); `search_library` lists them and shows the source of each.
+- **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`.
 - A name is looked up in the surface's project, then in what was saved for all projects, then among the built-in ones.
 - A surface keeps its own copy of the components it uses, so changing or deleting a library entry never changes a surface.
 

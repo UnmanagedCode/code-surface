@@ -68,11 +68,11 @@ test('pointing at a select or a tab comments on it, and neither opens nor switch
 test('a component sent as the source that search_library shows looks and works like the original', async (t) => {
   const r = await rig(t);
   const { source } = (await r.tool('search_library', { name: 'switch' })).matches[0];
-  const Both = `import * as ui from '@surface/ui';\nimport Own from '@surface/components/Switch';\nexport default () => <><ui.Switch aria-label="theirs" /><Own aria-label="mine" /></>;`;
+  const Both = `import * as ui from '@surface/ui';\nimport { Switch as Own } from '@surface/components/Switch';\nexport default () => <><ui.Switch aria-label="theirs" /><Own aria-label="mine" /></>;`;
   const Low = `import { useEffect, useState } from 'react';\nimport { createPortal } from 'react-dom';\nimport { cva } from 'class-variance-authority';
 const tone = cva('p-1', { variants: { tone: { loud: 'text-destructive' } } });
 export default () => { const [on, setOn] = useState(false); useEffect(() => setOn(true), []); return on && createPortal(<b className={tone({ tone: 'loud' })}>outside the card</b>, document.body); };`;
-  assert.deepEqual((await r.put({ b: { kind: 'both' }, l: { kind: 'low' } }, { components: { Switch: source.replace('export { Switch };', 'export default Switch;'), Both, Low } })).problems, []);
+  assert.deepEqual((await r.put({ b: { kind: 'both' }, l: { kind: 'low' } }, { components: { Switch: source, Both, Low } })).problems, []);
   const page = await openPage(t, r);
   const [theirs, mine] = ['theirs', 'mine'].map((name) => page.getByRole('switch', { name }));
   const look = (l) => l.evaluate((e) => [e, e.firstElementChild].map((x) => { const s = getComputedStyle(x); return Object.fromEntries([...s].map((k) => [k, s.getPropertyValue(k)])); }));
@@ -80,6 +80,36 @@ export default () => { const [on, setOn] = useState(false); useEffect(() => setO
   for (const s of [theirs, mine]) { await s.click(); assert.ok(await s.isChecked()); }
   assert.equal(await page.locator('body > b.text-destructive').innerText(), 'outside the card');
   assert.deepEqual((await r.quiet()).problems, []);
+});
+
+// Pins: a component file can give others several components, so the source of one with parts works unchanged, and stays live.
+test('the source of tabs, sent unchanged, is imported by another component and used; a new version of it shows at once', async (t) => {
+  const r = await rig(t);
+  const { source } = (await r.tool('search_library', { name: 'tabs' })).matches[0];
+  const use = (from) => `import { Tabs, TabsContent, TabsList, TabsTrigger } from '${from}';\nexport default () => <Tabs defaultValue="a"><TabsList><TabsTrigger value="a">First</TabsTrigger><TabsTrigger value="b">Second</TabsTrigger></TabsList><TabsContent value="a">one</TabsContent><TabsContent value="b">two</TabsContent></Tabs>;`;
+  assert.deepEqual((await r.put({ t: { kind: 'theirs' }, m: { kind: 'mine' } }, { components: { Tabs: source, Theirs: use('@surface/ui'), Mine: use('@surface/components/Tabs') } })).problems, []);
+  const page = await openPage(t, r); const [theirs, mine] = ['t', 'm'].map((n) => page.locator(`.item[data-ref=${n}]`));
+  const look = (l) => l.locator('[data-slot]').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); return [e.dataset.slot, ...[...s].map((k) => s.getPropertyValue(k))]; }));
+  await mine.getByText('one').waitFor(); assert.deepEqual(await look(mine), await look(theirs));
+  await mine.getByRole('tab', { name: 'Second' }).click(); await mine.getByText('two').waitFor();
+  await r.put(undefined, { components: { Tabs: source.replace('rounded-lg bg-muted', 'rounded-none bg-muted') } });
+  await until('the new version', () => mine.getByRole('tablist').evaluate((e) => getComputedStyle(e).borderRadius === '0px'));
+  assert.deepEqual((await r.quiet()).problems, []);
+});
+
+// Pins: what the comments in the kit say is enough for a table of one's own: comments in a cell, ticks under the item's title.
+test('in a table of an agent, a Part in a cell keeps the columns in line, and ticked rows go out under the title', async (t) => {
+  const r = await rig(t);
+  const Rows = `import { Part, useAddress, useDraft } from '@surface/kit';
+const Tick = ({ id, name }) => { const [on, set] = useDraft('ticks', useAddress() + '/' + id); return <input type="checkbox" aria-label={'Tick ' + name} checked={!!on} onChange={() => set(on ? null : { label: name })} />; };
+export default ({ data }) => <table><thead><tr><th>Use</th><th>Name</th><th>Days</th></tr></thead><tbody>{data.rows.map((x) => <tr key={x.id}><td><Tick {...x} /></td><td><Part id={x.id} label={x.name}>{x.name}</Part></td><td>{x.days}</td></tr>)}</tbody></table>;`;
+  await r.put({ k: { kind: 'rows', title: 'Risks', data: { rows: [{ id: 'a', name: 'Lock-in', days: 3 }, { id: 'b', name: 'Data loss', days: 1 }] } } }, { components: { Rows } });
+  const page = await openPage(t, r, { width: 390 });
+  await page.getByRole('button', { name: 'Comment on Lock-in' }).click(); await page.getByLabel('Your comment on Lock-in').fill('why?');
+  const lefts = await page.locator('.item tr').evaluateAll((rows) => rows.map((tr) => [...tr.children].map((c) => Math.round(c.getBoundingClientRect().left))));
+  assert.deepEqual([lefts.length, lefts[0].length, lefts[1], lefts[2]], [3, 3, lefts[0], lefts[0]]);
+  await page.getByLabel('Tick Data loss').click(); await page.send(); await until('the message', () => r.cc.prompts().length);
+  assert.equal(r.cc.prompts()[0], 'On "Lock-in" (k/a): why?\n\nTicked in "Risks" (k): Data loss');
 });
 
 // Pins: only a component that imports the set loads it. `Menubar` is a part of Radix that nothing here uses.

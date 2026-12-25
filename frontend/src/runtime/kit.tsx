@@ -11,14 +11,18 @@ import { useEntry } from '@/state/entries';
 import { useComment } from '@/components/CommentBox';
 import { ID_RE } from '../../../shared/names.js';
 
+/** `<Draw kind data title />` draws another kind in place; `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 
-/** A draft kept in the browser: `[value, set]`. Sections: comments, ticks, fields (all sent), ui (never sent). */
+/** What the user enters, kept in the browser until it is sent: `[value, set]`; `set(null)` takes it back.
+ *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
+ *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
+ *  Once sent it is gone: to stay on the page, a value must come back in the item's data. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
-  if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, or put up a "choice".`);
+  if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
   return [(value ?? fallback) as T, set];
 }
@@ -54,12 +58,13 @@ export function useColors(): Colors {
   return colors;
 }
 
-/** A named element the user can comment on. Its address is its parent's plus `id`. */
+/** A named element the user can comment on. Its address is its parent's plus `id`.
+ *  Its comment button is its first child: in a table, put the Part inside a cell. */
 export function Part({ id, label, as: As = 'div', className, children, ...rest }: { id: string; label?: string; as?: ElementType; className?: string; children?: ReactNode; [k: string]: unknown }) {
   const parent = useContext(Address);
   const ref = parent ? `${parent}/${id}` : id;
   const name = label ?? id;
-  // The button is the first child and floats, so whatever the part holds flows around it.
+  // The button floats, so whatever the part holds flows around it.
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
   return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>{button}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As></Address.Provider>;
 }

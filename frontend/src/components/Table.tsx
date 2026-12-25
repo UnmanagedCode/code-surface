@@ -25,7 +25,7 @@ const sideOf = (rows: Row[], id: string) => {
 };
 /** A row is called by the first cell that shows something. */
 const nameOf = (r: Row, columns: { id: string }[]) => columns.map((c) => words(r[c.id]).trim()).find(Boolean) ?? r.id;
-export default function Table({ data, title }: { data: any; title?: string }) {
+export default function Table({ data }: { data: any }) {
   const ref = useAddress(); const closed = useFinished(); const old = useOldTicks(ref);
   const [sort, setSort] = useDraft<Sort>('ui', `sort:${ref}`);
   const sides: string[] = data.columns.map((c: any) => cn(sideOf(data.rows, c.id), widthOf(data.rows, c.id)));
@@ -33,17 +33,17 @@ export default function Table({ data, title }: { data: any; title?: string }) {
   const by = (id: string) => setSort(sort?.col === id ? (sort.down ? null : { col: id, down: true }) : { col: id, down: false });
   return <><div className="@container overflow-x-auto"><table className="w-full border-collapse"><thead><tr>{data.tick && <th className={cn(cell, 'w-px')} />}
     {data.columns.map((c: any, i: number) => <th key={c.id} className={cn(cell, sides[i])} aria-sort={sort?.col === c.id ? (sort!.down ? 'descending' : 'ascending') : 'none'}><button type="button" className="min-h-8 cursor-pointer font-semibold [text-align:inherit]" onClick={() => by(c.id)}>{c.label}{sort?.col === c.id ? (sort!.down ? ' ↓' : ' ↑') : ''}</button></th>)}<th className={cn(cell, side)} /></tr></thead>
-    <tbody>{rows.map((r) => <Line key={r.id} r={r} data={data} title={title ?? ref} sides={sides} closed={closed} />)}</tbody></table></div>
+    <tbody>{rows.map((r) => <Line key={r.id} r={r} data={data} sides={sides} closed={closed} />)}</tbody></table></div>
     {!closed && old.map((d) => <Warn key={d.key}>“{d.label}” changed or was removed after you ticked it. Tick it again if it still holds. <Button type="button" variant="outline" size="sm" onClick={() => drafts.set('ticks', d.key, null)}>Discard</Button></Warn>)}</>;
 }
 /** The comment buttons stay in view while a wide table scrolls under them. */
 const side = 'sticky right-0 w-px bg-card p-0';
-function Line({ r, data, title, sides, closed }: { r: Row; data: any; title: string; sides: string[]; closed: boolean }) {
+function Line({ r, data, sides, closed }: { r: Row; data: any; sides: string[]; closed: boolean }) {
   const ref = `${useAddress()}/${r.id}`; const name = nameOf(r, data.columns); const key = useKeys(ref)[ref];
   const { button, box } = useComment(ref, name); const { value: ticked, set } = useEntry('ticks', ref);
   return <><tr className="row" data-ref={ref} data-label={name}>
       {/* A new box for another version of the row, so that a press that began on the old one does nothing. */}
-      {data.tick && <td className={cn(cell, 'w-px')}><input key={key} className="size-4.5 accent-primary" type="checkbox" aria-label={`Tick ${name}`} checked={!!ticked} disabled={closed} onChange={() => set(ticked ? null : { ref, label: name, of: title })} /></td>}
+      {data.tick && <td className={cn(cell, 'w-px')}><input key={key} className="size-4.5 accent-primary" type="checkbox" aria-label={`Tick ${name}`} checked={!!ticked} disabled={closed} onChange={() => set(ticked ? null : { ref, label: name })} /></td>}
       {data.columns.map((col: any, i: number) => <td key={col.id} className={cn(cell, sides[i])}>{words(r[col.id])}</td>)}
       <td className={cn('border-b', side)}>{button}</td></tr>
     {box && <tr data-ui><td className="border-b p-2" colSpan={data.columns.length + 2}><div className="sticky left-2 w-[calc(100cqw-1rem)]">{box}</div></td></tr>}</>;

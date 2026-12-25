@@ -81,6 +81,8 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
       const old = store.record(s, name);
       const gone = Object.keys(old?.components ?? {}).filter((n) => !components[n]);
       if (gone.length && !specs.has(name)) problems.push({ at: `${gone[0]}.tsx`, message: `The item "${name}" still uses this component.` });
+      // What its file holds is not known now: the follower sees to its components once it is.
+      if (!specs.has(name) && filledOf(name, v)?.waiting) continue;
       if (specs.has(name) || JSON.stringify(old?.components ?? {}) !== JSON.stringify(versions)) redraw.push({ name, item: v, spec, versions, waiting: !!filledOf(name, v)?.waiting });
     }
     const build = {};
@@ -113,6 +115,12 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes };
   }
 
+  /** Whether the spec names a kind that the library has and the surface does not have yet. */
+  function lacks(s, spec) {
+    const { components, project, template } = store.meta(s);
+    return componentsIn(spec).some((n) => !components[n] && !isBuiltIn(n) && !!library.component(n, project, template));
+  }
+
   /** The page's stylesheet file for the components in use, or null when there are none. */
   function sheetOf(s) {
     const inUse = store.versionsInUse(s).map((e) => e.join('.')).sort();
@@ -130,7 +138,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const sheet = sheetOf(s);
     if (sheet && !fs.existsSync(path.join(cacheDir, sheet))) await workshop.styles({ file: sheet, sources: store.versionsInUse(s).map(([n, v]) => store.componentSource(s, n, v) ?? '') });
   }
-  return { apply, prepare, sheetOf, versionsOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
+  return { apply, lacks, prepare, sheetOf, versionsOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }
 
 /** One line per problem, with its place. */

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
+import { componentOf } from '../../shared/names.js';
 import { rig, settle, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
 
@@ -11,6 +12,8 @@ const guide = fs.readFileSync(new URL('conventions/use-a-surface.md', root), 'ut
 const tsx = [...guide.matchAll(/^```tsx\n([\s\S]*?)^```/gm)].map((m) => m[1]);
 const { abouts } = JSON.parse(fs.readFileSync(new URL('frontend/dist-node/about.json', root), 'utf8'));
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+/** What comes with the plugin as source, and draws a kind. */
+const shipped = fs.readdirSync(new URL('library/components/', root)).filter((n) => JSON.parse(fs.readFileSync(new URL(`library/components/${n}/component.json`, root), 'utf8')).example);
 const BROKEN = "This part doesn't work";
 /** Every text in an item, apart from ids, words with a fixed meaning and addresses. Markdown marks and HTML tags are left out. */
 function textsOf(v, key = '') {
@@ -20,17 +23,20 @@ function textsOf(v, key = '') {
   if (key === 'mermaid') return [...new Set(v.replace(/^\s*(graph|flowchart)\s+\w+/, '').match(/[A-Za-z]+/g))];
   return String(v).replace(/<[^>]*>/g, '\n').split('\n').map((s) => s.replace(/[*`]/g, '').trim()).filter(Boolean);
 }
+/** The titles and labels in it. */
+const namesOf = (v) => (Array.isArray(v) ? v.flatMap(namesOf) : v && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => (['title', 'label'].includes(k) ? textsOf(x, k) : namesOf(x))) : []);
 /** Which of an item's texts its card does not show, in words or as the name of a control or picture. */
-const absent = async (page, name, item) => {
+const absent = async (page, name, item, texts = textsOf) => {
   const shown = await page.locator(`.item[data-ref="${name}"]`).evaluate((e) => [e, ...[...e.querySelectorAll('*')].map((x) => x.shadowRoot).filter(Boolean)].flatMap((e) => [e.textContent, ...[...e.querySelectorAll('*')].flatMap((x) => [x.getAttribute('placeholder'), x.getAttribute('alt')])]).filter(Boolean).join('\n').replace(/\s+/g, ' '));
-  return textsOf(item).filter((s) => !shown.includes(s.replace(/\s+/g, ' ')));
+  return texts(item).filter((s) => !shown.includes(s.replace(/\s+/g, ' ')));
 };
 const allDrawn = (page, n) => until('every item to be drawn', async () => await page.locator('.item').count() === n && !(await page.getByText('Loading…').count()), 20000);
 
 test('the example that search_library gives of every kind draws as it is', async (t) => {
   const r = await rig(t);
-  const kinds = (await r.tool('search_library', {})).matches.filter((m) => m.type === 'component').map((m) => m.name);
-  assert.equal(kinds.length, Object.keys(abouts).length);
+  const kinds = [];
+  for (const { type, name } of (await r.tool('search_library', {})).matches) if (type === 'component' && (await r.tool('search_library', { name })).matches[0].format) kinds.push(name); // the others only give parts
+  assert.equal(kinds.length, Object.keys(abouts).length + shipped.length);
   const items = {};
   for (const kind of kinds) {
     const [m] = (await r.tool('search_library', { name: kind })).matches;
@@ -44,7 +50,8 @@ test('the example that search_library gives of every kind draws as it is', async
   assert.equal(await page.getByText(BROKEN).count(), 0);
   assert.equal(await page.locator('.item').count(), kinds.length);
   assert.deepEqual((await r.quiet()).problems, []);
-  for (const kind of kinds) assert.deepEqual(await absent(page, kind, items[kind]), [], `${kind} shows all its text`);
+  // One that comes as source may show a part of its data only on demand.
+  for (const kind of kinds) assert.deepEqual(await absent(page, kind, items[kind], shipped.includes(componentOf(kind)) ? namesOf : textsOf), [], `${kind} shows its text`);
 });
 
 for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`the template ${name} draws as it is, from built-in kinds`, async (t) => {

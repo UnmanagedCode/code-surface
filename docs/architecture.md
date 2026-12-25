@@ -22,9 +22,10 @@ reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page |
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the pill and the counts; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
+| `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
 
 `npm run build` makes two builds: `frontend/dist` for the browser and `frontend/dist-node` for the workshop. `scripts/after-build.mjs` adds the shipped stylesheet, the list of its classes, and `about.json` with a build id and each kind's description and example. The id names the cache directory and makes open pages reload after an update.
@@ -36,7 +37,8 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - **The canvas** is as high as the screen: a part that scrolls (`<main>`), between two rows that have no height until something is docked in them.
 - **The part that scrolls** is an ordinary block without padding, and so is what is in it: what a component draws has the width and height it would have on any page. Each item's wrapper has `display: contents`, so the root element of a component stands directly in that part, and `h-full` on it fills the screen from edge to edge, or what docked bars leave of it.
 - **Docking.** `Dock` (`components/Dock.tsx`, in the kit) draws its content in the upper or lower row with a React portal, wherever the item stands in the surface's `order`. The strip and the bar use it too. The rows are beside the part that scrolls, not over it, so nothing in the page is ever behind them. In the workshop and in the example of an offer there are no rows, and the content is drawn in place.
-- **`Card`** is the look of the built-in kinds: border, title, comment button, where files came from. The page puts it around a built-in kind unless that kind exports `bare` (`isFramed`, `runtime/host.tsx`). An agent's component gets none of it, and can import it from the kit.
+- **`Card`** is the look of the built-in kinds: border, title, comment button, where files came from. The page puts it around a built-in kind unless that kind exports `bare` (`isFramed`, `runtime/host.tsx`). Any other component gets none of it, and can import it from the kit.
+- **Who frames an element does so once.** `Parts` draws the title and the comment button of each part and gives its address in `Framed` (`runtime/host.tsx`); a `Card` at exactly that address, with the part's title or none, draws only its children. One with a title of its own stays a card. So a component with a `Card` works as an item and as a part.
 - **What the page adds** are layers over the canvas: the comment box of Point and the session dialog, when the user opens them, and a message when a send was refused or the conductor's turn failed and no item says so. `isolate` on the canvas keeps whatever an item draws, at any `z-index`, below them.
 - **In place of a component** that is not drawn stands a line: a file is not there yet, it is loading, or it failed.
 - **Point mode** takes every tap except inside an element with `data-ui`.
@@ -48,7 +50,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - An update applies whole or not at all, and a refusal names every problem with its place in the TSX or the item.
 - Items are keyed by name and drawn again only when they change, so scroll, focus and typed text stay. A new version of a component replaces the old one at once, and `useDraft` and `useKept` values survive it. The page takes a new state only once the components in it are loaded (`onState`, `pages/Surface.tsx`), so nothing on screen gives way to "Loading".
 - One active surface per session. Another session can take a surface over only when its own has ended or the surface is finished. Workers are refused.
-- An item that the conductor sends with a field its built-in kind does not draw is refused, with the names it could have had (`fields` of each kind). In an item that a file holds as a whole, such a field is ignored, since its writer sees no refusal.
+- An item that the conductor sends with a field that its component does not list in the `fields` it exports is refused, with the names it could have had. This holds for an agent's component too; one without `fields` takes any. An export of that name in another form than `Fields` (`runtime/fields.ts`) is refused itself, on the component (`badFields`). In an item that a file holds as a whole, such a field is ignored, since its writer sees no refusal.
 - Items stand in the order they were sent, after those already there; with a template, after the template's. `order` overrides it.
 
 ### Input counts for what was on screen
@@ -59,7 +61,9 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
 - **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part, and the `send` of a `useDraft` that one draft. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
 - **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. A decision on a plan that did not arrive is named too, until the user decides again or dismisses it, or the plan is decided, replaced, changed or removed (`missing`). After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands; one that is docked is always in view, so while there is one the others show nothing. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
-- **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay (`clearSent`, `state/drafts.ts`).
+- **A value stays on the page once it was sent** (`useValues`, `state/values.ts`). The send clears its draft in `fields` and keeps the value as the `ui` draft `sent:<address>`, with the item's `sentAt` and the `start` it took the place of: what the component says that the data holds. It counts while both are the same, and is ignored otherwise; nothing that reads it deletes it, since a tab that is behind cannot judge it. A change beside it in the item, or a new version of the component, does not.
+- **The last choice counts, also during a send** (`sentValues`). A value put back to what it was is no draft; if the other value goes out all the same, the one put back is queued then. After a refusal there is nothing to put right.
+- **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay; a value stays whole (`clearSent`, `state/drafts.ts`).
 - **A message calls things by what the page shows**, each on one line. Ids inside an item have the form `ID_RE` (`shared/names.js`).
 
 `tests/page/inputs.test.mjs` tries each kind of input against each kind of change, and each kind of press.
@@ -110,10 +114,24 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
 - **What a component uses** is what it imports from `@surface/components/<Name>` (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
 
+## Ready-made components
+
+Entries of the library that come with the plugin: one directory each in `library/components`, nothing to register.
+
+- **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. Its source is printed with every lookup, so it is kept short.
+- **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
+- **Lookup** (`find`, `library.component` in `src/library.js`): the project's entry, the one for all projects, the one that comes with the plugin, the built-in kind.
+- **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
+- **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
+- **`check`** names the entry and what to send instead. It judges a worker's file too, where stray `fields` are ignored.
+- **Values that the user changes** go through `useValues`, on native inputs that are disabled when the surface is finished. A control that only chooses what to look at stays usable then. `Form` is the example with input, `Timeline` the one without.
+- **Tests:** `tests/page/shipped.test.mjs` and the example test in `tests/page/guide.test.mjs` run over every directory; what only one component does has a file of its own, such as `tests/page/form.test.mjs`. `npm run try` puts all examples on the surface `components`, and takes a picture of each.
+
 ## Files
 
 - An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js`.
 - Local files are looked at on every poll while a page is open or the session is followed. Files on another System are read through cc's `POST /api/exec`, only while a page is open, and less often while they do not change. An unreachable System is said on the item, which keeps what was read.
+- A kind that a file names and the surface does not have yet is taken from the library (`lacks`, `src/updates.js`). The item keeps the time it was sent, so this is no update by the conductor.
 - Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.
 - A picture is served only at an address made from a file that the surface names.
 - A page says goodbye when it leaves and counts as gone after `GONE_MS` (`server.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
@@ -155,7 +173,10 @@ Input and components:
 - A component that draws itself without end is stopped only by the limit of the whole job.
 - A very busy machine can get a component refused for taking too long; sending it again helps.
 - An import name that does not exist is reported without its line.
-- A misspelt field in a worker's file, or in a table row, goes unnoticed, as does any field that an agent-made component does not check.
+- A misspelt field in a worker's file, or in a table row, goes unnoticed, as does any field that an agent-made component neither checks nor lists in `fields`.
+- When a file changes the value that the user's took the place of, and later puts it back, what was sent shows again.
+- When a send ends without a clear answer, a value that the user put back meanwhile is not queued.
+- A swipe up or down that starts on a slider scrolls the page and can change its value too: that is the browser's own range input.
 - A component gives others no functions, hooks or values, only components: which version an importer gets is known only while an item is drawn. A constant with a capital, such as `SIZES`, is taken for a component, and using it fails.
 - The sources that `search_library` shows of `checkbox`, `radio-group` and `select` import icons of `lucide-react`, and those of `input` and `textarea` a helper of cc. In a copy that line must be replaced; the refusal names it.
 - **Point** cannot name something inside an open select or popover: those are drawn outside the card.

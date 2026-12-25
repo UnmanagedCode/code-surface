@@ -5,6 +5,7 @@ import path from 'node:path';
 import { turn } from './fake.mjs';
 import { components, deliveries, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
 import { bootScratch, until } from './scratch.mjs';
+import { componentOf, kindOf } from '../shared/names.js';
 
 const [ccSrc, shots] = process.argv.slice(2);
 const cc = await bootScratch({ ccSrc, log: console.log });
@@ -19,6 +20,11 @@ try {
   const second = await cc.conductor([turn('', ['Noted.'])]); const sid2 = second.sessionId ?? await until('the second session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === second.id)?.sessionId);
   await cc.tool(sid2, 'update_surface', { surface: 'ship-it', title: 'Ship it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }, components: { Verdict: VERDICT } });
   await cc.tool(sid, 'update_surface', { order: order.filter((n) => n !== 'plan') });
+  // Every component that comes with the plugin, with its own example.
+  const shipped = path.join(import.meta.dirname, '../library/components');
+  const examples = fs.readdirSync(shipped).map((n) => [kindOf(n), JSON.parse(fs.readFileSync(path.join(shipped, n, 'component.json'), 'utf8')).example]).filter(([, example]) => example);
+  const fifth = await cc.conductor([turn('', ['Noted.'])]); const sid5 = fifth.sessionId ?? await until('the fifth session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === fifth.id)?.sessionId);
+  await cc.tool(sid5, 'update_surface', { surface: 'components', title: 'Components', items: { top: { kind: 'top-strip' }, ...Object.fromEntries(examples.map(([kind, data]) => [kind, { kind, title: componentOf(kind), data }])), bar: { kind: 'message-bar' } } });
   const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
   const { chromium } = shots ? await import('playwright') : {};
   if (!shots) console.log(`\nOpen ${link}\nSend START to get a plan to decide on. Ctrl+C stops it.`);
@@ -73,6 +79,12 @@ try {
         await f.getByText('In the app', { exact: true }).click(); await l.page.waitForTimeout(150); await take('3-picked');
         await visit(l, 'deliveries'); await take('4-own-look'); await l.page.context().close();
       }));
+      // Every component that comes with the plugin, one picture each.
+      for (const { scheme, size, viewport } of looks) {
+        const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'components');
+        for (const [kind] of examples) { const item = f.locator(`.item[data-ref=${kind}] section`).first(); await item.waitFor(); await item.evaluate((e) => e.scrollIntoView({ block: 'start' })); await l.page.waitForTimeout(150); await l.page.screenshot({ path: path.join(shots, `${size}-${scheme}-component-${kind}.png`) }); }
+        await l.page.context().close();
+      }
       // What the user entered, after the conductor changed what it was about.
       const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage(); await page.goto(link);
       const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));

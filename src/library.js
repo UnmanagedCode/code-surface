@@ -2,7 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BUILT_IN, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/names.js';
+import { BUILT_IN, COMPONENT_RE, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/names.js';
 import { componentsIn, formProblems, hash, isObject } from './items.js';
 import { refusal } from './refusals.js';
 import { writeAtomic } from './store.js';
@@ -14,8 +14,8 @@ const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).fi
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
 const PLURAL = { component: 'components', template: 'templates' };
 
-/** `abouts`: built-in component → `{description, example}`; `builtInDir` holds the templates that come with the plugin, `srcDir` the source of what components import. */
-export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surfaces, updates, workshop, cc }) {
+/** `abouts`: built-in component → `{description, example}`; `shippedDir` holds the components and templates that come with the plugin, `srcDir` the source of what components import. */
+export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surfaces, updates, workshop, cc }) {
   const root = path.join(dataDir, 'library');
   const scopeDir = (project) => (project ? path.join(root, 'projects', project) : path.join(root, 'all'));
 
@@ -38,15 +38,21 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
     const components = Object.fromEntries(e.components.map((n) => [n, fs.readFileSync(path.join(dir, `${newest}`, `${n}.tsx`), 'utf8')]));
     return { ...e, type, name, scope: project ? 'project' : 'all', components };
   }
+  /** A component that comes with the plugin, in the form of a saved one. With an `example` of null it draws no kind and only gives its parts. */
+  function shipped(name) {
+    const dir = path.join(shippedDir, PLURAL.component, name);
+    if (!COMPONENT_RE.test(name) || !fs.existsSync(path.join(dir, 'component.json'))) return null;
+    return { type: 'component', name, scope: 'built-in', ...readJson(path.join(dir, 'component.json')), components: { [name]: fs.readFileSync(path.join(dir, `${name}.tsx`), 'utf8') } };
+  }
   function builtIn(type, name) {
-    if (type === 'component') return isBuiltIn(name) && abouts[name] ? { type, name, scope: 'built-in', ...abouts[name], components: shown[name] ? { [name]: shown[name] } : {} } : null;
-    const dir = path.join(builtInDir, name);
+    if (type === 'component') return shipped(name) ?? (isBuiltIn(name) && abouts[name] ? { type, name, scope: 'built-in', ...abouts[name], components: shown[name] ? { [name]: shown[name] } : {} } : null);
+    const dir = path.join(shippedDir, PLURAL.template, name);
     if (!NAME_RE.test(name) || !fs.existsSync(path.join(dir, 'template.json'))) return null;
     return { type, name, scope: 'built-in', ...readJson(path.join(dir, 'template.json')), guide: fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), components: {} };
   }
   /** The first of that name: the project's, then the one for all projects, then the built-in one. */
   const find = (type, name, project) => (project ? saved(type, name, project) : null) ?? saved(type, name, null) ?? builtIn(type, name);
-  const names = (type, project) => new Set([...(project ? dirs(path.join(scopeDir(project), PLURAL[type])) : []), ...dirs(path.join(scopeDir(null), PLURAL[type])), ...(type === 'component' ? BUILT_IN.filter((n) => abouts[n]) : dirs(builtInDir))]);
+  const names = (type, project) => new Set([...(project ? dirs(path.join(scopeDir(project), PLURAL[type])) : []), ...dirs(path.join(scopeDir(null), PLURAL[type])), ...dirs(path.join(shippedDir, PLURAL[type])), ...(type === 'component' ? BUILT_IN.filter((n) => abouts[n]) : [])]);
 
   function inFull(e) {
     if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
@@ -57,11 +63,11 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
 
   const library = {
     find,
-    /** A component and those it uses, from the template that is followed or saved on its own: name → source. Null when there is none. */
+    /** A component and those it uses, from the template that is followed, saved on its own, or one that comes with the plugin: name → source. Null when there is none. */
     component(name, project, template) {
       const own = template ? find('template', template, project)?.components : null;
       if (own?.[name]) return own;
-      return ((project ? saved('component', name, project) : null) ?? saved('component', name, null))?.components ?? null;
+      return ((project ? saved('component', name, project) : null) ?? saved('component', name, null) ?? shipped(name))?.components ?? null;
     },
     async checkProject(name) { if (!PROJECT_RE.test(name) || !await cc.locate(name)) throw refusal('INVALID', `There is no project "${name}".`); },
     takeOutcomes(s) { const { outcomes = [] } = store.state(s); if (outcomes.length) surfaces.update(s, (st) => { st.outcomes = []; }); return outcomes; },

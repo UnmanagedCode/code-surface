@@ -68,6 +68,9 @@ async function tryOut(id, { components, known, items, skip }) {
     try {
       const m = await bare(() => import(pathToFileURL(path.join(cacheDir, `${name}.${hash}.mjs`)).href));
       trial.provide(name, hash, m);
+      // Only the conductor's items are held to them, not what a worker's file holds.
+      const bad = items.length && items.every((i) => i.lenient) ? null : trial.badFields(m.fields);
+      if (bad) { failed.add(name); problems.push({ at, message: bad }); continue; }
       abouts[name] = m.about ? JSON.parse(JSON.stringify(m.about)) : null;
     } catch (e) { failed.add(name); problems.push({ at, ...explain(e instanceof Error ? e : new Error(String(e)), sources) }); }
   }

@@ -2,9 +2,12 @@
 // project, then for all projects, then among the built-in ones; and a surface keeps working when a library entry goes.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { choice, rig, settle, text } from '../rig.mjs';
+import { createLibrary } from '../../src/library.js';
 
 const GAUGE = (word = 'at') => `import { Part } from '@surface/kit';
 export const about = { description: 'One number on a scale.', example: { value: 3 } };
@@ -156,4 +159,35 @@ test('the source of message-bar and top-strip is shown and imports only what a c
     assert.deepEqual([items[order[0]], items[order.at(-1)]], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
   }
   for (const name of ['send', 'useQueue', 'usePoint', 'openSession', 'finish', 'useSurface', 'Card', 'SendStatus']) assert.ok((await r.tool('search_library', { name })).matches.some((m) => m.name === 'kit'), name);
+});
+
+// Rule: a component that comes with the plugin is an entry like any other, after those the user saved; a surface gets its copy on first use.
+test('a component that comes with the plugin is found with its source, after a saved one of that name, and copied on first use', async (t) => {
+  const r = await rig(t); projects(r); const mine = (word) => GAUGE(word).replaceAll('Gauge', 'Timeline');
+  const find = async (project) => { const [m] = (await r.tool('search_library', { name: 'timeline', ...(project ? { project } : {}) })).matches; return [m.scope, m.source]; };
+  const shipped = fs.readFileSync(new URL('../../library/components/Timeline/Timeline.tsx', import.meta.url), 'utf8');
+  assert.deepEqual(await find(), ['built-in', shipped]);
+  assert.ok((await r.tool('search_library', { query: 'roadmap milestones' })).matches.some((m) => m.type === 'component' && m.name === 'timeline'));
+  const events = { events: [{ id: 'a', title: 'A', at: '2026' }] };
+  const copy = async (n, args) => { assert.equal((await elsewhere(r, args, n)).error, undefined); return (await r.tool('read_surface', { components: ['Timeline'] }, { sessionId: `sess${n}` })).full.components.Timeline; };
+  assert.equal(await copy(2, { items: { l: { kind: 'timeline', data: events } } }), shipped);
+  const user = `import Timeline from '@surface/components/Timeline';\nexport default ({ data }) => <Timeline data={data} />;`;
+  assert.equal(await copy(3, { items: { l: { kind: 'local', data: events } }, components: { Local: user } }), shipped, 'through an import');
+  await r.put(undefined, { components: { Timeline: mine('all') } }); await save(r, await offer(r, { name: 'Timeline' }));
+  await r.put(undefined, { components: { Timeline: mine('red') } }); await save(r, await offer(r, { name: 'Timeline', project: 'red' }));
+  assert.deepEqual([await find('red'), await find('blue')], [['project', mine('red')], ['all', mine('all')]]);
+  assert.equal(await copy(4, { items: { l: { kind: 'timeline', data: { value: 1 } } }, project: 'red' }), mine('red'));
+  assert.equal(await copy(5, { items: { l: { kind: 'timeline', data: { value: 1 } } } }), mine('all'));
+  assert.equal(await copy(2, { items: { l: { kind: 'timeline', data: events } } }), shipped, 'the copy that a surface has stays');
+});
+
+test('a shipped file with an example of null is shown as parts to import, not as a kind', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-shipped-'));
+  try {
+    const at = path.join(dir, 'components', 'SidePanel'); fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'component.json'), JSON.stringify({ description: 'A panel at the edge.', example: null })); fs.writeFileSync(path.join(at, 'SidePanel.tsx'), 'export const SidePanel = () => null;');
+    const library = createLibrary({ dataDir: dir, shippedDir: dir, srcDir: fileURLToPath(new URL('../../frontend/src', import.meta.url)), abouts: {} });
+    assert.match(library.search({ name: 'side-panel' }).text, /^component side-panel \(built-in\): A panel at the edge\.\nImport from '@surface\/components\/SidePanel'\. Source:\nexport const SidePanel/);
+    assert.ok(library.search({}).structured.matches.some((m) => m.name === 'side-panel'));
+  } finally { fs.rmSync(dir, { recursive: true }); }
 });

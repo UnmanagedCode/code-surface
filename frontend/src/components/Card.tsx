@@ -1,7 +1,7 @@
 // The frame of the built-in kinds: a border, a title, a comment button, and where its files came from.
 import { useContext, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
-import { Address, Marked } from '@/runtime/host';
+import { Address, Framed, Marked } from '@/runtime/host';
 import { post } from '@/state/api';
 import { useMarkAt } from '@/state/marks';
 import { useSurface, type ItemState } from '@/state/page';
@@ -19,8 +19,15 @@ function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
     <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" disabled={busy} onClick={() => { setBusy(true); post('refresh').catch(() => {}).finally(() => setBusy(false)); }}>{busy ? 'Reading…' : 'Refresh'}</button></p>;
 }
 
-export function Card({ title, mark: asked, className, children }: { title?: string; mark?: boolean; className?: string; children?: ReactNode }) {
+type Props = { title?: string; mark?: boolean; className?: string; children?: ReactNode };
+/** Who frames an element does so once: in `parts` the part has done it, and a `Card` without a title of its own would only repeat that. */
+export function Card({ mark: asked, ...rest }: Props) {
   const ref = useContext(Address); const around = useContext(Marked); const mark = asked ?? around ?? true;
+  const part = useContext(Framed);
+  return part?.ref === ref && (!rest.title || rest.title === part.title) ? <Marked.Provider value={mark}>{rest.children}</Marked.Provider> : <Frame {...rest} mark={mark} />;
+}
+function Frame({ title, mark, className, children }: Props) {
+  const ref = useContext(Address);
   const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources } : null; });
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');

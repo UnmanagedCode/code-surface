@@ -1,0 +1,85 @@
+// Draws components by name: built-in ones, and agent-made ones in the version that the item being drawn asks for.
+// The page and the workshop's child process both use this file, so what one draws the other does.
+import { Component, createContext, Suspense, useContext, useMemo, type ComponentType, type ContextType, type ReactNode } from 'react';
+import { componentOf, kindOf } from '../../../shared/names.js';
+import { post } from '@/state/api';
+import { strayFields, type Fields } from './fields';
+
+export type Module = {
+  default: ComponentType<any>;
+  about?: { description: string; example: any };
+  /** Every field the data may have. The workshop refuses others, so that nothing sent goes missing unseen. */
+  fields?: Fields;
+  check?: (data: any) => string | null | undefined;
+};
+export type Spec = { kind: string; data?: any; title?: string };
+
+/** The address of the element being drawn, such as "options" or "options/sqlite". */
+export const Address = createContext('');
+/** Component name → version hash, for the item being drawn. */
+export const Versions = createContext<Record<string, string>>({});
+/** The item around a component, in the version that is on screen: its name and content keys. */
+export const OnScreen = createContext<{ name: string; keys: Record<string, string> } | null>(null);
+/** In the workshop, nested parts are queued here and drawn one by one, so each problem has its own address. */
+export const Queue = createContext<((spec: Spec, address: string) => void) | null>(null);
+
+const builtIn = new Map<string, Module>();
+const made = new Map<string, Module>();
+export const register = (modules: Record<string, Module>) => { for (const [name, m] of Object.entries(modules)) builtIn.set(name, m); };
+export const provide = (name: string, hash: string, m: Module) => { made.set(`${name}.${hash}`, m); };
+export const isLoaded = (name: string, hash: string) => made.has(`${name}.${hash}`);
+const moduleOf = (name: string, versions: Record<string, string>) => (versions[name] ? made.get(`${name}.${versions[name]}`) : builtIn.get(name));
+
+/** The component and data for a spec, or what is wrong with it. `strict`: a field that a built-in kind does not know is wrong too. */
+export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
+  const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
+  if (!m) return { problem: `There is no component called "${kind}".` };
+  if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export.` };
+  const problem = m.check?.(data) ?? ((strict && !versions[componentOf(kind)] && m.fields && strayFields(data, m.fields).join(' ')) || null);
+  return problem ? { problem: String(problem) } : { View: m.default, data };
+}
+
+const Broken = () => <p role="note" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part doesn't work right now. The conductor has been told.</p>;
+export const Loading = () => <p className="text-sm text-muted-foreground">Loading…</p>;
+
+/** A part that fails is replaced by a notice, until its data or component changes; the conductor hears of it. */
+class Boundary extends Component<{ of: unknown; at: string; children: ReactNode }, { failed: boolean; of: unknown }> {
+  static contextType = OnScreen;
+  declare context: ContextType<typeof OnScreen>;
+  state = { failed: false, of: this.props.of };
+  static getDerivedStateFromError() { return { failed: true }; }
+  static getDerivedStateFromProps(p: { of: unknown }, s: { of: unknown }) { return p.of === s.of ? null : { failed: false, of: p.of }; }
+  componentDidCatch(error: unknown) {
+    const e = error instanceof Error ? error : new Error(String(error));
+    if (this.context) post('failed', { at: this.props.at, key: this.context.keys[this.context.name], message: e.message, stack: e.stack }).catch(() => {});
+  }
+  render() { return this.state.failed ? <Broken /> : this.props.children; }
+}
+/** Reports like any other failure, through the boundary around it. */
+function Refused({ problem }: { problem: string }): ReactNode { throw new Error(problem); }
+
+/** Draws one `{kind, data}` with the component of that kind. */
+export function Draw({ kind, data, title }: Spec) {
+  const address = useContext(Address); const versions = useContext(Versions); const queue = useContext(Queue); const on = useContext(OnScreen);
+  if (queue) { queue({ kind, data, title }, address); return null; }
+  // Kept while the data is the same, so that an effect that depends on it runs once.
+  const found = useMemo<ReturnType<typeof prepare>>(() => { try { return prepare({ kind, data }, versions); } catch (e) { return { problem: e instanceof Error ? e.message : String(e) }; } }, [kind, data, versions]);
+  return <Boundary of={found} at={address || on?.name || ''}>
+    {'problem' in found ? <Refused problem={found.problem} /> : <Suspense fallback={<Loading />}><found.View data={found.data} title={title} /></Suspense>}
+  </Boundary>;
+}
+
+const stands = new Map<string, ComponentType<any>>();
+/** What importing another component gives: a stand-in that draws the version of it that the current item asks for. */
+export function live(name: string) {
+  let C = stands.get(name);
+  if (!C) {
+    C = function Live(props: object) {
+      const m = moduleOf(name, useContext(Versions));
+      if (!m) throw new Error(`There is no component named ${name}.`);
+      return <m.default {...props} />;
+    };
+    stands.set(name, C);
+  }
+  return C;
+}

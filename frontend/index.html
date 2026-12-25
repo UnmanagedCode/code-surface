@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script src="../../pluginBridge.js" vite-ignore></script>
+    <link rel="stylesheet" href="../../pluginTheme.css" vite-ignore />
+    <!-- A library loaded from the web that asks for React gets the page's own. The server allows this script by its hash. -->
+    <script type="importmap">{"imports":{"react":"./runtime/react.js","react/jsx-runtime":"./runtime/react-jsx-runtime.js","react-dom":"./runtime/react-dom.js","react-dom/client":"./runtime/react-dom-client.js"}}</script>
+    <link rel="stylesheet" href="styles.css" data-surface vite-ignore />
+    <script src="theme-init.js" vite-ignore></script>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Code Surface</title>
+    <script type="module" src="./src/main.tsx"></script>
+  </head>
+  <body><div id="root"></div></body>
+</html>

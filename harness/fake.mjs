@@ -14,7 +14,7 @@ function text(t) {
     ev({ type: 'message_stop' }),
   ];
 }
-function tool(name, input, id = `tu_${++n}`) {
+function tool(name, input, { id = `tu_${++n}`, is_error = true } = {}) {
   const msg = `msg_${++n}`;
   return [
     ev({ type: 'message_start', message: { id: msg, role: 'assistant' } }),
@@ -23,11 +23,12 @@ function tool(name, input, id = `tu_${++n}`) {
     { type: 'assistant', message: { id: msg, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } },
     ev({ type: 'content_block_stop', index: 0 }),
     ev({ type: 'message_stop' }),
-    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Delivered.', is_error: true }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Delivered.', is_error }] } },
   ];
 }
-/** A turn played when a prompt contains `on`. Parts: text strings, {plan}, {ask: questions}. */
+/** A turn played when a prompt contains `on`. Parts: text strings, {plan}, {ask: questions} and
+ * {call: input}, the event of an update_surface call: the harness makes the call itself. */
 export function turn(on, parts, { error = false, delay_ms } = {}) {
-  const emit = parts.flatMap((p) => (typeof p === 'string' ? text(p) : p.plan !== undefined ? tool('ExitPlanMode', { plan: p.plan }) : tool('AskUserQuestion', { questions: p.ask })));
+  const emit = parts.flatMap((p) => (typeof p === 'string' ? text(p) : p.plan !== undefined ? tool('ExitPlanMode', { plan: p.plan }) : p.call ? tool('mcp__code-conductor__code-surface__update_surface', p.call, { is_error: false }) : tool('AskUserQuestion', { questions: p.ask })));
   return { on: { type: 'prompt', text: on }, emit: [...emit, end(error)], ...(delay_ms ? { delay_ms } : {}) };
 }

@@ -1,0 +1,73 @@
+{
+  "description": "Shape an idea: someone has a rough idea and wants to work it out before anything is built.",
+  "title": "Shape an idea",
+  "order": [
+    "now",
+    "for-whom",
+    "idea"
+  ],
+  "example": {
+    "now": {
+      "kind": "text",
+      "title": "Where we are now",
+      "data": {
+        "text": "A weekly digest instead of daily mails. One thing to decide this round: who it is for."
+      }
+    },
+    "for-whom": {
+      "kind": "choice",
+      "data": {
+        "prompt": "Who is the digest for?",
+        "options": [
+          {
+            "id": "skippers",
+            "label": "People who skip the daily feed",
+            "description": "They miss changes today.",
+            "recommended": true
+          },
+          {
+            "id": "everyone",
+            "label": "Everyone",
+            "description": "Replaces the daily mails."
+          }
+        ]
+      }
+    },
+    "idea": {
+      "kind": "idea",
+      "title": "Weekly digest",
+      "data": {
+        "pitch": "One mail on Friday with what changed.",
+        "sections": [
+          {
+            "id": "when",
+            "title": "When it is sent",
+            "status": "settled",
+            "text": "Friday at 15:00."
+          },
+          {
+            "id": "content",
+            "title": "What is in it",
+            "status": "assumption",
+            "text": "Merged changes and open questions."
+          },
+          {
+            "id": "for-whom",
+            "title": "Who it is for",
+            "status": "open",
+            "text": "The question above."
+          }
+        ],
+        "parts": [
+          {
+            "id": "missing",
+            "kind": "comment",
+            "data": {
+              "prompt": "What is missing?"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

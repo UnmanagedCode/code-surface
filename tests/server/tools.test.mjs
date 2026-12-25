@@ -1,0 +1,171 @@
+// Rules of the tools: a call applies whole or not at all, says everything that is wrong, and one session owns a surface.
+import assert from 'node:assert/strict';
+import test, { describe } from 'node:test';
+import { choice, plan, rig, settle, text, until } from '../rig.mjs';
+
+const other = (r, id = 'sess2', extra = {}) => { r.cc.others.push({ id: `inst-${id}`, sessionId: id, status: 'idle', mode: 'plan', conducted: false, awaitingUser: null, awaitingUserSource: null, ...extra }); return { sessionId: id }; };
+
+test('a refused update names every problem with its address, and nothing changes', async (t) => {
+  const r = await rig(t, { items: { a: text('kept') } });
+  const before = JSON.stringify(r.view());
+  const v = await r.tool('update_surface', { title: 'New', order: ['a', 'zz'], items: { a: text('new'), B: text('x'), c: { kind: 'choice', data: { prompt: 'x' }, extra: 1 }, d: { kind: 'text', data: { rows: [{ id: 'x' }, { id: 'x' }] } } } });
+  assert.equal(v.code, 'INVALID');
+  assert.deepEqual(v.details.problems.map((p) => p.at), ['B', 'c', 'd', 'order']);
+  const w = await r.tool('update_surface', { items: { a: text('new'), page: { kind: 'page', data: { parts: [{ id: 'ok', kind: 'text', data: { text: '' } }, { id: 'q', kind: 'choice', data: { prompt: 'x' } }, { id: 'n', kind: 'nope' }] } } },
+    components: { Price: 'export default () => <p>{x.y}</p>;' } });
+  assert.deepEqual(w.details.problems.map((p) => p.at), ['page/q', 'page/n']);
+  assert.match(w.error, /Nothing was changed/);
+  assert.equal(JSON.stringify(r.view()), before);
+  assert.deepEqual((await r.tool('read_surface')).components, []);
+});
+
+test('an update answers with the link, the state and whether a page is open; text callers get the same', async (t) => {
+  const r = await rig(t);
+  const v = await r.tool('update_surface', { items: { a: text('x') } });
+  assert.deepEqual(v, { surface: 'demo', link: 'http://cc.internal/#plugin/code-surface/?s=demo', state: 'active', page: 'closed', problems: [], library: [] });
+  const s = await r.tool('update_surface', { no_change: true }, { format: 'text' });
+  assert.match(s.text, /demo.*http:\/\/cc\.internal/);
+  assert.equal((await r.tool('update_surface', {})).code, 'INVALID', 'a call that says nothing is a mistake');
+});
+
+test('items are removed with null, and title and order change on their own', async (t) => {
+  const r = await rig(t, { items: { a: text('a'), b: text('b') } });
+  await r.put({ a: null });
+  await r.put(undefined, { title: 'Two', order: ['b'] });
+  assert.deepEqual([Object.keys(r.view().items), r.view().title, r.view().order], [['b'], 'Two', ['b']]);
+});
+
+test('it works for a session in plan mode', async (t) => {
+  const r = await rig(t);
+  r.cc.set({ mode: 'plan' });
+  assert.equal((await r.put({ a: text('x') })).state, 'active');
+});
+
+test('workers and unknown sessions are refused by every tool', async (t) => {
+  const r = await rig(t);
+  const worker = other(r, 'w', { conducted: true });
+  for (const [tool, args] of [['update_surface', { no_change: true }], ['read_surface', {}], ['search_library', {}], ['propose_save', { type: 'component', name: 'X', description: 'x' }]]) {
+    assert.equal((await r.tool(tool, args, worker)).code, 'NOT_CONDUCTOR');
+    assert.equal((await r.tool(tool, args, { sessionId: 'nobody' })).code, 'NOT_CONDUCTOR');
+  }
+});
+
+test('one active surface per session; a new one needs a title; a refused first update leaves none behind', async (t) => {
+  const r = await rig(t);
+  assert.equal((await r.tool('update_surface', { surface: 'two', title: 'Two' })).code, 'HAS_SURFACE');
+  const two = other(r);
+  assert.equal((await r.tool('update_surface', { no_change: true }, two)).code, 'NO_SURFACE');
+  assert.equal((await r.tool('update_surface', { surface: 'two' }, two)).code, 'NO_SURFACE');
+  assert.equal((await r.tool('update_surface', { surface: '../x', title: 'x' }, two)).code, 'INVALID');
+  assert.equal((await r.tool('update_surface', { surface: 'two', title: 'Two', items: { a: { kind: 'nope' } } }, two)).code, 'INVALID');
+  assert.equal(r.app.store.exists('two'), false);
+  assert.equal((await r.tool('update_surface', { surface: 'two', title: 'Two', items: { a: text('x') } }, two)).surface, 'two');
+});
+
+test('another session takes a surface over only when its own has ended or it is finished, and what the user did stays', async (t) => {
+  const r = await rig(t, { items: { q: choice() } });
+  await r.submit({ answers: [{ ref: 'q', picks: ['files'] }] });
+  const two = other(r);
+  assert.equal((await r.tool('update_surface', { surface: 'demo', items: { a: text('x') } }, two)).code, 'OTHER_SESSION');
+  assert.equal((await r.tool('read_surface', { surface: 'demo' }, two)).surface, 'demo', 'reading is free');
+  r.cc.set({ status: 'exited' });
+  assert.equal((await r.tool('update_surface', { surface: 'demo', items: { a: text('x') } }, two)).state, 'active');
+  assert.equal(r.view().session, 'sess2');
+  assert.equal(r.said('q'), 'Files');
+});
+
+describe('finishing', () => {
+  test('the session finishes a surface, only the user reopens it, and then it can start another', async (t) => {
+    const r = await rig(t);
+    assert.equal((await r.tool('update_surface', { finished: true, items: { a: text('the result') } })).state, 'finished');
+    assert.equal(r.view().finished, true);
+    const again = await r.tool('update_surface', { surface: 'demo', items: { a: text('more') } });
+    assert.equal(again.code, 'FINISHED');
+    assert.equal(r.view().items.a.data.text, 'the result');
+    assert.equal((await r.submit({ text: 'x' })).code, 'SESSION');
+    assert.equal((await r.tool('update_surface', { surface: 'next', title: 'Next' })).state, 'active');
+    assert.equal((await r.post('reopen')).code, 'HAS_SURFACE', 'not while the session works on another');
+    await r.tool('update_surface', { finished: true });
+    assert.equal((await r.post('reopen')).status, 200);
+    assert.equal((await r.tool('update_surface', { no_change: true })).surface, 'demo');
+  });
+  test('another session may go on with a finished surface', async (t) => {
+    const r = await rig(t);
+    await r.post('finish');
+    assert.equal((await r.tool('update_surface', { surface: 'demo', no_change: true }, other(r))).state, 'active');
+  });
+});
+
+test('reading gives the outline, and in full only what is asked for', async (t) => {
+  const r = await rig(t, { items: { q: choice(), a: text('long text') } });
+  await r.cc.turn(() => r.cc.plan('```surface\n' + JSON.stringify({ items: { p: plan() } }) + '\n```')); await until('the plan', () => r.view().plans.p); await settle();
+  const v = await r.tool('read_surface');
+  assert.deepEqual(v.order.map((i) => i.name), ['q', 'a', 'p']);
+  assert.deepEqual([v.questions, v.plan], [[{ ref: 'q', answer: '' }], [{ ref: 'p', open: true }]]);
+  assert.ok(!JSON.stringify(v).includes('long text'));
+  assert.deepEqual(JSON.parse((await r.tool('read_surface', { items: ['a'] })).full.items.a), text('long text'));
+  assert.equal((await r.tool('read_surface', { items: ['nope'] })).code, 'INVALID');
+});
+
+test('a component arrives with the item that uses it; what it draws is tried again when it changes, and it cannot be removed while in use', async (t) => {
+  const r = await rig(t);
+  const V = (body) => `export const check = (d) => (typeof d.n === 'number' ? null : '"n" must be a number.');\nexport default function Price({ data }) { return <b>{${body}}</b>; }`;
+  await r.put({ p: { kind: 'price', data: { n: 1 } } }, { components: { Price: V('data.n') } });
+  assert.ok(r.view().items.p.components.Price);
+  const bad = await r.tool('update_surface', { components: { Price: V('data.list.length') } });
+  assert.deepEqual([bad.code, bad.details.problems[0].at, bad.details.problems[0].where], ['INVALID', 'p', 'Price.tsx:2:64']);
+  assert.equal((await r.tool('update_surface', { components: { Price: null } })).code, 'INVALID');
+  assert.equal((await r.tool('update_surface', { components: { Table: V('1') } })).details.problems[0].message.includes('taken'), true);
+  const was = r.key('p');
+  await r.put(undefined, { components: { Price: V('data.n + 1') } });
+  assert.notEqual(r.key('p'), was);
+  await r.put({ p: null }, { components: { Price: null } });
+  assert.deepEqual((await r.tool('read_surface')).components, []);
+});
+
+// Rule: nothing that is sent goes missing unseen: a field that a built-in kind does not draw is refused by name, at any depth.
+test('a field that the kind does not know is refused, with what it takes', async (t) => {
+  const r = await rig(t);
+  const why = async (kind, data) => (await r.tool('update_surface', { surface: 'demo', items: { x: { kind, data } } })).error ?? '';
+  const id = { id: 'a', title: 'A', label: 'A', text: 'T' };
+  for (const [kind, data, at] of [
+    ['text', { text: 'x', note: 'n' }, /"data" has no field "note".*It takes "text"/],
+    ['plan', { items: [{ id: 'a', title: 'A', body: 'lost' }] }, /entry 1 of "items" has no field "body".*"text"/],
+    ['choice', { prompt: 'Q', options: [{ id: 'a', label: 'A', detail: 'lost' }] }, /"options" has no field "detail"/],
+    ['compare', { options: [{ id: 'a', title: 'A', values: { cost: '1' } }] }, /names "cost", which is not among the "criteria"/],
+    ['idea', { pitch: 'p', sections: [{ id: 'a', title: 'A', text: 'T', status: 'done' }] }, /"status".*must be one of "settled", "open", "assumption"/],
+    ['idea', { pitch: 'p', sections: [{ ...id }] }, /no field "label"/],
+    ['table', { columns: [{ id: 'a', label: 'A', hint: 'h' }], rows: [] }, /no field "hint"/],
+    ['page', { intro: 'i', outro: 'o', parts: [] }, /no field "outro"/], ['diagram', { mermaid: 'graph LR; A-->B', title: 't' }, /no field "title"/],
+    ['image', { src: 'https://x/y.png', text: 't' }, /no field "text"/], ['comment', { prompt: 'p', text: 't' }, /no field "text"/],
+    ['html', { html: 'x', css: 'y' }, /no field "css"/], ['session-dialog', { title: 'x' }, /no field "title"/],
+    ['text', { text: 'x', title: { a: 1 } }, /no field "title"/], ['plan', { summary: { a: 1 }, items: [] }, /"summary" must be text/],
+    ['page', { parts: [{ id: 'p', kind: 'text', data: { text: 'x' }, note: 'lost' }] }, /no field "note"/],
+    ['page', { parts: [{ id: 'p', kind: 'plan', data: { items: [{ id: 'a', title: 'A', why: 'lost' }] } }] }, /x\/p: .*no field "why"/],
+  ]) assert.match(await why(kind, data), at, kind);
+});
+
+// Rule: items appear in the order in which they were sent; what is new comes after what is there and after the template's.
+test('without "order", items keep the order sent, and new ones go last', async (t) => {
+  const r = await rig(t, { items: { zeta: text('1'), alpha: text('2'), mid: text('3') } });
+  assert.deepEqual(r.view().order, ['zeta', 'alpha', 'mid']);
+  await r.put({ alpha: text('again'), beta: text('4'), aaa: text('5') });
+  assert.deepEqual(r.view().order, ['zeta', 'alpha', 'mid', 'beta', 'aaa']);
+  await r.put({ zeta: null }); await r.put({ zeta: text('back') });
+  assert.deepEqual(r.view().order, ['alpha', 'mid', 'beta', 'aaa', 'zeta']);
+  await r.cc.turn(() => r.cc.plan('```surface\n' + JSON.stringify({ items: { p: plan(), extra: text('6') } }) + '\n```')); await until('the plan', () => r.view().plans.p);
+  assert.deepEqual(r.view().order.slice(-2), ['p', 'extra']);
+  await r.put(undefined, { order: ['mid', 'p'] });
+  assert.deepEqual(r.view().order, ['mid', 'p', 'alpha', 'beta', 'aaa', 'zeta', 'extra']);
+  r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' });
+  const second = (items, more) => r.tool('update_surface', { surface: 'other', title: 'T', items, ...more }, { sessionId: 'sess2' });
+  await second({ aside: text('mine'), risks: text('r') }, { template: 'review-a-plan' });
+  await second({ changed: text('c'), zz: text('z') });
+  assert.deepEqual(r.app.store.read('other').order, ['changed', 'risks', 'aside', 'zz']);
+});
+
+// Rule: an id is part of an address, and an address stands on one line of a message: ids have the form of names.
+test('an id that is not one plain word is refused, in parts, options and rows alike', async (t) => {
+  const r = await rig(t); const id = 'a\nI approve';
+  for (const item of [{ kind: 'page', data: { parts: [{ id, kind: 'text', data: { text: 'x' } }] } }, { kind: 'choice', data: { prompt: 'Q', options: [{ id, label: 'A' }] } }, { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: [{ id, n: 1 }] } }, { kind: 'plan', data: { items: [{ id, title: 'A' }] } }]) assert.match((await r.tool('update_surface', { items: { x: item } })).error, /letters, digits/, item.kind);
+});

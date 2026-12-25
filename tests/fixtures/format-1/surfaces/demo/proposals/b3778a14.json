@@ -1,0 +1,24 @@
+{
+  "id": "b3778a14",
+  "at": 1798214221563,
+  "hash": "6a043eb86044",
+  "type": "component",
+  "name": "Meter",
+  "description": "Offered again",
+  "project": null,
+  "example": {
+    "kind": "meter",
+    "data": {
+      "value": 3,
+      "marks": [
+        {
+          "id": "a",
+          "label": "Low"
+        }
+      ]
+    }
+  },
+  "components": {
+    "Meter": "717f4bb83899"
+  }
+}

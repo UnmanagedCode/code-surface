@@ -1,0 +1,87 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './cc-theme-fallback.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-caution: color-mix(in oklab, var(--warning) 65%, var(--foreground));
+  --color-info: var(--info);
+  --color-plan: var(--plan);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}
+
+@layer components {
+  /* The comment button is a part's first child and floats, so whatever the part holds flows around it. */
+  /* Not `anywhere`: that lets a table column or a flex row squeeze a word down to one letter per line. */
+  .part { overflow-wrap: break-word; }
+  .part::after { content: ''; display: block; clear: both; }
+  /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
+  .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
+  .comment-btn.on { @apply text-primary opacity-100; }
+  .comment-btn > svg { @apply pointer-events-none size-4; }
+  .md > :first-child { margin-top: 0; }
+  .md > :last-child { margin-bottom: 0; }
+  .md, .free {
+    p, ul, ol, pre, table, blockquote { margin-block: 0.7em; }
+    h1, h2, h3, h4 { margin-block: 1em 0.5em; @apply font-semibold; }
+    h1 { font-size: 1.3em; } h2 { font-size: 1.15em; }
+    ul { list-style: disc; padding-left: 1.4em; } ol { list-style: decimal; padding-left: 1.6em; }
+    a { @apply text-primary underline; }
+    code { @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.88em]; }
+    pre { @apply overflow-x-auto rounded-md bg-muted p-3; } pre code { @apply bg-transparent p-0; }
+    blockquote { @apply border-l-3 pl-3 text-muted-foreground; }
+    table { display: block; overflow-x: auto; } th, td { @apply min-w-24 max-w-96 border-b px-2.5 py-1.5 text-left align-top; }
+    img { max-width: 100%; height: auto; }
+  }
+  .free :is(input:not([type=checkbox], [type=radio]), select, textarea) { @apply rounded-md border border-input bg-background px-2.5 py-1.5; }
+  .free button { @apply rounded-md border border-input bg-card px-3 py-1.5; }
+  .pointing main, .pointing main * { cursor: crosshair !important; }
+  .pointing main [data-ref]:hover { outline: 2px solid var(--primary); outline-offset: 2px; }
+}
+@media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

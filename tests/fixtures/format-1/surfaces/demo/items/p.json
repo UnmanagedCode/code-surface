@@ -1,0 +1,21 @@
+{
+  "at": 1798214221568,
+  "item": {
+    "kind": "plan",
+    "title": "The plan",
+    "data": {
+      "items": [
+        {
+          "id": "one",
+          "title": "Step one",
+          "verified": true
+        },
+        {
+          "id": "two",
+          "title": "Step two"
+        }
+      ]
+    }
+  },
+  "components": {}
+}

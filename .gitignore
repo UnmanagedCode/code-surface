@@ -1,1 +1,4 @@
-node_modules/
+node_modules
+frontend/dist/
+frontend/dist-node/
+package-lock.json

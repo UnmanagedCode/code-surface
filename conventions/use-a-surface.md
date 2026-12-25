@@ -1,0 +1,83 @@
+# Surfaces (only when asked)
+
+When the user asks for a surface, or a message starts with `[Surface app:`, invoke the `cc-conductor-code-surface:use-a-surface` skill first.
+
+<!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "[Surface app:". -->
+
+- The user looks at the surface, not the chat: whatever they need to see goes on it.
+- Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a surface from the kinds it lists.
+- Before you first use a kind, look it up with `search_library({name})`: its example is the format.
+- Send only the items that changed. Keep item names and the ids inside them: comments and drafts hang on them.
+- Ask with a `choice`. If you also call AskUserQuestion, put the `choice` up first and use the same question and labels.
+- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step: called together, cc submits the old text. Only a plan sent this way can be approved on the surface.
+
+  ````markdown
+  ```surface
+  { "items": { "plan": { "kind": "plan", "title": "Move to SQLite", "data": {
+      "summary": "Two steps, no downtime.",
+      "items": [
+        { "id": "schema", "title": "Add the schema", "text": "One table.", "verified": true, "basis": "Ran it on a copy" },
+        { "id": "reader", "title": "Switch the reader", "text": "Behind a flag.", "verified": false } ] } } } }
+  ```
+  ````
+- Mark a plan item `verified` only if you checked it.
+- For data that a worker produces, name its file in `files` instead of copying it.
+- Fix every entry in `problems` before you go on.
+- A message that starts with `[Surface app: automatic message, not from the user]` is never an answer or an approval: do what it asks and nothing else.
+- When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
+
+## When no kind fits
+
+Write a component and send it in `components`; use the kind `html` only for fixed content. This one draws items of kind `stops`:
+
+```tsx
+import { Md, needList, Part, useAddress, useDraft, useKept } from '@surface/kit';
+import { Button, Input } from '@surface/ui';
+
+// Shown by search_library once it is saved.
+export const about = { description: 'Stops along a line.', example: { stops: [{ id: 'a', name: 'Harbour', text: 'Two minutes.' }] } };
+// What is wrong with the data, or null.
+export const check = (data) => needList(data, 'stops', ['id', 'name']);
+
+export default function Stops({ data }) {
+  const [open, setOpen] = useKept('open', true); // like useState, but kept when you change the component
+  return <div>
+    <Button variant="outline" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</Button>
+    {open && data.stops.map((s) => <Part key={s.id} id={s.id} label={s.name} className="border-l-2 border-primary pl-3">
+      <strong>{s.name}</strong><Md text={s.text} /><Remark label={s.name} />
+    </Part>)}
+  </div>;
+}
+// Part gives its content a comment button and an address. A `fields` draft goes out with the user's next message.
+function Remark({ label }) {
+  const ref = useAddress();
+  const [draft, setDraft] = useDraft('fields', ref);
+  return <Input aria-label={`Remark on ${label}`} value={draft?.value ?? ''} onChange={(e) => setDraft(e.target.value ? { ref, label, value: e.target.value } : null)} />;
+}
+```
+
+- Import only from `react`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`, which holds the built-in kinds and your own components.
+- Use `window`, `document` and `fetch` in effects and handlers only: they are missing while the component is tried out.
+- Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
+- Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there:
+
+```tsx
+import { useEffect, useRef } from 'react';
+import { useColors, useLibrary } from '@surface/kit';
+
+export default function Load({ data }) {
+  // `lib` holds the module's exports. For a script that sets a global, add `global: 'uPlot'`.
+  const { lib, status } = useLibrary('https://esm.sh/uplot@1.6.32', { styles: 'https://esm.sh/uplot@1.6.32/dist/uPlot.min.css' });
+  const colors = useColors(); // the theme's, for a canvas: text, muted, line, primary, success, warning, danger
+  const box = useRef(null);
+  useEffect(() => {
+    if (!lib) return undefined;
+    const axis = { stroke: colors.text, grid: { stroke: colors.line }, ticks: { stroke: colors.line } };
+    const chart = new lib.default({ width: box.current.clientWidth, height: 200, scales: { x: { time: false } }, axes: [axis, axis], series: [{}, { stroke: colors.primary }] }, data.points, box.current);
+    return () => chart.destroy();
+  }, [lib, data, colors]);
+  return <div>{status}<div ref={box} /></div>; // `status` says that it is loading, or that the download failed
+}
+```
+
+For a library built on React, add `?external=react,react-dom` to an esm.sh address: it must use the page's React.

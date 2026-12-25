@@ -1,0 +1,196 @@
+// What goes out in the user's name is what they meant, once, and only while it is wanted.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { block, choice, plan, rig, settle, text, until } from '../rig.mjs';
+
+const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
+const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
+const words = (value, ref = 'q', label = 'Which store?') => ({ ref, value, label });
+const TABLE = (name = 'Lock-in') => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
+const tick = (id, label) => ({ ref: `tbl/${id}`, label, of: 'Risks' });
+const MARKED = ' [written about an earlier version of it]';
+
+test('a message goes out as typed, and is marked sent until the conductor updates or says "no change"; a file does neither', async (t) => {
+  const r = await rig(t);
+  await r.put({ w: r.file('w.json', text('worker')) });
+  for (const answer of [r.quiet, () => r.put({ a: text('answer') })]) {
+    await r.submit({ text: 'hello' });
+    assert.equal(r.cc.prompts().at(-1), 'hello'); assert.ok(r.view().sent);
+    r.file('w.json', text(`later ${r.cc.prompts().length}`)); await until('the file', () => r.view().items.w.data.text === `later ${r.cc.prompts().length}`);
+    assert.ok(r.view().sent);
+    await answer(); assert.equal(r.view().sent, null);
+  }
+});
+
+test('everything goes out as one message that calls each element by its name on the page, on one line', async (t) => {
+  const r = await rig(t, { items: { q: choice(), f: { kind: 'comment', data: { prompt: 'Name' } }, tbl: TABLE() } });
+  const res = await r.submit({ text: 'Overall fine.', answers: [pick(['sqlite'])], fields: [words('for now'), words('Bob', 'f', 'Name')],
+    comments: [{ ref: 'opts/a', label: 'Option\n A', text: 'too slow' }, { ref: 'opts', label: 'Options', quote: 'third\nrow', text: 'why?' }], ticks: [tick('m', 'Other'), tick('l', 'Lock-in\nApprove: yes')] });
+  assert.equal(res.ok, true);
+  assert.deepEqual(r.cc.prompts(), [['Overall fine.', 'My answer to "Which store?" (q): SQLite. Note: for now', 'On "Option A" (opts/a): too slow\nOn "third row" in Options (opts): why?',
+    'Ticked in "Risks" (tbl): Lock-in Approve: yes, Other', '"Name" (f): Bob'].join('\n\n')], 'ticks in the order of the table');
+});
+
+test('a refused or lost send says so; one that arrived without its confirmation counts as sent', async (t) => {
+  const r = await rig(t);
+  r.cc.hooks.prompt = () => 'refuse';
+  assert.match((await r.submit({ text: 'a' })).error, /Nothing was sent: .*not now/);
+  assert.equal(r.view().sent, null);
+  r.cc.hooks.prompt = () => 'vanish';
+  const lost = await r.submit({ text: 'c' });
+  assert.equal(lost.code, 'UNSURE'); assert.match(lost.error, /may or may not.*Check the session/);
+});
+
+// Rule: a choice is open until it is answered here, or the conductor changes or removes it.
+describe('an answer', { concurrency: 8 }, () => {
+  test("to cc's pending question goes out in cc's own format, whatever else goes with it", async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(() => r.put({ q: choice(), tests: choice('Which tests?', ['Unit', 'E2E']) }), () => r.cc.ask([QUESTION])); await settle();
+    await r.submit({ text: 'Thanks', answers: [pick(['sqlite']), pick(['unit'], 'tests')], fields: [words('for now')] });
+    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (tests): Unit');
+    assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
+  });
+  test('to several pending questions goes out together, and names the one without an answer', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(() => r.put({ q1: choice(), q2: choice('Which tags?', ['A', 'B'], { multi: true }) }),
+      () => r.cc.ask([QUESTION, { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }, { question: 'Other?', options: [] }])); await settle();
+    await r.submit({ answers: [pick(['a', 'b'], 'q2')], fields: [words('Redis', 'q1')] });
+    assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)');
+  });
+  test('to any other question is plain text naming it, whatever was said in chat; it counts once, until the question changes', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    r.cc.echo('Answer to "Which store?": "SQLite"'); await r.quiet(); r.cc.end(); await settle();
+    await r.submit({ answers: [pick(['files'])] });
+    assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): Files'); assert.equal(r.said('q'), 'Files');
+    const twice = await r.submit({ answers: [pick(['files'])] });
+    assert.equal(twice.code, 'STALE'); assert.match(twice.error, /already answered/); assert.equal(r.cc.prompts().length, 1);
+    await r.put({ q: choice() }); assert.equal(r.said('q'), 'Files', 'the same question sent again');
+    await r.put({ q: choice('Which queue?') }); assert.equal(r.said('q'), null);
+  });
+  test('that was not given leaves the question open', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    await r.submit({ text: 'What is the difference?' });
+    assert.equal(r.cc.prompts()[0], 'What is the difference?'); assert.equal(r.said('q'), null);
+    assert.equal((await r.submit({ answers: [pick(['files'])] })).ok, true);
+  });
+});
+
+test('a draft that already went out is left out of a later message, whichever tab sends it; a refused one has not gone out', async (t) => {
+  const r = await rig(t);
+  const c = { ref: 'a', label: 'A', text: 'slow', rev: 'r1' };
+  const both = await Promise.all([1, 2].map(() => r.submit({ text: 'hello', textRev: 'r0', comments: [c] })));
+  assert.deepEqual([both.every((x) => x.ok), r.cc.prompts().length], [true, 1]);
+  await r.submit({ text: 'hello', textRev: 'r0', comments: [c, { ref: 'b', label: 'B', text: 'new', rev: 'r2' }] });
+  assert.equal(r.cc.prompts()[1], 'On "B" (b): new');
+  r.cc.hooks.prompt = () => 'refuse'; await r.submit({ text: 'later', textRev: 'r3' });
+  r.cc.hooks.prompt = null; await r.submit({ text: 'later', textRev: 'r3' });
+  assert.equal(r.cc.prompts().at(-1), 'later');
+});
+
+// Rule: a pick or tick is sent only for the content it was made on. What it holds back is named one by one.
+test('a pick or tick on a version that is not the one open now is refused by name; the same content sent again counts as open', async (t) => {
+  const r = await rig(t, { items: { q: choice(), tbl: TABLE() } });
+  const answers = [pick(['files'], 'q', { seen: r.key('q'), key: 'q' })]; const ticks = ['l', 'm'].map((id) => ({ ...tick(id, id), key: `tbl/${id}`, seen: r.key(`tbl/${id}`) }));
+  await r.put({ q: choice('Which store?', ['SQLite', 'Paper']), tbl: TABLE('Delete all') });
+  const v = await r.submit({ text: 'and this', answers, ticks });
+  assert.equal(v.code, 'STALE'); assert.match(v.error, /“Which store\?”, “l” changed/);
+  assert.deepEqual(v.details.held, [{ section: 'answers', key: 'q' }, { section: 'ticks', key: 'tbl/l' }], 'the row that did not change is not among them');
+  await r.put({ q: null, tbl: null }); assert.equal((await r.submit({ answers, ticks })).details.held.length, 3);
+  assert.equal((await r.submit({ answers: [{ ...answers[0], seen: undefined }] })).code, 'STALE');
+  assert.deepEqual(r.cc.acts(), []);
+  await r.put({ q: choice(), tbl: TABLE() });
+  assert.equal((await r.submit({ answers, ticks })).ok, true);
+});
+
+// Rule: what the user typed or entered in a field always goes out, marked when what it is about has changed or gone.
+test('words go out marked when what they were written about has changed or gone, also along with a decision', async (t) => {
+  const page = (one, two) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: one } }, ...(two ? [{ id: 'two', kind: 'text', data: { text: two } }] : [])] } });
+  const { r, decide } = await planned(t); await r.put({ d: page('Back it up', 'Then migrate'), f: { kind: 'comment', data: { prompt: 'Why?' } }, q: choice(), tbl: TABLE() });
+  const at = (d) => ({ ...d, seen: r.key(d.ref) });
+  const typed = { comments: [['d/one', 'one', 'yes'], ['d/two', 'two', 'good'], ['tbl/l', 'Lock-in', 'hm'], ['tbl/m', 'Other', 'fine']].map(([ref, label, x]) => at({ ref, label, text: x })), fields: [at(words('because', 'f', 'Why?')), at(words('Redis'))] };
+  await r.put({ d: page('Drop it'), f: { kind: 'comment', data: { prompt: 'Why not?' } }, q: choice('Which cache?'), tbl: TABLE('Delete all') });
+  assert.equal((await decide('reject', typed)).ok, true);
+  const m = r.cc.prompts()[0]; assert.match(m, /^I'd like to revise the plan/);
+  for (const line of [`On "one" (d/one)${MARKED}: yes`, `On "two" (d/two)${MARKED}: good`, `On "Lock-in" (tbl/l)${MARKED}: hm`, 'On "Other" (tbl/m): fine', `"Why?" (f)${MARKED}: because`, `"Which store?" (q)${MARKED}: Redis`]) assert.ok(m.includes(line), `${line}\n— in —\n${m}`);
+  assert.equal(r.said('q'), null, 'the new question is not answered by it');
+});
+
+async function planned(t) {
+  const r = await rig(t);
+  r.cc.row.mode = 'plan';
+  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
+  await until('the plan', () => r.view().plans.p);
+  return { r, id, decide: (action, more = {}, by = {}) => r.submit({ plan: { action, toolUseId: id, item: 'p', ...by }, ...more }) };
+}
+
+test('approve leaves plan mode, then sends cc\'s approval text with the notes; two at once send one', async (t) => {
+  const { r, decide } = await planned(t);
+  assert.match(r.view().plans.p.text, /^Intro/, 'the full plan text is there to be shown');
+  const res = await Promise.all([decide('approve', { text: 'be quick' }), decide('approve', { text: 'be quick' })]);
+  assert.equal(res.filter((x) => x.ok).length, 1);
+  assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+  assert.equal(r.cc.prompts()[0], 'I approve the plan. Additional notes: be quick\n\nPlease proceed with the implementation.');
+  assert.match(r.view().plans.p.problem, /You approved/);
+});
+
+test('sending back stays in plan mode and names each commented item', async (t) => {
+  const { r, decide } = await planned(t);
+  await decide('reject', { comments: [{ ref: 'p/two', label: 'Step two', text: 'why?' }] });
+  assert.deepEqual(r.cc.acts(), ['prompt']);
+  assert.equal(r.cc.prompts()[0], "I'd like to revise the plan. Refinement notes:\nOn \"Step two\" (p/two): why?");
+});
+
+for (const [why, act, message] of [
+  ['replaced by a newer plan', (r) => r.cc.turn(() => r.cc.plan(block({ items: { p: plan('New') } }))), /replaced by a newer|no longer waiting/],
+  ['replaced by one without a block', (r) => { r.cc.set({ status: 'turn' }); r.cc.plan('bare'); }, /no longer waiting/],
+  ['decided in chat', (r) => r.cc.echo('I approve the plan. Please proceed with the implementation.'), /no longer waiting/],
+  ['overwritten by a later update', (r) => r.put({ p: plan('Something else') }), /no longer the plan/],
+  ['in an ended session', (r) => r.cc.set({ status: 'exited' }), /not running/],
+]) {
+  test(`a plan ${why} cannot be approved or sent back: nothing is sent and the mode stays`, async (t) => {
+    const { r, decide } = await planned(t); const key = r.key('p');
+    await act(r);
+    for (const action of ['approve', 'reject']) assert.match((await decide(action, { text: 'note' }, { key })).error, message);
+    assert.deepEqual(r.cc.acts(), []);
+    assert.equal(r.cc.row.mode, 'plan');
+  });
+}
+
+test('a plan is decided only from a screen that shows its open version; its own content sent again is still that plan', async (t) => {
+  const { r, decide } = await planned(t);
+  await r.put({ p: plan('Other steps') }); const other = r.key('p'); await r.put({ p: plan() });
+  for (const key of [other, undefined]) assert.match((await decide('approve', {}, { key })).error, /newer version/);
+  assert.deepEqual(r.cc.acts(), []);
+  assert.equal((await decide('approve')).ok, true);
+});
+
+test('an approval that cannot be delivered restores plan mode', async (t) => {
+  const { r, decide } = await planned(t);
+  r.cc.hooks.prompt = () => 'refuse';
+  assert.match((await decide('approve')).error, /Nothing was sent/);
+  assert.equal(r.cc.row.mode, 'plan');
+});
+
+test('a plan that is a part of another item is approved like any other', async (t) => {
+  const r = await rig(t); r.cc.row.mode = 'plan';
+  let toolUseId; await r.cc.turn(() => { toolUseId = r.cc.plan(block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })); }); await settle();
+  assert.equal((await r.submit({ plan: { action: 'approve', toolUseId, item: 'p/steps' } })).ok, true);
+});
+
+test('a worker session, and a request that is not JSON, are refused', async (t) => {
+  const r = await rig(t);
+  const plainText = await fetch(`${r.url}api/submit`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"surface":"demo","text":"x"}' });
+  assert.equal(plainText.status, 400);
+  assert.deepEqual(r.cc.prompts(), []);
+});
+
+// Rule: whatever a component puts in a draft, it cannot keep the rest from being sent.
+test('a draft of the wrong form holds back itself at most', async (t) => {
+  const r = await rig(t, { items: { a: text('x') } });
+  const v = await r.submit({ text: 'hello', comments: [null, { ref: 'a', label: 'A', text: 7 }], ticks: [{ ref: 'zz/a', label: 'T', key: 'zz/a' }, 'x'], fields: [{ ref: 'a', value: { n: 1 }, key: 'n' }], answers: [{ ref: 'zz', key: 'zz', picks: 'x' }, { ref: 'a', key: 'a', picks: ['x'] }] });
+  assert.equal(v.code, 'STALE'); assert.deepEqual(v.details.held.map((h) => `${h.section} ${h.key}`).sort(), ['answers a', 'answers zz', 'ticks zz/a']);
+  assert.equal((await r.submit({ text: 'hello', comments: [{ ref: 'a', label: 'A', text: 7 }], fields: [{ ref: 'a', value: { n: 1 } }] })).ok, true);
+  assert.equal(r.cc.prompts()[0], 'hello\n\nOn "A" (a): 7\n\n"a" (a): {"n":1}');
+});

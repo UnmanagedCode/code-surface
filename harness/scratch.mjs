@@ -1,4 +1,4 @@
-// Boots a throwaway code-conductor with the fake CLI and a clone of code-artifact inside it.
+// Boots a throwaway code-conductor with the fake CLI and a copy of this plugin inside it.
 // Everything lives in one temp directory with its own HOME, port and projects root; nothing of the caller's
 // environment except PATH reaches it. Only processes started here are stopped, by PID.
 import { randomUUID } from 'node:crypto';
@@ -7,6 +7,9 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,10 +30,19 @@ const freePort = () => new Promise((resolve, reject) => {
 
 function clone(src, dest) {
   execFileSync('git', ['clone', '-q', '--no-hardlinks', src, dest], { stdio: ['ignore', 'ignore', 'inherit'] });
+  linkModules(src, dest);
+}
+function linkModules(src, dest) {
   fs.mkdirSync(path.join(dest, 'node_modules'));
-  for (const e of fs.readdirSync(path.join(src, 'node_modules'))) {
-    fs.symlinkSync(path.join(src, 'node_modules', e), path.join(dest, 'node_modules', e));
-  }
+  for (const e of fs.readdirSync(path.join(src, 'node_modules'))) fs.symlinkSync(path.join(src, 'node_modules', e), path.join(dest, 'node_modules', e));
+}
+/** This working tree as it is, built, as a repository of its own. */
+function copyPlugin(dest) {
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n').filter((f) => fs.existsSync(path.join(ROOT, f)));
+  for (const f of files) fs.cpSync(path.join(ROOT, f), path.join(dest, f));
+  for (const d of ['frontend/dist', 'frontend/dist-node']) fs.cpSync(path.join(ROOT, d), path.join(dest, d), { recursive: true });
+  linkModules(ROOT, dest);
+  execFileSync('git', ['init', '-q', dest]);
 }
 
 function descendants(pid) {
@@ -41,15 +53,16 @@ function descendants(pid) {
   return out;
 }
 
-export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
-  if (!ccSrc || !artifactSrc) throw new Error('pass the code-conductor and code-artifact checkouts');
+/** `basePath`: serve cc under this path; `extraEnv`: more variables for cc. */
+export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before = () => {}, log = () => {} }) {
+  if (!ccSrc) throw new Error('pass a code-conductor checkout');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-scratch-'));
   const dir = (n) => { const p = path.join(root, n); fs.mkdirSync(p, { recursive: true }); return p; };
   const cc = path.join(root, 'cc');
-  const artifact = path.join(root, 'code-artifact');
+  const plugin = path.join(root, 'code-surface');
   log('cloning');
   clone(ccSrc, cc);
-  clone(artifactSrc, artifact);
+  copyPlugin(plugin);
   const home = dir('home');
   fs.writeFileSync(path.join(root, 'gitconfig'), '[user]\n\tname = scratch\n\temail = scratch@example.invalid\n');
   const iso = dir('iso');
@@ -63,15 +76,15 @@ export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
     GIT_CONFIG_GLOBAL: path.join(root, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1',
     CLAUDE_BIN: `${process.execPath} ${path.join(cc, 'tests/fake-claude.mjs')}`,
     FAKE_CLAUDE_SCENARIO: scenario, FAKE_CLAUDE_TRANSCRIPT: stdin, ANTHROPIC_API_KEY: 'scratch-fake-key',
+    ...(basePath ? { CC_BASE_PATH: basePath } : {}), ...extraEnv,
   };
+  await before({ root, cc, iso });
   const logFile = path.join(root, 'cc.log');
-  const fd = fs.openSync(logFile, 'a');
   // env, bash and run-isolated.sh each exec the next, so child.pid is cc itself.
-  const child = spawn('env', ['-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'bash', path.join(cc, 'scripts/run-isolated.sh')],
-    { cwd: cc, env: {}, stdio: ['ignore', fd, fd] });
-  fs.closeSync(fd);
-  const url = `http://127.0.0.1:${port}`;
-  const surfaces = path.join(iso, 'projects/.conduct/surfaces');
+  const launch = () => { const fd = fs.openSync(logFile, 'a'); try { return spawn('env', ['-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'bash', path.join(cc, 'scripts/run-isolated.sh')],
+    { cwd: cc, env: {}, stdio: ['ignore', fd, fd] }); } finally { fs.closeSync(fd); } };
+  let child = launch();
+  const url = `http://127.0.0.1:${port}${basePath}`;
 
   const api = async (method, p, body) => {
     const r = await fetch(url + p, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -82,7 +95,7 @@ export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
   };
 
   async function close() {
-    await api('POST', '/api/plugins/code-artifact/stop', {}).catch(() => {});
+    await api('POST', '/api/plugins/code-surface/stop', {}).catch(() => {});
     const tree = descendants(child.pid);
     child.kill('SIGTERM');
     await until('cc to exit', () => child.exitCode !== null || child.signalCode !== null, 8000).catch(() => child.kill('SIGKILL'));
@@ -96,38 +109,44 @@ export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
       if (child.exitCode !== null) throw new Error('cc exited');
       return (await fetch(`${url}/`)).status === 200;
     }, 180000);
-    await api('POST', '/api/projects/external', { name: 'code-artifact', path: artifact });
+    await api('POST', '/api/projects/external', { name: 'code-surface', path: plugin });
     await api('POST', '/api/plugins/rescan', {});
-    await api('POST', '/api/plugins/code-artifact/enable', {});
-    await api('POST', '/api/plugins/code-artifact/start', {});
+    await api('POST', '/api/plugins/code-surface/enable', {});
+    await api('POST', '/api/plugins/code-surface/start', {});
   } catch (e) {
     const tail = fs.readFileSync(logFile, 'utf8').slice(-3000);
     await close();
     throw new Error(`${e.message}\n--- cc log ---\n${tail}`);
   }
 
-  const artifactApi = (method, p, body) => api(method, `/plugins/code-artifact/api/${p}`, body);
+  /** Shuts cc down as its power menu does and boots it again on the same data: it brings its sessions back itself. */
+  async function restart() {
+    const old = child; const tree = descendants(old.pid);
+    await (await fetch(`${url}/api/admin/shutdown`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).text();
+    await until('cc to exit', () => old.exitCode !== null || old.signalCode !== null, 30000);
+    for (const p of tree) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
+    child = launch();
+    await until('cc to answer again', async () => (await fetch(`${url}/`)).status === 200, 60000);
+    await api('POST', '/api/plugins/code-surface/start', {});
+  }
+
+  const plugins = (action) => api('POST', `/api/plugins/code-surface/${action}`, {});
   return {
-    url, root, surfaces, api, close, logFile, artifactApi,
+    url, root, api, close, restart, logFile, plugins,
     projects: path.join(iso, 'projects'),
+    /** Where cc keeps the plugin's data. */
+    dataDir: path.join(iso, 'projects/.code-conductor/plugins/data/code-surface'),
+    /** Processes of this cc whose command line holds `word`. */
+    pids: (word) => descendants(child.pid).filter((p) => { try { return fs.readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(word); } catch { return false; } }),
+    /** Calls a tool as the session does. Resolves to the structured answer; a refusal throws with its text. */
+    async tool(sid, name, args) {
+      const r = await fetch(`${url}/mcp/${sid}/tools/code-surface__${name}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) });
+      const v = await r.json();
+      if (!r.ok || v.ok === false) throw new Error(`${name}: ${JSON.stringify(v).slice(0, 1500)}`);
+      return v;
+    },
     /** Every user text line and control request the fake CLI has received, in order. */
     received: () => fs.readFileSync(stdin, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
-    async publishApp(src, title) {
-      const r = await artifactApi('POST', 'mcp', { tool: 'publish_artifact', arguments: { path: src, title, project: 'code-artifact' }, caller: {}, format: 'json' });
-      if (!r.structured) throw new Error(JSON.stringify(r));
-      const { id } = r.structured;
-      await this.startApp(id);
-      return id;
-    },
-    async startApp(id) {
-      await artifactApi('POST', `apps/${id}/start`, {});
-      await until('the app to run', async () => {
-        const s = await artifactApi('GET', `apps/${id}`);
-        if (s.status === 'failed') throw new Error(s.error);
-        return s.status === 'running';
-      }, 180000);
-    },
-    stopApp: (id) => artifactApi('POST', `apps/${id}/stop`, {}),
     /** A conductor resumed from a transcript on disk, given as `[role, content]` lines; it then plays `turns`. */
     async resumed(lines, turns = []) {
       fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns }));

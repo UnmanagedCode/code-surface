@@ -1,0 +1,20 @@
+{
+  "at": 1798214221262,
+  "item": {
+    "kind": "choice",
+    "data": {
+      "prompt": "Which store?",
+      "options": [
+        {
+          "id": "sqlite",
+          "label": "SQLite"
+        },
+        {
+          "id": "files",
+          "label": "Files"
+        }
+      ]
+    }
+  },
+  "components": {}
+}

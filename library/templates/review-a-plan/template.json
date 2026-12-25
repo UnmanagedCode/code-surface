@@ -1,0 +1,72 @@
+{
+  "description": "Review a plan: a plan needs the user's decision, and comments on its steps.",
+  "title": "Review a plan",
+  "order": [
+    "changed",
+    "plan",
+    "flow",
+    "risks"
+  ],
+  "example": {
+    "changed": {
+      "kind": "text",
+      "title": "What changed",
+      "data": {
+        "text": "First version."
+      }
+    },
+    "plan": {
+      "kind": "plan",
+      "title": "Move to SQLite",
+      "data": {
+        "summary": "Two steps, no downtime.",
+        "items": [
+          {
+            "id": "schema",
+            "title": "Add the schema",
+            "text": "One table.",
+            "verified": true,
+            "basis": "Ran it on a copy"
+          },
+          {
+            "id": "reader",
+            "title": "Switch the reader",
+            "text": "Behind a flag.",
+            "verified": false
+          }
+        ]
+      }
+    },
+    "flow": {
+      "kind": "diagram",
+      "title": "How it fits",
+      "data": {
+        "mermaid": "flowchart LR\n  App --> Reader --> SQLite"
+      }
+    },
+    "risks": {
+      "kind": "table",
+      "title": "Risks",
+      "data": {
+        "tick": true,
+        "columns": [
+          {
+            "id": "name",
+            "label": "Risk"
+          },
+          {
+            "id": "days",
+            "label": "Days to undo"
+          }
+        ],
+        "rows": [
+          {
+            "id": "loss",
+            "name": "Data loss",
+            "days": 1
+          }
+        ]
+      }
+    }
+  }
+}

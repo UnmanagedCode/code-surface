@@ -1,0 +1,57 @@
+// Fixed HTML, drawn apart from the page: its styles stay inside its card, and only passive content is kept.
+import DOMPurify from 'dompurify';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useAddress } from '@surface/kit';
+import * as drafts from '@/state/drafts';
+import { enter, useFinished, useKeys } from '@/state/entries';
+export const about = {
+  description: 'Fixed HTML; scripts do not run. An input with `data-field` comes with the next message, named by its label.',
+  example: { html: '<label>Size <input data-field="size"></label>' },
+};
+export const fields = { html: 'text' };
+export const check = (d: any) => (typeof d.html === 'string' ? null : '"html" must be a string.');
+const FIELDS = '[data-field]';
+type Field = HTMLInputElement & { options: HTMLOptionsCollection; selectedIndex: number };
+const isBox = (f: Field) => f.type === 'checkbox' || f.type === 'radio';
+const words = (v: string | null | undefined) => (v ?? '').replace(/\s+/g, ' ').trim();
+/** What stands in the label around or for an input, without the choices of a list in it. */
+const labelOf = (f: Field) => { const l = f.labels?.[0]?.cloneNode(true) as HTMLElement | undefined; l?.querySelectorAll('select, textarea').forEach((e) => e.remove()); return words(l?.textContent); };
+/** What the user sees as the input's value: a choice goes by its text. */
+const seen = (f: Field) => (f.type === 'checkbox' ? (f.checked ? 'yes' : '') : f.type === 'radio' ? labelOf(f) || f.value : f.tagName === 'SELECT' ? words(f.options[f.selectedIndex]?.text) : f.value);
+/** Shows a draft's value in its input, or, without one, what the HTML itself says. */
+function show(f: Field, value: string | null) {
+  if (isBox(f)) f.checked = value === null ? f.defaultChecked : f.type === 'radio' ? seen(f) === value : value === 'yes';
+  else if (f.tagName === 'SELECT') f.selectedIndex = Math.max(0, [...f.options].findIndex((o) => (value === null ? o.defaultSelected : words(o.text) === value)));
+  else if (f.value !== (value ?? f.defaultValue)) f.value = value ?? f.defaultValue;
+}
+export default function Html({ data }: { data: any }) {
+  const ref = useAddress(); const host = useRef<HTMLDivElement>(null);
+  const closed = useFinished(); const now = useRef({}); now.current = useKeys(ref);
+  useLayoutEffect(() => {
+    const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: 'open' });
+    // The page's own look; classes and theme colours work in here too.
+    root.innerHTML = `<link rel="stylesheet" href="styles.css"><div class="free">${DOMPurify.sanitize(data.html, { FORCE_BODY: true })}</div>`;
+    for (const a of root.querySelectorAll('a')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  }, [data.html]);
+  useEffect(() => {
+    const root = host.current!.shadowRoot!;
+    const all = [...root.querySelectorAll<Field>(FIELDS)]; const at = (f: Field) => `${ref}/${f.dataset.field}`;
+    const shown = new Map<Field, string | null>();
+    // A draft that changed elsewhere: sent, removed from the list, or edited in another tab.
+    const sync = () => { for (const f of all) { const v = drafts.get('fields', at(f))?.value ?? null; if (shown.get(f) !== v) { shown.set(f, v); show(f, v); } } };
+    const onInput = (e: Event) => {
+      const f = (e.target as Element).closest<Field>(FIELDS);
+      if (!f || (f.type === 'radio' && !f.checked)) return;
+      const value = seen(f) || null;
+      for (const x of all) if (at(x) === at(f)) shown.set(x, value);
+      enter('fields', at(f), value === null ? null : { label: (f.type !== 'radio' && labelOf(f)) || f.dataset.field, value }, now.current);
+    };
+    for (const f of all) f.disabled = closed;
+    sync();
+    root.addEventListener('input', onInput); root.addEventListener('change', onInput);
+    const off = drafts.subscribe(sync);
+    return () => { off(); root.removeEventListener('input', onInput); root.removeEventListener('change', onInput); };
+  }, [data.html, ref, closed]);
+  // Contained by an element that its styles cannot reach, so that nothing in it can be drawn outside of the card.
+  return <div className="overflow-x-auto [contain:layout_paint]"><div ref={host} /></div>;
+}

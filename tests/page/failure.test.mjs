@@ -1,0 +1,89 @@
+// Rule: a part that fails in the browser is replaced by a short notice; the rest of the page and all input go on, and the
+// conductor hears of it, with the place in the source. What the workshop refuses never replaces what works.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { rig, settle, sleep, text, until } from '../rig.mjs';
+import { openPage } from './browser.mjs';
+
+const NOTICE = "This part doesn't work right now. The conductor has been told.";
+const good = (word = 'fine') => `export default function Clock() { return <p>Clock is ${word}</p>; }`;
+const item = { clock: { kind: 'clock', title: 'Time' } };
+const effect = `import { useEffect } from 'react';\nexport default function Clock() {\n  useEffect(() => { null.x; }, []);\n  return <p>Clock is bad</p>;\n}`;
+
+describe('a part that fails', { concurrency: 5 }, () => {
+  const FAILS = {
+    'in an effect': [item, { components: { Clock: effect } }, /Clock\.tsx:3:\d+: In the user's browser: .*null/],
+    'while its file loads': [item, { components: { Clock: `if (typeof document !== 'undefined' && document.body) null.x;\n${good()}` } }, /Clock\.tsx:1:\d+: In the user's browser: .*null/],
+    'as a diagram with a mistake': [{ clock: { kind: 'diagram', data: { mermaid: 'graph TD; A--' } } }, {}, /^(- )?clock: In the user's browser: .*line 1/m],
+  };
+  for (const [how, [items, more, why]] of Object.entries(FAILS)) test(`${how}: the notice in its place, everything else goes on, one message, and a correction draws again`, async (t) => {
+    const r = await rig(t); await r.put({ a: text('neighbour'), ...items, w: { kind: 'comment', data: { prompt: 'Why?' } } }, more); await r.cc.turn(r.quiet); await settle();
+    const page = await openPage(t, r); await page.getByText(NOTICE).waitFor({ timeout: 15000 });
+    await until('the message', () => r.cc.prompts().length); await page.reload(); await page.getByText(NOTICE).waitFor({ timeout: 15000 }); await settle();
+    assert.equal(r.cc.prompts().length, 1); assert.match(r.cc.prompts()[0], why); assert.match((await r.quiet()).problems.map((p) => `- ${p}`).join('\n'), why);
+    assert.equal(await page.getByText(/TypeError|Cannot read|Parse error/).count(), 0, 'no error text for the user');
+    assert.ok(await page.getByText('neighbour').isVisible());
+    await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await page.send(); await until('the answer', () => r.cc.prompts().length === 2);
+    await r.put({ clock: { kind: 'clock' } }, { components: { Clock: good('well') } }); await page.getByText('Clock is well').waitFor();
+    assert.equal(await page.getByText(NOTICE).count(), 0);
+  });
+});
+
+test('a version that the workshop refuses leaves the working one, on the page and for the conductor', async (t) => {
+  const r = await rig(t); await r.put(item, { components: { Clock: good() } }); const page = await openPage(t, r);
+  assert.match((await r.tool('update_surface', { components: { Clock: 'export default function Clock() { return <p>{x.y}</p>; }' } })).error, /Nothing was changed.*Clock\.tsx:1:/s);
+  await r.put({ a: text('neighbour') }); await page.getByText('neighbour').waitFor(); await page.getByText('Clock is fine').waitFor();
+  assert.match((await r.tool('read_surface', { components: ['Clock'] })).full.components.Clock, /is fine/);
+});
+
+test('an error in an event handler is told with its place and changes nothing on the page', async (t) => {
+  const r = await rig(t);
+  await r.put(item, { components: { Clock: `export default function Clock() {\n  return <button onClick={() => { throw new Error('clicked wrong'); }}>Press</button>;\n}` } });
+  const page = await openPage(t, r);
+  await page.getByRole('button', { name: 'Press' }).click();
+  const told = await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length ? p.join('\n') : null; });
+  assert.match(told, /Clock\.tsx:2:\d+: .*clicked wrong/);
+  assert.ok(await page.getByRole('button', { name: 'Press' }).isVisible());
+});
+
+test('what a component keeps with useKept and useDraft survives a new version, which appears at once, also while the user types in it', async (t) => {
+  const r = await rig(t);
+  const V = (n) => `import { useAddress, useDraft, useKept } from '@surface/kit';
+import { Input } from '@surface/ui';
+export default function Clock() {
+  const ref = useAddress(); const [open, setOpen] = useKept('open', false); const [f, set] = useDraft('fields', ref);
+  return <div><b>version ${n}</b><button onClick={() => setOpen(!open)}>{open ? 'opened' : 'closed'}</button>
+    <Input aria-label="Name" value={f?.value ?? ''} onChange={(e) => set({ ref, label: 'Name', value: e.target.value })} /></div>;
+}`;
+  await r.put({ ...item, a: text('elsewhere') }, { components: { Clock: V(1) } });
+  const page = await openPage(t, r);
+  await page.getByRole('button', { name: 'closed' }).click();
+  await page.getByLabel('Name').fill('half a na');
+  await page.evaluate(() => { window.gaps = 0; new MutationObserver(() => { if (document.body.textContent.includes('Loading…')) window.gaps++; }).observe(document.body, { childList: true, subtree: true }); });
+  await r.put(undefined, { components: { Clock: V(2) } }); await page.getByText('version 2').waitFor();
+  assert.equal(await page.evaluate(() => window.gaps), 0, 'one version gives way to the next, with nothing between');
+  assert.equal(await page.getByLabel('Name').inputValue(), 'half a na');
+  assert.ok(await page.getByRole('button', { name: 'opened' }).isVisible());
+});
+
+test('a component is styled by its own classes beside the shipped ones, one that uses another draws the version its item has, and the page is never without a sheet', async (t) => {
+  const r = await rig(t);
+  await r.put({ card: { kind: 'card-of', data: {} } }, { components: { Clock: good('one'), CardOf: `import Clock from '@surface/components/Clock';\nimport { Button } from '@surface/ui';\nexport default () => <div className="mt-[41px]" data-testid="box"><Clock /><Button>Go</Button></div>;` } });
+  const page = await openPage(t, r); await page.getByText('Clock is one').waitFor();
+  const margin = () => page.getByTestId('box').evaluate((e) => getComputedStyle(e).marginTop); assert.equal(await margin(), '41px');
+  await page.evaluate(() => {
+    const count = () => [...document.querySelectorAll('link[data-surface]')].filter((l) => l.sheet).length; // loaded
+    window.fewest = count(); new MutationObserver(() => { window.fewest = Math.min(window.fewest, count()); }).observe(document.head, { childList: true });
+  });
+  await r.put(undefined, { components: { Clock: good('two') } }); await page.getByText('Clock is two').waitFor();
+  assert.equal(await margin(), '41px'); assert.equal(await page.evaluate(() => window.fewest), 1);
+});
+
+test('data from a file follows the file; content that does not draw leaves what was there', async (t) => {
+  const r = await rig(t); const page = await openPage(t, r);
+  const { file } = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
+  await r.put({ r: { kind: 'rows', files: { rows: file } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
+  await page.getByText('rows: ONE').waitFor();
+  write(5); await sleep(300); assert.ok(await page.getByText('rows: ONE').isVisible());
+  write('two'); await page.getByText('rows: TWO').waitFor();
+});

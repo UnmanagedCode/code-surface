@@ -1,26 +1,30 @@
-// The core: follows each open surface's session, applies its blocks, reminds it, and sends the user's submits.
+// The core: follows each open surface's session, applies its plan blocks, reminds it, and sends the user's submits.
 import { EventEmitter } from 'node:events';
-import { NAME_RE, parseMarkdown } from './blocks.js';
-import { askFor, askState, matters, pendingAsk, pendingPlan, writtenAfter } from './asks.js';
-import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
-import { hash, plansOf, questionsOf } from './store.js';
-import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, messageText, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
+import { itemOf, keyAt } from '../shared/names.js';
+import { readBlocks } from './blocks.js';
+import { hash, isObject, keysOf, questionsOf } from './items.js';
+import { approveText, ccAnswer, plainParts, questionIndex, rejectText, said } from './message.js';
+import { refusal } from './refusals.js';
+import { problemLine } from './updates.js';
+import { placeIn } from './workshop/positions.js';
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
-export const refusal = (code, message) => Object.assign(new Error(message), { code });
-const itemOf = (ref) => ref.split('/')[0];
-const LOOK_BACK_PAGES = 20;
-/** When a turn ended that is known only to be long over, in ms: before any file was written. */
-const LONG_AGO = 1;
+export const MARKER = '[Surface app: automatic message, not from the user]';
+const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
+const isAsk = (ev) => (ev.kind === 'plan_request' || (ev.kind === 'user_question' && Array.isArray(ev.questions))) && !ev.parentToolUseId;
+const isPlan = (ev) => ev.kind === 'plan_request';
+const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
+/** The plan or question that cc is waiting on, when the session's latest one is `ask`. */
+const pending = (row, ask) => (row?.awaitingUserSource === 'tool' && ask && (row.awaitingUser === 'plan') === isPlan(ask) ? ask : null);
+const str = (v) => (v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).trim();
+/** What a refusal calls the things it is about; a few are enough to find them. */
+const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 
-export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400, guide = 'docs/authoring.md' }) {
+export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs = 800 }) {
   const bus = new EventEmitter();
-  const tracked = new Map(); // surface name → tracker
+  /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
+  const tracked = new Map();
   const locks = new Map();
-  const timers = new Set(); // of the checks still to come
   let rows = [];
-  let pollTimer = null;
 
   const get = async (p) => {
     const r = await fetch(`${ccUrl}${p}`, { signal: AbortSignal.timeout(8000) });
@@ -33,37 +37,37 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     return run;
   };
   const changed = (s) => bus.emit('change', s);
-  const save = (s, state) => { store.saveState(s, state); changed(s); };
-  const update = (s, fn) => { const st = store.state(s); fn(st); save(s, st); return st; };
+  const update = (s, fn) => { const st = store.state(s); fn(st); store.saveState(s, st); changed(s); };
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
+  const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
+  /** What the conductor should hear and has not: it goes with the next tool answer. */
+  const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50); });
+  /** The conductor called the tool or presented a block, `at` this place in cc's events, `{id, seq}`: the one fact that the check at a turn's end looks at. */
+  const spoke = (s, at) => update(s, (st) => { st.spoke = at; st.sent = null; st.notice = null; });
 
   // ── Which surfaces to follow ──
-  /**
-   * Forgets what was read of the session: another process, or a history that cc numbers from 0 again. What the turns so far
-   * did to the files is settled with it, and `epoch` stops every check and read of older events still under way.
-   */
-  function startOver(t, { live = false, liveAfter = Infinity } = {}) {
-    const stamps = store.ownStamps(t.name);
-    Object.assign(t, { events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, epoch: t.epoch + 1 });
-  }
+  /** Another process, or a history that cc numbers from 0 again. */
+  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, lastEnd: null, interrupted: -1, reminded: false });
+  /** Where the conductor spoke says nothing in events that are numbered anew. */
+  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
   async function refresh() {
     rows = await get('/api/instances');
     const bySession = new Map();
     for (const s of store.list()) {
-      const st = store.state(s); const { session } = store.read(s);
-      if (!session || !st.openedAt || st.closedFor === session) continue;
+      const st = store.state(s); const { session } = store.meta(s);
+      if (!session || !st.openedAt || st.finishedFor === session) continue;
       const other = bySession.get(session);
       if (!other || store.state(other).openedAt < st.openedAt) bySession.set(session, s);
     }
     for (const [name, t] of tracked) if (bySession.get(t.sid) !== name) { tracked.delete(name); if (t.instId) link.post({ t: 'unsubscribe', id: t.instId }); }
     for (const [sid, name] of bySession) {
       const row = rowOf(sid);
-      let t = tracked.get(name);
-      if (!t) { t = { name, sid, row: null, instId: null, blockError: null, epoch: 0, seenStamps: store.ownStamps(name) }; startOver(t); tracked.set(name, t); }
+      if (!tracked.has(name)) tracked.set(name, startOver({ name, sid, instId: null, applying: null }, false));
+      const t = tracked.get(name);
       t.row = row;
-      if (row && !row.conducted && (row.id !== t.instId || t.resubscribe)) {
-        if (row.id !== t.instId) { startOver(t); t.instId = row.id; }
-        t.resubscribe = false;
+      if (row && (row.id !== t.instId || t.resubscribe)) {
+        if (row.id !== t.instId) startOver(t, false);
+        t.instId = row.id; t.resubscribe = false;
         link.post({ t: 'subscribe', id: row.id });
       }
       if (!row) t.instId = null;
@@ -84,400 +88,262 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (f.t === 'instances') return void refreshSoon();
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
-    if (f.t === 'status' && t.row) { t.row = { ...t.row, status: f.status, mode: f.mode }; changed(t.name); }
-    else if (f.t === 'reset_snapshot') { startOver(t, { live: true }); changed(t.name); } // a rewind; the subscription stands
-    else if (f.t === 'event' && isReplayMark(f.ev)) {
+    if (f.t === 'status' && t.row) t.row = { ...t.row, status: f.status, mode: f.mode };
+    else if (f.t === 'reset_snapshot') renumbered(t, true); // a rewind; the subscription stands
+    else if (f.t === 'event' && f.ev?.kind === 'system' && f.ev.subtype === 'history_replayed') {
       // cc sends replayed events to nobody. This mark says that they are there to be read, with a new subscription.
-      startOver(t, { liveAfter: f.ev._seq });
-      t.resubscribe = true;
-      refreshSoon();
-    }
-    else if (f.t === 'snapshot') {
-      const wasLive = t.live;
-      const evs = (f.events ?? []).filter((e) => typeof e._seq === 'number');
-      const fresh = evs.filter((e) => e._seq > t.lastSeq);
-      // Events missed while disconnected may have left the snapshot too: then start again from it and read back.
-      if (evs.length && evs[0]._seq > t.lastSeq + 1) Object.assign(t, { events: [], from: evs[0]._seq });
-      t.events = [...t.events.filter((e) => !evs.length || e._seq < evs[0]._seq), ...evs];
-      for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive || ev._seq > t.liveAfter });
+      renumbered(t, false); t.resubscribe = true; refreshSoon();
+    } else if (f.t === 'snapshot') {
+      for (const ev of f.events ?? []) note(t, ev);
       t.live = true;
-      if (lastSaid(t.events) !== null && store.state(t.name).notice?.asked && !unanswered(t, store.state(t.name).notice.after)) update(t.name, (st) => { st.notice = null; });
-      readBack(t);
-      changed(t.name);
-    } else if (f.t === 'event' && typeof f.ev?._seq === 'number' && t.live) {
-      if (f.ev._seq <= t.lastSeq) return;
-      if (!/_delta$/.test(f.ev.kind)) t.events.push(f.ev);
-      if (t.events.length > 6000) t.events = t.events.filter((e, i) => i >= 2000 || matters(e));
-      handle(t, f.ev, { late: false, watched: true });
-    }
-  });
-
-  function handle(t, ev, { late, watched }) {
-    t.lastSeq = Math.max(t.lastSeq, ev._seq);
-    const endedAt = () => {
-      if (!late) return null;
-      // Replayed history has no turn ends. Only the plan cc still waits on is known to be current.
-      if (t.events.some((e) => isReplayMark(e) && e._seq > ev._seq)) return pendingPlan(t.row, t.events) === ev ? null : LONG_AGO;
-      const end = t.events.find((e) => isTurnEnd(e) && e._seq > ev._seq);
-      return end ? end.endedAt ?? 0 : null;
-    };
-    const text = messageText(ev);
-    if (text) applyMarkdown(t, text, `${ev.msgId}:${ev.blockIdx}`, endedAt());
-    if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
-    if (isQuestion(ev) || isEcho(ev)) changed(t.name);
-    if (!late && isUserMessage(ev)) { const { asked, notice } = store.state(t.name); if (asked || notice?.asked) update(t.name, (st) => { st.asked = null; if (notice?.asked) st.notice = null; }); }
-    // A turn that ended while nobody watched is a baseline, never a reason to remind.
-    if (isTurnEnd(ev)) {
-      const stamps = watched ? store.ownStamps(t.name) : null;
-      // Noted here as well as in the check, which may find that the next turn wrote the files again.
-      if (readTurn(t.events, ev, t.from).invites) update(t.name, (st) => noteTextAsk(t, st, store.read(t.name), ev, stamps, t.left));
-      if (watched) turnEnded(t, ev, stamps);
-    }
-    // What the app itself wrote while it caught up is no later turn's work.
-    if (!watched && (isTurnEnd(ev) || isReplayMark(ev))) { const now = store.ownStamps(t.name); Object.assign(t, { base: now, left: now, touched: false }); }
-  }
-
-  /**
-   * cc's snapshot holds only its latest events. Reads further back, across context renewals, for the AskUserQuestion of a
-   * choice that has none there. Events of an earlier transcript count from 0 again, so they are numbered on downwards.
-   */
-  async function lookBack(t) {
-    const { instId, epoch } = t;
-    const first = t.events[0]?._seq ?? 0;
-    if (first < 0) return; // already read back past the start of this transcript
-    const st = store.state(t.name); const surface = store.read(t.name);
-    let older = [];
-    const unmatched = () => allQuestions(surface).some(([ref, d]) => st.answered?.[ref] !== surface.items[itemOf(ref)].stamp && !askFor(t.events, d.prompt) && !askFor(older, d.prompt));
-    let cursor = new URLSearchParams({ limit: 500, before: first });
-    for (let i = 0; i < LOOK_BACK_PAGES && cursor && unmatched(); i++) {
-      const page = await get(`/api/instances/${instId}/lineage-events?${cursor}`);
-      let below = older[0]?._seq ?? first;
-      for (const ev of page.events.filter((e) => typeof e._seq === 'number').reverse()) { below = Math.min(ev._seq, below - 1); older.unshift({ ...ev, _seq: below }); }
-      cursor = page.hasMore ? new URLSearchParams({ limit: 500, ...(page.segment ? { segment: page.segment } : {}), ...(page.nextBefore === null ? {} : { before: page.nextBefore }) }) : null;
-    }
-    older = older.filter(matters);
-    if (!older.length || tracked.get(t.name) !== t || t.instId !== instId || t.epoch !== epoch) return;
-    t.events = [...older.filter((e) => e._seq < (t.events[0]?._seq ?? Infinity)), ...t.events];
+      const plan = pending(t.row, t.ask);
+      if (plan && isPlan(plan)) applyPlan(t, plan); // missed, and still waiting
+    } else if (f.t === 'event' && t.live) {
+      const before = t.lastEnd;
+      if (!note(t, f.ev)) return;
+      if (isPlan(f.ev) && t.ask === f.ev) applyPlan(t, f.ev);
+      if (t.lastEnd === f.ev) turnEnded(t, before);
+      if (!isAsk(f.ev)) return;
+    } else return;
     changed(t.name);
-  }
-  function readBack(t) {
-    t.history = lookBack(t);
-    t.history.catch((e) => console.error('could not read older events:', e.message));
-    return t.history;
-  }
-
-  const remember = (st, key) => { st.applied = [...(st.applied ?? []), key].slice(-1000); };
-  /** A question asked in chat stays announced until the surface is updated: "no change" does not answer it. */
-  function conductorSpoke(st, updated = true) { st.sent = null; if (updated || !st.notice?.asked) st.notice = null; }
-
-  function applyMarkdown(t, text, key, endedAt, plan = null) {
-    const { blocks, noChange } = parseMarkdown(text);
-    if (!blocks.length && !noChange) return;
-    const st = store.state(t.name);
-    if (st.applied?.includes(key)) return;
-    remember(st, key);
-    const old = endedAt !== null && st.sent && endedAt < st.sent.at;
-    if (noChange && !old) conductorSpoke(st, false);
-    const planItems = {};
-    for (const b of blocks) {
-      const error = b.error ?? (b.value.surface && b.value.surface !== t.name ? `it names the surface "${b.value.surface}", but this session's surface is "${t.name}"` : null);
-      if (error) { st.blockError = { message: error, raw: b.raw }; t.blockError = error; continue; }
-      try {
-        const written = store.applyBlock(t.name, b.value, { endedAt });
-        const now = store.read(t.name).items;
-        for (const n of written) if (now[n]) for (const ref of plansOf(n, now[n])) planItems[ref] = now[n].stamp;
-      } catch (e) { st.blockError = { message: e.message, raw: b.raw }; t.blockError = e.message; continue; }
-      st.blockError = null; t.blockError = null; t.touched = true;
-      if (!old) conductorSpoke(st);
-    }
-    if (plan && Object.keys(planItems).length) st.plan = { toolUseId: plan.toolUseId, items: planItems, text: plan.plan ?? '' };
-    t.seenStamps = store.ownStamps(t.name);
-    save(t.name, st);
+  });
+  /** Keeps what counts of an event. False when it was seen before. */
+  function note(t, ev) {
+    if (typeof ev?._seq !== 'number' || ev._seq <= t.lastSeq) return false;
+    t.lastSeq = ev._seq;
+    if (isAsk(ev)) t.ask = ev;
+    if (isTurnEnd(ev)) t.lastEnd = ev;
+    if (ev.kind === 'system' && ev.subtype === 'soft_interrupted') t.interrupted = ev._seq;
+    return true;
   }
 
-  // ── Questions and plans: what is still open ──
-  function planProblem(st, surface, row, events, { toolUseId, item }) {
+  /** Applies a plan's surface blocks, once. */
+  function applyPlan(t, ev) {
+    const s = t.name; const blocks = readBlocks(ev.plan);
+    if (!blocks.length || store.state(s).applied === ev.toolUseId) return;
+    spoke(s, { id: t.instId, seq: ev._seq });
+    t.applying = locked(`surface:${s}`, async () => {
+      if (store.state(s).applied === ev.toolUseId) return;
+      const plans = []; const problems = []; const refused = [];
+      for (const b of blocks) {
+        const error = b.error ?? (b.value.surface && b.value.surface !== s ? `it names the surface "${b.value.surface}", but this session's surface is "${s}"` : null);
+        try {
+          if (error) throw new Error(error);
+          const r = await updates.apply(s, b.value);
+          plans.push(...r.plans); problems.push(...r.notes);
+        } catch (e) { refused.push({ at: 'plan', message: e.message, due: true }); }
+      }
+      if (problems.length || refused.length) tell(s, [...problems, ...refused]);
+      if (refused.length) void remind(t); // for a plan that was missed, no turn end follows
+      const keys = allKeys(s);
+      update(s, (st) => {
+        st.applied = ev.toolUseId;
+        if (!plans.length) return;
+        const items = Object.fromEntries(plans.map((ref) => [ref, keys[ref]])); const text = ev.plan ?? '';
+        st.plan = { toolUseId: ev.toolUseId, items, text, onlyText: !!st.plan && st.plan.text !== text && plans.every((ref) => st.plan.items[ref] === keys[ref]) };
+      });
+    }).catch((e) => console.error('a plan could not be applied:', e));
+  }
+
+  // ── What is open ──
+  /** Address → content key, of everything the surface shows now. */
+  const allKeys = (s) => { const { items } = store.read(s); return Object.assign({}, ...Object.entries(items).map(([n, i]) => keysNow(s, n, i))); };
+  const keysNow = (s, name, item) => (item.waiting ? {} : keysOf(name, item, store.record(s, name).components));
+  /** Why the plan cannot be decided from here, and what to do about it; or null. */
+  function planProblem(st, keys, row, ask, { toolUseId, item }) {
     const p = st.plan;
-    if (!p || p.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
-    if (!p.items[item] || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
-    if (!row) return 'The conductor session is not running.';
-    if (pendingPlan(row, events)?.toolUseId === toolUseId) return null;
-    return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
+    if (p?.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
+    if (pending(row, ask)?.toolUseId !== toolUseId) return DECIDED[p.decided] ?? (row ? 'The conductor is no longer waiting for a decision on this plan. To go on, send it a message.' : 'The conductor session is not running.');
+    return p.items[item] && p.items[item] === keys[item] ? null : 'This is no longer the plan that the conductor submitted. Send it a message to get the plan again.';
   }
-
-  function questionProblem(st, surface, t, row, events, ref, seenHash) {
-    const item = surface.items[itemOf(ref)];
-    const data = item && questionsOf(itemOf(ref), item)[ref];
-    if (!data) return 'This question is no longer on the surface.';
-    if (seenHash !== undefined && questionHash(data) !== seenHash) return `The question "${data.prompt}" changed after you answered it.`;
-    if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
-    return stateOf(st, surface, t, row, events, ref, data.prompt).problem;
+  /** Every question on the surface: `[{ref, data, key, said}]`; `said` is null while it is open. */
+  function questions(s) {
+    const { answered = {} } = store.state(s); const keys = allKeys(s);
+    return Object.entries(store.read(s).items).flatMap(([n, i]) => Object.entries(questionsOf(n, i))).filter(([ref]) => keys[ref])
+      .map(([ref, data]) => ({ ref, data, key: keys[ref], said: answered[ref]?.key === keys[ref] ? answered[ref].said : null }));
   }
+  const planOpen = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
+  const isShown = (s, row, ask) => (isPlan(ask) ? planOpen(s, row, ask) : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
 
-  const stateOf = (st, surface, t, row, events, ref, prompt) => askState({ surface: surface.name, name: itemOf(ref), item: surface.items[itemOf(ref)], prompt }, { events, from: t.from, row, letGo: st.letGo, slack: graceMs });
-  const allQuestions = (surface) => Object.entries(surface.items).flatMap(([n, i]) => Object.entries(questionsOf(n, i)));
-
-  const openQuestions = (t, st, surface) => allQuestions(surface)
-    .filter(([ref]) => !questionProblem(st, surface, t, t.row, t.events, ref));
-
-  /** Whether the user has said nothing since the message with this hash; one that lies before the events read counts so. */
-  const unanswered = (t, after) => { const said = lastSaid(t.events); return said === after || (said === null && t.events[0]?._seq > 0); };
-  const lastSaid = (events) => { const ev = events.findLast(isUserMessage); return ev ? hash(String(ev.text)) : null; };
-
+  // ── Reminders ──
+  function turnEnded(t, before) {
+    const end = t.lastEnd; const { spoke: spoken } = store.state(t.name);
+    const about = { silent: !!before && !(spoken?.id === t.instId && spoken.seq >= before._seq), failed: end.isError === true || (end.subtype ?? 'success') !== 'success' || t.interrupted > (before?._seq ?? -1), reminded: t.reminded };
+    t.reminded = false;
+    setTimeout(() => remind(t, about), graceMs).unref();
+  }
   /**
-   * The choices that show the plain-text question on which the turn `end` closes: those the turn itself put up and that are
-   * still open. Kept in `st.asked` with the user's last message, since the next one settles the question. `stamps` and `left`:
-   * the files as this turn and the one before it left them, when the app watched it.
+   * Sends the session what it must hear, if there is something and it is idle: that its last turn was silent, that it waits on
+   * something the surface does not show, or that a part failed on the page or a plan's block was refused. Nothing over an ask that is shown: to cc a
+   * reminder is a user message, which settles it. A turn that was itself a reminder is followed by a notice instead.
    */
-  function noteTextAsk(t, st, surface, end, stamps, left) {
-    const events = t.events.filter((e) => e._seq <= end._seq);
-    const start = turnEvents(events, end, t.from)[0]._seq - 1;
-    const before = events.findLast((e) => isTurnEnd(e) && e._seq <= start)?.endedAt;
-    const refs = openQuestions(t, st, surface).map(([ref]) => ref).filter((ref) => {
-      const name = itemOf(ref); const item = surface.items[name];
-      if (stamps && stamps[name] !== left[name] && stamps[name] !== t.base[name]) return true;
-      return writtenAfter({ surface: t.name, name, item }, events, start) || (item.own && !!before && item.mtime > before + graceMs && item.mtime <= end.endedAt + graceMs);
-    });
-    const after = lastSaid(events);
-    if (refs.length && after === lastSaid(t.events)) st.asked = { after, refs: [...new Set([...(st.asked?.after === after ? st.asked.refs : []), ...refs])] };
-    return refs;
-  }
-
-  /**
-   * Whether the conductor waits on a plan or question that the surface shows. Any message from the app would settle it.
-   * For a tool call cc says so. For a question in plain text the app's own record does: cc keeps no text and misses some.
-   */
-  function shownAskWaits(t, row) {
-    const st = store.state(t.name); const surface = store.read(t.name);
-    if (row?.awaitingUser === 'plan') return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, surface, row, t.events, { toolUseId: st.plan.toolUseId, item }));
-    const open = openQuestions(t, st, surface);
-    if (row?.awaitingUserSource === 'tool') { const ask = pendingAsk(row, t.events); return !!ask && open.some(([, d]) => askFor(t.events, d.prompt) === ask); }
-    return !!st.asked && unanswered(t, st.asked.after) && open.some(([ref]) => st.asked.refs.includes(ref));
-  }
-
-  // ── The end of a turn ──
-  function turnEnded(t, end, endStamps) {
-    const { left } = t;
-    t.left = endStamps;
-    const { epoch } = t;
-    const timer = setTimeout(() => { timers.delete(timer); evaluate(t, end, endStamps, left, epoch).catch((e) => console.error('turn check failed:', e)); }, graceMs);
-    timers.add(timer);
-  }
-
-  async function evaluate(t, end, endStamps, left, epoch) {
-    const gone = () => tracked.get(t.name) !== t || t.epoch !== epoch;
-    if (gone()) return;
-    await refreshSoon();
-    await t.history?.catch(() => {});
-    if (gone()) return;
-    const started = () => t.events.some((e) => e._seq > end._seq && startsTurn(e));
-    const stamps = started() ? endStamps : store.ownStamps(t.name);
-    const turn = readTurn(t.events, end, t.from);
-    const updated = t.touched || !same(t.base, stamps);
-    const st = store.state(t.name);
-    if (updated || turn.noChange) conductorSpoke(st, updated);
-    const surface = store.read(t.name);
-    // cc says whether a tool's ask still waits: one that was settled within its own turn needs no reminder.
-    const toolAsk = (row) => (turn.plan && pendingPlan(row, t.events) === turn.plan ? 'plan' : turn.question && pendingAsk(row, t.events) === turn.question ? 'question' : null);
-    const waiting = toolAsk(t.row);
-    const textShown = turn.invites && noteTextAsk(t, st, surface, end, stamps, left).length > 0;
-    const askShown = turn.question && openQuestions(t, st, surface).some(([, d]) => askFor(t.events, d.prompt) === turn.question);
-    const planShown = turn.plan && st.plan?.toolUseId === turn.plan.toolUseId;
-    const unshown = waiting === 'plan' ? (planShown ? null : 'plan')
-      : waiting === 'question' ? (askShown ? null : 'question')
-      : turn.textAsk && !textShown ? 'question' : null;
-    const problem = unshown ?? (!updated && !turn.noChange ? 'nothing' : null);
-    const { blockError } = t;
-    Object.assign(t, { base: stamps, touched: false, blockError: null });
-    save(t.name, st);
-    const giveUp = (why, extra = {}) => update(t.name, (s) => { if (!s.notice?.asked || extra.asked) s.notice = { at: Date.now(), message: why, ...extra }; });
-    // A message would settle the shown ask, so a question asked on top of it, in plain text, is only announced to the user.
-    const announce = () => giveUp('The session asked something in chat that is not shown here. What is open here can still be decided.', { asked: true, after: lastSaid(t.events) });
-    if (unshown && shownAskWaits(t, t.row)) return void announce();
-    if (!problem || started()) return;
-    const what = problem === 'nothing' ? 'The last turn ended without an update here.' : `The conductor asked a ${problem} that is not shown here.`;
-    if (turn.failed) return void giveUp('The last turn failed or was interrupted.');
-    if (shownAskWaits(t, t.row)) return;
-    if (turn.reminded) return void giveUp(what);
-
+  async function remind(t, { silent = false, failed = false, reminded = false } = {}) {
+    const { lastEnd } = t; const s = t.name;
+    await t.applying;
     await locked(t.sid, async () => {
+      if (!link.isOpen()) return;
       rows = await get('/api/instances');
       const row = rowOf(t.sid);
-      if (gone() || store.state(t.name).closedFor === t.sid) return;
-      if (!row || row.status !== 'idle' || started()) return;
-      if (shownAskWaits(t, row) || (waiting && unshown && !toolAsk(row))) return;
-      if (row.overageStoppedUnarmed || row.overageActive) return void giveUp(what);
-      const text = [
-        MARKER,
-        problem === 'nothing'
-          ? `Your last turn ended without updating the surface "${t.name}", which is where the user is looking.`
-          : `Your last turn ended on a ${problem} that the surface "${t.name}" does not show, so the user cannot see it. This message is NOT the user's answer${problem === 'plan' ? ' or approval' : ''}.`,
-        ...(blockError ? [`Your surface block could not be read: ${blockError}`] : []),
-        problem === 'nothing'
-          ? 'Update the surface now, or reply with only this line: [surface: no change]'
-          : problem === 'plan'
-            ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
-            : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
-        'Do nothing else for this message.',
-      ].join('\n');
-      try { await link.request({ t: 'prompt', id: row.id, text }); } catch (e) { giveUp(`${what} The reminder could not be sent: ${e.message}`); }
-    });
+      if (tracked.get(s) !== t || t.lastEnd !== lastEnd || row?.status !== 'idle' || t.row?.status !== 'idle') return;
+      const ask = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
+      if (ask ? isShown(s, row, ask) : !silent && !broken.length) return;
+      const what = ask && (isPlan(ask) ? 'plan' : 'question');
+      const why = what ? `The conductor ${what === 'plan' ? 'presented' : 'asked'} a ${what} that is not shown here.` : silent ? 'The last turn ended without an update here.' : 'A part of this surface does not work.';
+      const giveUp = (message) => update(s, (st) => { st.notice = { message }; });
+      if (failed) return void giveUp('The last turn failed or was interrupted.');
+      if ((reminded && !broken.length) || row.overageStoppedUnarmed || row.overageActive) return void giveUp(why);
+      const faults = broken.length ? [`Something you sent to the surface "${s}" does not work:`, ...broken.map(problemLine)] : [];
+      const lines = what ? [
+        `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`, ...faults,
+        what === 'plan' ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
+          : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
+      ] : broken.length ? [...faults, 'Correct it with update_surface now.']
+        : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
+      t.reminded = true;
+      if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
+      try { await link.request({ t: 'prompt', id: row.id, text: [MARKER, ...lines, 'Do nothing else for this message.'].join('\n') }); } catch (e) { giveUp(`${why} The reminder could not be sent: ${e.message}`); }
+    }).catch((e) => console.error('a reminder failed:', e.message));
   }
+  const placeOf = (s, stack) => placeIn(cacheDir, (n, v) => store.componentSource(s, n, v), stack);
+  const problemOf = (s, { at, message, stack }) => ({ at: str(at).slice(0, 200) || 'page', message: `In the user's browser: ${str(message).slice(0, 1000)}`, ...placeOf(s, stack) });
+  /** A part of the item failed on a page, in the version `key`. The session hears of each version once. */
+  function failed(s, body) {
+    const name = itemOf(body.at); const r = store.record(s, name);
+    if (!r) return tell(s, [problemOf(s, body)]); // the example of a proposal
+    if (r.failed === body.key || allKeys(s)[name] !== body.key) return;
+    store.putRecord(s, name, { ...r, failed: body.key });
+    tell(s, [{ ...problemOf(s, body), due: true }]);
+    if (tracked.has(s)) void remind(tracked.get(s));
+  }
+  /** Something went wrong that leaves the page as it is: an error in a handler, or a download that failed. */
+  function noted(s, body) { const p = problemOf(s, body); if (!body.stack || p.where) tell(s, [p]); }
 
   // ── The user's submit ──
-  async function submit(s, body) {
-    const sid = store.read(s).session;
-    if (!sid) throw refusal('SESSION', 'This surface has no conductor session.');
-    return locked(sid, () => submitLocked(s, sid, body));
-  }
-
   async function submitLocked(s, sid, body) {
-    const { submitId, plan } = body;
-    if (typeof submitId !== 'string' || !submitId) throw refusal('INVALID', 'submitId is missing');
-    if (store.state(s).submits?.includes(submitId)) return { ok: true, repeated: true };
+    const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
-    const gone = new Set(store.state(s).sentDrafts);
-    const unsent = (list = []) => list.filter((x) => !gone.has(x.rev));
-    const answers = unsent(body.answers);
-    const rest = { text: gone.has(body.textRev) ? '' : body.text, comments: unsent(body.comments), ticks: unsent(body.ticks), fields: unsent(body.fields) };
-    const drafts = [...answers, ...rest.comments, ...rest.ticks, ...rest.fields];
-    const had = ['answers', 'comments', 'ticks', 'fields'].reduce((n, k) => n + (body[k]?.length ?? 0), 0);
-    if (!plan && !drafts.length && !rest.text?.trim() && (had || gone.has(body.textRev))) return { ok: true, repeated: true };
+    const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
+    const [picks, ticks] = ['answers', 'ticks'].map(fresh);
+    const comments = fresh('comments').map((d) => ({ ...d, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, value: str(d.value) }));
+    const text = gone.has(body.textRev) ? '' : str(body.text);
+    if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
+      if ([body.textRev, ...['answers', 'ticks', 'comments', 'fields'].flatMap((k) => (body[k] ?? []).map((d) => d?.rev))].some((rev) => gone.has(rev))) return { ok: true, repeated: true };
+      throw refusal('INVALID', 'There is nothing to send.');
+    }
     const t = tracked.get(s);
-    if (!t) throw refusal('SESSION', store.state(s).closedFor === sid ? 'This surface is closed. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
+    if (!t) throw refusal('SESSION', finished(s) ? 'This surface is finished. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
 
-    if (answers.length) {
-      // Whether a question was answered in chat shows only in the session's events.
-      if (t.row && !t.row.conducted && !t.live) throw refusal('OFFLINE', 'Nothing was sent: still reading the session. Try again in a moment. What you wrote is still here.');
-      await t.history?.catch(() => readBack(t)).catch((e) => { throw refusal('OFFLINE', `Nothing was sent: the session's history could not be read: ${e.message}. What you wrote is still here.`); });
-    }
     // Read afresh from code-conductor, which does not check any of this itself.
-    const look = async () => {
-      rows = await get('/api/instances');
-      const row = rowOf(sid);
-      if (!row) throw refusal('SESSION', 'The conductor session is not running.');
-      if (row.conducted) throw refusal('SESSION', 'This session is a worker. A surface works with a top-level conductor.');
-      const page = await get(`/api/instances/${row.id}/events`);
-      const known = new Set(t.events.map((e) => e._seq));
-      const events = [...t.events, ...page.events.filter((e) => typeof e._seq === 'number' && !known.has(e._seq))].sort((a, b) => a._seq - b._seq);
-      return { row, events };
-    };
-    const check = ({ row, events }) => {
-      const st = store.state(s); const surface = store.read(s);
-      const problems = answers.map((a) => questionProblem(st, surface, t, row, events, String(a.ref), a.hash)).filter(Boolean);
-      if (plan) { const p = planProblem(st, surface, row, events, plan); if (p) problems.unshift(p); }
-      if (problems.length) throw refusal('STALE', `Nothing was sent. ${[...new Set(problems)].join(' ')} What you wrote is still here.`);
-      return surface;
-    };
+    rows = await get('/api/instances');
+    const row = rowOf(sid);
+    if (!row) throw refusal('SESSION', 'The conductor session is not running.');
+    const latest = (await get(`/api/instances/${row.id}/events`)).events.findLast(isAsk) ?? t.ask;
+    const st = store.state(s); const keys = allKeys(s); const asked = new Map(questions(s).map((x) => [x.ref, x]));
 
-    let now = await look();
-    const ask = pendingAsk(now.row, now.events);
-    const surface = check(now);
-
-    const full = answers.map((a) => {
-      const d = questionsOf(itemOf(a.ref), surface.items[itemOf(a.ref)])[a.ref];
-      return { ref: a.ref, prompt: d.prompt, labels: d.options.filter((o) => a.picks?.includes(o.id)).map((o) => o.label), other: a.other?.trim(), note: a.note?.trim() };
-    });
-    const cc = ask && !plan ? ccAnswer(ask.questions, full) : { text: null, left: full };
-    const plain = plainParts({ ...rest, answers: cc.left });
-    let text = [cc.text, plain].filter(Boolean).join('\n\n');
     if (plan) {
-      if (plan.action !== 'approve' && plan.action !== 'reject') throw refusal('INVALID', 'unknown plan action');
-      text = plan.action === 'approve' ? approveText(plain) : rejectText(plain);
+      const p = planProblem(st, keys, row, latest, plan) ?? (plan.key === keys[plan.item] ? null : 'The plan has a newer version than the one on your screen. Look at that first.');
+      if (p) throw refusal('STALE', `Nothing was sent. ${p} What you wrote is still here.`);
+      if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
-    if (!text) throw refusal('INVALID', 'There is nothing to send.');
+    // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
+    const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
+    const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
+    if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
+    for (const d of [...comments, ...fields]) d.changed = !!d.seen && !same(d);
 
-    const leavePlan = plan?.action === 'approve' && now.row.mode === 'plan';
-    const restore = () => (leavePlan ? link.request({ t: 'mode', id: now.row.id, mode: 'plan' }) : null);
-    if (leavePlan) {
-      try { await link.request({ t: 'mode', id: now.row.id, mode: 'bypassPermissions' }); } catch (e) {
-        await restore().catch(() => {});
-        throw refusal(e.code, `Nothing was approved: ${e.message}`);
-      }
-      try { now = await look(); check(now); } catch (e) { await restore().catch((x) => console.error('could not restore plan mode:', x.message)); throw e; }
+    const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,
+      labels: x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id)).map((o) => o.label),
+      words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' })).filter((a) => a.labels.length || a.words);
+    const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
+    const ask = pending(row, latest);
+    const cc = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
+    const plain = plainParts({ text, answers: cc.left, comments: comments.filter((c) => c.text), ticks, fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [cc.text, plain].filter(Boolean).join('\n\n');
+    if (!message) throw refusal('INVALID', 'There is nothing to send.');
+
+    const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
+    try {
+      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'bypassPermissions' });
+      await link.request({ t: 'prompt', id: row.id, text: message });
+    } catch (e) {
+      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'plan' }).catch((x) => console.error('could not restore plan mode:', x.message));
+      throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);
     }
-    const lastSeq = now.events.at(-1)?._seq ?? -1;
-    const sentStamps = store.ownStamps(s);
-    try { await link.request({ t: 'prompt', id: now.row.id, text }); } catch (e) {
-      // Unconfirmed is not undelivered: the session's own record decides.
-      const arrived = e.code === 'UNSURE' && await look().then(({ events }) => events.some((x) => isEcho(x) && x._seq > lastSeq && x.text === text), () => null);
-      if (!arrived) {
-        await Promise.resolve(restore()).catch((x) => console.error('could not restore plan mode:', x.message));
-        if (e.code === 'UNSURE') throw refusal('UNSURE', 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.');
-        throw refusal(e.code, `Nothing was sent: ${e.message}. What you wrote is still here.`);
-      }
-    }
-    t.seenStamps = sentStamps;
-    update(s, (st) => {
-      const items = store.read(s).items;
-      for (const a of full) {
-        (st.answered ??= {})[a.ref] = surface.items[itemOf(a.ref)].stamp;
-        (st.said ??= {})[a.ref] = [...a.labels, ...(a.other ? [a.other] : [])].join(', ') + (a.note ? ` (${a.note})` : '');
-      }
-      // Any message from the user settles the AskUserQuestion in cc; a choice it left unanswered stays open.
-      if (ask) st.letGo = ask.toolUseId;
-      for (const ref of Object.keys(st.answered ?? {})) if (!items[itemOf(ref)]) { delete st.answered[ref]; delete st.said?.[ref]; }
-      st.sentDrafts = [...(st.sentDrafts ?? []), ...drafts.map((x) => x.rev), body.textRev].filter(Boolean).slice(-1000);
-      st.submits = [...(st.submits ?? []), submitId].slice(-50);
-      st.sent = { at: Date.now(), text };
-      st.notice = null;
+    update(s, (now) => {
+      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref]), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
+      if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;
+      now.sentDrafts = [...(now.sentDrafts ?? []), ...[...picks, ...ticks, ...comments, ...fields].map((d) => d.rev), body.textRev].filter(Boolean).slice(-1000);
+      // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.
+      now.sent = now.spoke?.seq === st.spoke?.seq ? { at: Date.now() } : null;
+      now.notice = null;
     });
     refreshSoon();
-    return { ok: true, text };
+    return { ok: true, text: message };
   }
 
   // ── For the page ──
   function view(s) {
-    const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const events = t?.events ?? [];
-    const questions = {};
-    for (const [ref, d] of allQuestions(surface)) {
-      const here = st.answered?.[ref] === surface.items[itemOf(ref)].stamp;
-      const chat = !here && t?.live ? stateOf(st, surface, t, row, events, ref, d.prompt) : null;
-      questions[ref] = { hash: questionHash(d), answered: here || !!chat?.answered, said: here ? st.said?.[ref] ?? null : null, problem: here ? `The question "${d.prompt}" was already answered.` : chat?.problem ?? null };
-    }
-    const plans = {};
-    for (const item of Object.keys(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, problem: t?.live ? planProblem(st, surface, row, events, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
-    const closed = !!surface.session && st.closedFor === surface.session;
-    const problem = !surface.session ? 'No conductor session is named for this surface.'
-      : closed ? null
+    const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
+    const done = finished(s); const plans = {};
+    for (const [item, key] of Object.entries(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, onlyText: st.plan.onlyText, key,
+      problem: done ? DECIDED[st.plan.decided] ?? 'This plan was not decided here.' : t?.live || !row ? planProblem(st, keys, row, t?.ask, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
+    const problem = done ? null
       : !link.isOpen() ? 'Reconnecting to code-conductor.'
-      : !t ? 'Another surface is following this session.'
-      : !row ? `Session ${surface.session} is not running.`
-      : row.conducted ? `Session ${surface.session} is a worker. A surface works with a top-level conductor.` : null;
+      : !t ? (st.openedAt ? 'Another surface is following this session.' : null)
+      : !row ? `The conductor session of this surface is not running. To go on, ask a conductor to continue the surface "${s}".` : null;
     return {
-      name: s, title: surface.title, session: surface.session, order: surface.order, error: surface.error,
-      items: Object.fromEntries(Object.entries(surface.items).map(([n, { kind, version, title, data, error, raw, stamp }]) => [n, error ? { error, raw, stamp } : { kind, version, title, data, stamp }])),
-      questions, plans, components: store.components(), closed, problem,
-      sent: st.sent ?? null, notice: st.notice ?? null, blockError: st.blockError ?? null,
+      name: s, title: surface.title, session: surface.session, order: surface.order,
+      items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
+      answered: st.answered ?? {}, plans, finished: done, proposals: store.proposals(s).map(proposalView), problem, css: updates.ready(s),
+      sent: done ? null : st.sent ?? null, notice: st.notice ?? null,
     };
   }
-
-  function poll() {
-    for (const [s, t] of tracked) {
-      const now = store.ownStamps(s);
-      if (!same(now, t.seenStamps)) { t.seenStamps = now; if (store.state(s).sent) update(s, conductorSpoke); }
-    }
-    bus.emit('poll');
+  /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
+  function shown(s, name, item) {
+    const { kind, title, data, waiting, absent, sources } = item;
+    return { kind, title, data, keys: keysNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
+  }
+  /** A template's example items are drawn as the parts of one page. */
+  function proposalView(p) {
+    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
+    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
+      drawn: { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
   }
 
+  const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {
-    bus, view, submit, tracked,
-    async open(s, session) {
-      if (!NAME_RE.test(s)) throw refusal('INVALID', 'That is not a surface name.');
-      if (!store.exists(s)) {
-        if (!session) throw refusal('UNKNOWN', `There is no surface called "${s}".`);
-      }
-      if (session && !store.read(s).session) store.patchMeta(s, { session });
+    bus, view, questions, tracked, tell, finished, changed, failed, noted, update, spoke, refresh: refreshSoon,
+    locked: (s, fn) => locked(`surface:${s}`, fn),
+    async submit(s, body) {
+      const sid = store.read(s).session;
+      if (!sid) throw refusal('SESSION', 'This surface has no conductor session.');
+      return locked(sid, () => submitLocked(s, sid, body));
+    },
+    /** The row of a live session, read afresh. */
+    async session(sid) { rows = await get('/api/instances'); return rowOf(sid); },
+    /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
+    async place(sid) { const { id } = rowOf(sid); return { id, seq: (await get(`/api/instances/${id}/events?limit=1`)).events.at(-1)?._seq ?? -1 }; },
+    isLive: (sid) => !!rowOf(sid),
+    /** The surface this session works on now, or null. */
+    activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
+    takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
+    /** Whether the session is idle and something here is for the user to decide. */
+    waitsForUser(s) { const t = tracked.get(s); return t?.row?.status === 'idle' && (questions(s).some((x) => x.said === null) || planOpen(s, t.row, t.ask)); },
+    async open(s) {
+      known(s);
       update(s, (st) => { st.openedAt = Date.now(); });
       await refreshSoon();
       if (!tracked.has(s)) await refreshSoon();
     },
-    async setClosed(s, closed) {
-      if (!store.exists(s)) throw refusal('UNKNOWN', `There is no surface called "${s}".`);
-      update(s, (st) => { st.closedFor = closed ? store.read(s).session : null; st.openedAt = Date.now(); st.notice = null; });
-      await refresh();
+    async setFinished(s, done) {
+      known(s);
+      const { session } = store.meta(s);
+      const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
+      if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
+      update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });
+      await refreshSoon(); await refreshSoon();
     },
-    start() { link.start(); pollTimer = setInterval(poll, pollMs); },
-    stop() { clearInterval(pollTimer); for (const timer of timers) clearTimeout(timer); link.stop(); },
+    start() { link.start(); },
+    stop() { link.stop(); },
   };
 }

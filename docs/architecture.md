@@ -1,0 +1,132 @@
+# How Code Surface works
+
+```
+conductor ── update_surface ─► POST /api/mcp ─► workshop draws it ─► store ─ SSE ─► page
+          ── plan with a ```surface block ─► cc /ws events ─┘                        │
+user ◄─────────────────────────────────────────────────────────────────────────────┤
+     ── POST api/submit ─► checks against cc ─► /ws `mode` + `prompt` frames ─► conductor
+```
+
+| Path | Holds |
+|---|---|
+| `server.js` | Routes, the event stream, the content policy, starting it all |
+| `src/mcpTools.js` | The four tools and who may call them |
+| `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
+| `src/workshop/` | A child process that compiles, styles and draws components once |
+| `src/surfaces.js` | Following sessions, plan blocks, the end-of-turn check, reminders, submits, the state sent to the page |
+| `src/message.js`, `src/blocks.js` | The text of a submit; reading `surface` blocks |
+| `src/files.js` | Files that items name, local and on other Systems |
+| `src/library.js` | Lookup, proposals, saving |
+| `src/store.js`, `src/items.js` | Storage; what an item is, what can be read from one, and its content keys |
+| `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
+| `shared/names.js` | Names, ids and addresses, for server, page and workshop |
+| `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on |
+| `frontend/src/components/`, `pages/` | The built-in kinds; the list and the surface |
+| `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
+
+`npm run build` makes two builds: `frontend/dist` for the browser and `frontend/dist-node` for the workshop. `scripts/after-build.mjs` adds the shipped stylesheet, the list of its classes, and `about.json` with a build id and each kind's description and example. The id names the cache directory and makes open pages reload after an update.
+
+## Rules it keeps
+
+### Updates
+- An update applies whole or not at all, and a refusal names every problem with its place in the TSX or the item.
+- Items are keyed by name and drawn again only when they change, so scroll, focus and typed text stay. A new version of a component replaces the old one at once, and `useDraft` and `useKept` values survive it. The page takes a new state only once the components in it are loaded (`onState`, `pages/Surface.tsx`), so nothing on screen gives way to "Loading".
+- One active surface per session. Another session can take a surface over only when its own has ended or the surface is finished. Workers are refused.
+- An item that the conductor sends with a field its built-in kind does not draw is refused, with the names it could have had (`fields` of each kind). In an item that a file holds as a whole, such a field is ignored, since its writer sees no refusal.
+- Items stand in the order they were sent, after those already there; with a template, after the template's. `order` overrides it.
+
+### Input counts for what was on screen
+- **One key per element.** The server gives every item, part and table row a content key (`keysOf`, `src/items.js`). It changes exactly when what is shown there may look different: the same content sent again, or put back, has the same key.
+- **A draft carries the key** of its element in the version that was drawn (`enter`, `state/entries.ts`). Typed text keeps the key it was begun with.
+- **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others. A plan is decided only with the key of its open version.
+- **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when its element has another key or is gone.
+- **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
+- **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay (`clearSent`, `state/drafts.ts`).
+- **A message calls things by what the page shows**, each on one line. Ids inside an item have the form `ID_RE` (`shared/names.js`).
+
+`tests/page/inputs.test.mjs` tries each kind of input against each kind of change, and each kind of press.
+
+### Plans and answers
+- A plan can be approved only while cc reports it as pending and the item has the content that came in that plan's own block. cc checks neither, so the server reads cc afresh right before sending. If the send fails, it restores plan mode.
+- A block is applied when its plan arrives, or later while cc still waits on that plan.
+- A choice is open until it is answered on the surface, or the conductor changes or removes it.
+- An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
+
+### Reminders
+At the end of a turn the server sends the conductor one message at most (`remind`, `src/surfaces.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
+
+| When | It says |
+|---|---|
+| cc waits on a plan or AskUserQuestion that the surface does not show | present it again |
+| the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
+| a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
+
+- Nothing is sent while cc waits on an ask that the surface shows: to cc a reminder is a user message and would settle it.
+- Nothing is sent once a new turn has started, after finishing, or before the first open.
+- A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the page instead.
+
+## Components
+
+- **The workshop** (`src/workshop/`) checks a component before it reaches the page. A child process compiles TSX (Rolldown), checks imports, draws each item once with its data and makes one stylesheet per page (Tailwind). What it refuses never replaces what works. A component that hangs, exits or runs out of memory costs that child only. Limits: the defaults of `createWorkshop` and the memory flag in `src/workshop/index.js`.
+- **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX.
+- **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
+- **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
+- **What a component uses** is what it imports from `@surface/components/<Name>` (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
+
+## Files
+
+- An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js`.
+- Local files are looked at on every poll while a page is open or the session is followed. Files on another System are read through cc's `POST /api/exec`, only while a page is open, and less often while they do not change. An unreachable System is said on the item, which keeps what was read.
+- Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.
+- A picture is served only at an address made from a file that the surface names.
+- A page says goodbye when it leaves and counts as gone after `GONE_MS` (`server.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
+
+## Storage
+
+In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
+
+```
+store.json                          format of the store; one of a newer format is refused and left untouched
+surfaces/<name>/surface.json        title, session, project, template, order, current component versions
+                items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
+                components/<Name>/<hash>.tsx
+                proposals/<id>.json
+                state.json          opened, finished, answers, plan, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
+library/all/{components,templates}/<name>/<n>/
+library/projects/<project>/{components,templates}/<name>/<n>/
+cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
+```
+
+Each save to the library is a new `<n>`, and surfaces hold copies. Drafts are in the browser's `localStorage`, under keys that start with `code-surface:`.
+
+## Accepted gaps
+
+Questions and turns:
+- A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
+- An identical question put up again stays answered.
+- A question asked only in chat, beside an update, is not announced.
+- The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
+- A plan that was presented and decided while the plugin was down is never shown.
+- A finished surface stores nothing extra: what it showed from a file is gone once the file is and the plugin has restarted, and the page says that the file is no longer there. An unfinished surface waits for the file again.
+- cc has no "send only if idle" or "approve only if pending", so a turn that starts between the last check and the send can still receive a reminder or an approval.
+- If cc does not confirm a send, the user is told to check the session, even if the message arrived.
+
+Input and components:
+- A box or list in free HTML, or a field in an agent-made component, goes out marked after a change; it is not held.
+- An agent-made component that reuses its own elements for other content can take a press meant for the old content.
+- A component that loops for ever only in the browser freezes the page until the conductor replaces it.
+- A component that draws itself without end is stopped only by the limit of the whole job.
+- A very busy machine can get a component refused for taking too long; sending it again helps.
+- An import name that does not exist is reported without its line.
+- A misspelt field in a worker's file, or in a table row, goes unnoticed, as does any field that an agent-made component does not check.
+- When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
+- Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.
+- In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.
+
+Running it:
+- Stopping the plugin can cut an update that writes several items part-way.
+- A page that is killed without a goodbye counts as open until `GONE_MS` has passed.
+- Only top-level conductors on cc's own machine. Drafts live in one browser.
+- Each open surface holds a connection, and a browser allows about six to cc over HTTP/1.1.
+- The page is tested in Chromium only.

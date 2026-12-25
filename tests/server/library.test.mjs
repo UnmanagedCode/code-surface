@@ -1,0 +1,127 @@
+// Rule: only the user's Save on exactly the proposal that is shown writes to the library; a name is looked up in the
+// project, then for all projects, then among the built-in ones; and a surface keeps working when a library entry goes.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+import { choice, rig, settle, text } from '../rig.mjs';
+
+const GAUGE = (word = 'at') => `import { Part } from '@surface/kit';
+export const about = { description: 'One number on a scale.', example: { value: 3 } };
+export const check = (d) => (typeof d.value === 'number' ? null : '"value" must be a number.');
+export default function Gauge({ data }) { return <Part id="now"><b>${word} {data.value}</b></Part>; }`;
+const DIAL = `import Gauge from '@surface/components/Gauge';\nexport const about = { description: 'Two gauges.', example: { a: 1, b: 2 } };\nexport default function Dial({ data }) { return <><Gauge data={{ value: data.a }} /><Gauge data={{ value: data.b }} /></>; }`;
+const files = (r) => { const d = path.join(r.data, 'library'); return fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).filter((f) => fs.statSync(path.join(d, f)).isFile()).sort() : []; };
+const projects = (r) => { r.cc.hooks.http = (req) => (/^\/api\/projects\/(red|blue)\/location$/.test(req.url) ? { body: { system: 'local', path: r.dir } } : null); };
+const offer = async (r, a) => { const v = await r.tool('propose_save', { type: 'component', name: 'Gauge', description: 'A number on a scale', ...a }); assert.ok(v.proposal, v.error); return r.view().proposals.find((p) => p.id === v.proposal); };
+const save = (r, p, hash = p.hash) => r.post('save', { id: p.id, hash });
+/** A surface of another session on the same store. */
+const elsewhere = async (r, args, n = 2) => {
+  const sessionId = `sess${n}`;
+  if (!r.cc.others.some((o) => o.sessionId === sessionId)) r.cc.others.push({ ...r.cc.row, id: `inst-${n}`, sessionId });
+  return r.tool('update_surface', { surface: `other-${n}`, title: 'Other', ...args }, { sessionId });
+};
+
+test('a component is saved only by Save on the shown version, with what it uses, and is copied into the surface that uses it', async (t) => {
+  const r = await rig(t);
+  await r.put({ d: { kind: 'dial', data: { a: 5, b: 6 } } }, { components: { Gauge: GAUGE(), Dial: DIAL } });
+  const p = await offer(r, { name: 'Dial', description: 'Two numbers next to each other' });
+  assert.deepEqual(files(r), [], 'an offer writes nothing');
+  assert.deepEqual([(await r.quiet()).library, r.cc.prompts()], [[], []]);
+  assert.equal((await save(r, p, 'other')).code, 'STALE');
+  const newer = await offer(r, { name: 'Dial', description: 'Better words' });
+  assert.equal((await save(r, p)).code, 'STALE');
+  assert.deepEqual([r.view().proposals.length, files(r)], [1, []], 'a newer offer of the same name takes its place');
+  assert.equal((await save(r, newer)).status, 200);
+  assert.deepEqual(files(r), ['all/components/Dial/1/Dial.tsx', 'all/components/Dial/1/Gauge.tsx', 'all/components/Dial/1/entry.json']);
+  assert.match((await r.quiet()).library.join(), /user saved the component Dial for all projects/);
+  assert.deepEqual([(await r.quiet()).library, r.cc.prompts(), r.view().proposals], [[], [], []], 'told once, and never as a message');
+  assert.equal((await save(r, newer)).code, 'STALE');
+
+  const v = await elsewhere(r, { items: { d: { kind: 'dial', data: { a: 1, b: 2 } } } });
+  assert.deepEqual(v.problems, []);
+  assert.deepEqual(Object.keys(r.app.store.meta('other-2').components).sort(), ['Dial', 'Gauge']);
+  fs.rmSync(path.join(r.data, 'library'), { recursive: true });
+  await r.stop(); await r.boot();
+  assert.match((await r.tool('read_surface', { components: ['Dial'] }, { sessionId: 'sess2' })).full.components.Dial, /Two gauges/);
+  assert.equal((await elsewhere(r, { items: { d: { kind: 'dial', data: { a: 3, b: 4 } } } })).error, undefined);
+});
+
+// Rule: what a component uses is what it imports.
+test('a field called "kind" in a component brings nothing from the library; an import does', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE() } }); await save(r, await offer(r));
+  const bring = async (n, source) => { const v = await elsewhere(r, { items: { l: { kind: 'local', data: {} } }, components: { Local: source } }, n); assert.equal(v.error, undefined); return Object.keys(r.app.store.meta(`other-${n}`).components).sort(); };
+  assert.deepEqual(await bring(2, `// @surface/components/Gauge\nconst x = { kind: 'gauge' };\nexport default () => <p>{x.kind}</p>;`), ['Local']);
+  assert.deepEqual(await bring(3, `import Gauge from '@surface/components/Gauge';\nexport default () => <Gauge data={{ value: 1 }} />;`), ['Gauge', 'Local']);
+});
+
+test('"Not now" saves nothing and is told', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE() } });
+  const p = await offer(r); await r.post('dismiss', { id: p.id });
+  assert.deepEqual([files(r), r.view().proposals], [[], []]);
+  assert.match((await r.quiet()).library.join(), /did not want to save the component Gauge/);
+});
+
+test('saving again adds a version and keeps the old one', async (t) => {
+  const r = await rig(t);
+  for (const word of ['old', 'new']) { await r.put(undefined, { components: { Gauge: GAUGE(word) } }); await save(r, await offer(r)); }
+  assert.ok(files(r).includes('all/components/Gauge/1/Gauge.tsx') && files(r).includes('all/components/Gauge/2/Gauge.tsx'));
+  assert.match((await r.tool('search_library', { name: 'gauge' })).matches[0].source, /<b>new/);
+});
+
+test('the project\'s own entry comes first, then the one for all projects, then the built-in one', async (t) => {
+  const r = await rig(t); projects(r);
+  const template = (word, project) => r.tool('propose_save', { type: 'template', name: 'review-a-plan', description: `${word} review`, guide: word, example: { a: text(word) }, ...(project ? { project } : {}) });
+  const guide = async (project) => { const m = (await r.tool('search_library', { name: 'review-a-plan', ...(project ? { project } : {}) })).matches[0]; return [m.scope, m.guide]; };
+  assert.equal((await guide('red'))[0], 'built-in');
+  await template('mine'); await save(r, r.view().proposals[0]);
+  await template('the red', 'red'); await save(r, r.view().proposals[0]);
+  assert.deepEqual([await guide('red'), await guide('blue'), await guide()], [['project', 'the red'], ['all', 'mine'], ['all', 'mine']]);
+  await r.put(undefined, { components: { Gauge: GAUGE('all') } }); await save(r, await offer(r));
+  await r.put(undefined, { components: { Gauge: GAUGE('red') } }); await save(r, await offer(r, { project: 'red' }));
+  const source = async (n, args) => { await elsewhere(r, { items: { g: { kind: 'gauge', data: { value: 1 } } }, ...args }, n); return (await r.tool('read_surface', { components: ['Gauge'] }, { sessionId: `sess${n}` })).full.components.Gauge; };
+  assert.match(await source(2, { project: 'red' }), /<b>red/);
+  assert.match(await source(3, { project: 'blue' }), /<b>all/);
+  for (const project of ['nope', '..', '../x']) assert.equal((await r.tool('propose_save', { type: 'component', name: 'Gauge', description: 'x', project })).code, 'INVALID');
+});
+
+test('an offer is refused when its example does not draw, or something it needs is missing', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE(), Bare: 'export default () => <i>x</i>;' } });
+  const why = async (a) => (await r.tool('propose_save', { description: 'x', ...a })).error;
+  assert.match(await why({ type: 'component', name: 'Gauge', example: { value: 'three' } }), /"value" must be a number/);
+  assert.match(await why({ type: 'component', name: 'Bare' }), /Give example data/);
+  assert.match(await why({ type: 'component', name: 'Nope' }), /no component "Nope"/);
+  assert.match(await why({ type: 'component', name: 'Gauge', description: ' ' }), /what it is for/);
+  assert.match(await why({ type: 'template', name: 'x', example: { a: text('a') } }), /needs a guide/);
+  assert.match(await why({ type: 'template', name: 'x', guide: 'g', example: { a: { kind: 'nonsense' } } }), /"nonsense"/);
+  assert.match(await why({ type: 'template', name: 'x', guide: 'g', example: { a: text('a') }, order: ['b'] }), /no example item "b"/);
+  assert.deepEqual([r.view().proposals, files(r)], [[], []]);
+});
+
+test('searching finds templates and kinds by what they are for, and in full by name', async (t) => {
+  const r = await rig(t);
+  const names = async (a) => (await r.tool('search_library', a)).matches.map((m) => `${m.type} ${m.name}`);
+  assert.equal((await names({ query: 'a rough idea to work out' }))[0], 'template shape-an-idea');
+  assert.equal((await names({ query: 'choose between alternatives' }))[0], 'template compare-options');
+  assert.ok((await names({})).includes('component choice'));
+  const [m] = (await r.tool('search_library', { name: 'table' })).matches;
+  assert.ok(JSON.parse(m.format).rows.length && m.scope === 'built-in');
+  assert.equal((await r.tool('search_library', { name: 'nope' })).code, 'INVALID');
+});
+
+test('following a template records its name and order, puts none of its example on the page, and brings its components', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE() } });
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask what to measure.', order: ['top', 'g'], example: { g: { kind: 'gauge', data: { value: 1 } }, top: text('What') } });
+  await save(r, r.view().proposals[0]);
+  await elsewhere(r, { template: 'measure', items: { g: { kind: 'gauge', data: { value: 9 } }, top: text('Heat'), z: choice() } });
+  const meta = r.app.store.meta('other-2');
+  assert.deepEqual([meta.template, r.app.store.read('other-2').order], ['measure', ['top', 'g', 'z']]);
+  const v = await elsewhere(r, { template: 'shape-an-idea' }, 3);
+  assert.deepEqual([v.problems, r.app.store.read('other-3').order], [[], []]);
+  assert.equal((await elsewhere(r, { template: 'nope' }, 4)).code, 'INVALID');
+  await settle();
+});

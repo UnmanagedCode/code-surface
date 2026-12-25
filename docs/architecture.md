@@ -21,11 +21,24 @@ user ◄────────────────────────
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on |
-| `frontend/src/components/`, `pages/` | The built-in kinds; the list and the surface |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions |
+| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `SendStatus.tsx`, what became of a send |
+| `frontend/src/pages/` | The list and the surface |
 | `library/templates/<name>/` | Built-in templates: `template.json` (description, order, example items) and `guide.md` |
 
 `npm run build` makes two builds: `frontend/dist` for the browser and `frontend/dist-node` for the workshop. `scripts/after-build.mjs` adds the shipped stylesheet, the list of its classes, and `about.json` with a build id and each kind's description and example. The id names the cache directory and makes open pages reload after an update.
+
+## The canvas
+
+The page draws the items and nothing of its own (`pages/Surface.tsx`). What a surface looks like is what its items look like.
+
+- **The column.** `<main>` is a flex column as high as the screen, which scrolls and has no padding. Each item's wrapper has `display: contents`, so the root element of a component is itself a child of that column: `h-full` or `flex-1` on it fills the screen from edge to edge.
+- **Docking.** The strip and the bar stick to the edges by their own classes: `order-first sticky top-0`, and `order-last mt-auto sticky bottom-0`. So they dock wherever they stand in the surface's `order`. The classes `top` and `composer` on them give the column scroll padding (`index.css`), so that a focused field is not under them.
+- **`Card`** is the look of the built-in kinds: border, title, comment button, where files came from. The page puts it around a built-in kind unless that kind exports `bare` (`isFramed`, `runtime/host.tsx`). An agent's component gets none of it, and can import it from the kit.
+- **What the page adds** are layers over the column: the comment box of Point and the session dialog, when the user opens them, and a message when a send was refused or the conductor's turn failed and no item says so. `isolate` on the column keeps whatever an item draws, at any `z-index`, below them.
+- **In place of a component** that is not drawn stands a line: a file is not there yet, it is loading, or it failed.
+- **Point mode** takes every tap except inside an element with `data-ui`.
+- **A kind whose source is shown** (`shown`, `src/library.js`) imports only `@surface/kit` and files that `@surface/ui` holds, so an agent can send its copy unchanged.
 
 ## Rules it keeps
 
@@ -42,6 +55,8 @@ user ◄────────────────────────
 - **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others. A plan is decided only with the key of its open version.
 - **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when its element has another key or is gone.
 - **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
+- **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
+- **A refusal is never silent** (`failure`, `state/page.ts`). `SendStatus` shows it where it stands. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor. It is over once the user changes what it names, or nothing of what it could send is left.
 - **No draft goes out twice**: each has the id of its last edit, and the server leaves out the ids it has sent. Of a text that was typed on during a send only the new words stay (`clearSent`, `state/drafts.ts`).
 - **A message calls things by what the page shows**, each on one line. Ids inside an item have the form `ID_RE` (`shared/names.js`).
 
@@ -64,7 +79,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 
 - Nothing is sent while cc waits on an ask that the surface shows: to cc a reminder is a user message and would settle it.
 - Nothing is sent once a new turn has started, after finishing, or before the first open.
-- A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the page instead.
+- A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the surface instead.
 
 ## Components
 
@@ -127,6 +142,12 @@ Input and components:
 - A component gives others no functions, hooks or values, only components: which version an importer gets is known only while an item is drawn. A constant with a capital, such as `SIZES`, is taken for a component, and using it fails.
 - The sources that `search_library` shows of `checkbox`, `radio-group` and `select` import icons of `lucide-react`, and those of `input` and `textarea` a helper of cc. In a copy that line must be replaced; the refusal names it.
 - **Point** cannot name something inside an open select or popover: those are drawn outside the card.
+- On a surface without a way to send, comments and other drafts wait unsent.
+- A handler that fails in an agent's own bar is told to the conductor, but the user sees no notice.
+- The keyboard goes through the items in `order`, not by where the strip and the bar are docked.
+- A component whose root scrolls or clips its own content (`overflow-*`) can be squeezed to nothing on a surface that is longer than the screen, as in any flex column. `flex-none` on it prevents that.
+- `Card` is also the name of a component in `@surface/ui`, which has no comment button. The import tells them apart, and a search for the name gives both.
+- **Send without this** sends what was chosen when it was refused, not what was entered after that.
 - The copies of cc's components lag behind cc until they are refreshed, and a change to cc's `button.tsx` shows only then.
 - When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
 - Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.

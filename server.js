@@ -43,7 +43,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     isAway: (s, page) => [...clients.values()].some((c) => c.surface === s && c.page === page && !c.visible) };
   const cc = createCc(ccUrl);
   let files; // reads what the store's items name, and so needs the store
-  const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null });
+  const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null, earlier: (...a) => files?.earlier(...a) ?? null });
   files = createFiles({ store, cc, cacheDir, now });
   const workshop = given ?? createWorkshop({ nodeDir: NODE, srcDir: path.join(HERE, 'frontend', 'src'), cacheDir });
   let library; // needs `updates`, which asks it for components
@@ -60,7 +60,15 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     c.last = data;
     res.write(`event: state\ndata: ${data}\n\n`);
   };
-  surfaces.bus.on('change', (s) => { for (const [res, c] of clients) if (c.surface === s && store.exists(s)) push(res, c); });
+  const preparing = new Set();
+  surfaces.bus.on('change', (s) => {
+    if (!store.exists(s)) return;
+    for (const [res, c] of clients) if (c.surface === s) push(res, c);
+    // Which component versions are in use also changes when one is confirmed or fails, or a proposal goes: that needs another stylesheet.
+    if (!pages.isOpen(s) || preparing.has(s) || !updates.sheetOf(s) || updates.ready(s)) return;
+    preparing.add(s);
+    updates.prepare(s).then(() => { preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+  });
 
   const app = express();
   app.disable('x-powered-by');

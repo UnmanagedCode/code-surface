@@ -18,9 +18,9 @@ const names = (dir) => { try { return fs.readdirSync(dir); } catch { return []; 
 
 /**
  * `live(surface, name, item)` gives an item as its files make it now: `{item, key, at, waiting}`, or null when it names none.
- * `key` changes with the files' content.
+ * `key` changes with the files' content. `earlier` gives the same for the version that a record keeps in `last`.
  */
-export function createStore({ dataDir, live = () => null }) {
+export function createStore({ dataDir, live = () => null, earlier = () => null }) {
   const root = path.join(dataDir, 'surfaces');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const versionFile = path.join(dataDir, 'store.json');
@@ -78,6 +78,11 @@ export function createStore({ dataDir, live = () => null }) {
       }
       const order = [...new Set([...meta.order.filter((n) => items[n]), ...Object.keys(items).sort()])];
       return { name: s, title: meta.title, session: meta.session, order, items };
+    },
+    /** The version of an item that worked, while a newer one is being tried, as `read` gives the item itself. */
+    last(s, name) {
+      const { last } = load(s).records.get(name); const now = earlier(s, name, last.item); const stamp = `${hash(last.item)}-${last.at}`;
+      return { item: now?.item ?? last.item, stamp: now ? `${stamp}-${now.key}` : stamp };
     },
     /** What the conductor wrote itself, by name; writing the same again still counts. A change in a file it names does not. */
     ownStamps(s) {

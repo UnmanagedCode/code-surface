@@ -248,9 +248,11 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     const item = surface.items[itemOf(ref)];
     const data = item && !item.gap && questionsOf(itemOf(ref), item)[ref];
     if (!data) return 'This question is no longer on the surface.';
-    if (seen !== undefined && seenAt(shown(surface.name, itemOf(ref), item), itemOf(ref), ref) !== seen) return `The question "${data.prompt}" changed after you answered it.`;
     if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
-    return stateOf(st, surface, t, row, events, ref, data.prompt).problem;
+    const { problem } = stateOf(st, surface, t, row, events, ref, data.prompt);
+    if (problem) return problem;
+    if (seen !== undefined && seenAt(shown(surface.name, itemOf(ref), item), itemOf(ref), ref) !== seen) return `The question "${data.prompt}" changed after you answered it.`;
+    return null;
   }
 
   /**
@@ -553,7 +555,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     const drawn = ({ kind, version = 1, title, data = {} }, components, key) => ({ key: hash([key, components]), kind, version, title, data, components });
     return { ...drawn(item, r.components ?? {}, item.stamp),
       ...(r.unconfirmed ? { unconfirmed: r.unconfirmed } : {}), ...(item.gap ? { gap: true } : {}), ...(item.waiting ? { waiting: item.waiting } : {}), ...(item.sources.length ? { sources: item.sources } : {}),
-      ...(r.last ? { last: drawn(r.last.item, r.last.components ?? {}, `${hash(r.last.item)}-${r.last.at}`) } : {}) };
+      ...(r.last ? { last: (({ item: was, stamp }) => drawn(was, r.last.components ?? {}, stamp))(store.last(s, name)) } : {}) };
   }
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };

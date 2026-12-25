@@ -155,6 +155,12 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       const now_ = shown.get(id(s, name));
       return now_?.of === hash(item) ? now_ : { item: item.file ? { kind: 'text', data: { text: '' } } : item, key: 'unread', at: 0, waiting: 'The file has not been read yet.', sources: [] };
     },
+    /** As `live`, for the version of an item that the page goes back to. */
+    earlier(s, name, item) {
+      if (!refsOf(item).length) return null;
+      const now_ = shown.get(id(s, name));
+      return now_?.of === hash(item) ? now_ : fill(s, name, item);
+    },
     /** The file behind an address the page was given, if an item of this surface names it. */
     served(s, wanted) {
       const named = [...store.records(s).values()].flatMap((r) => [r.item, r.last?.item]).filter(Boolean).flatMap(refsOf);

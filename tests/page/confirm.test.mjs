@@ -203,3 +203,17 @@ test('a second download that takes longer than the first is no hang', async (t) 
   await page.getByText('first second').waitFor(); await until('the confirmation', () => !record(r).unconfirmed);
   assert.deepEqual((await r.quiet()).problems, []);
 });
+
+// Rule: an item keeps its file's content in every version that is on screen, and follows the file whatever was tried before.
+test('while a new version of a component is tried and fails, the last one keeps its file data, and later data still appears', async (t) => {
+  const r = await rig(t, { options: lease }); const page = await openPage(t, r);
+  const { file } = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
+  const rows = (effect, draw = '') => ({ components: { Rows: `import { useEffect } from 'react';\nexport default function Rows({ data }) {\n  useEffect(() => { ${effect} }, []);\n  return <p className="mt-[41px]">rows: {data.rows.map((x) => x.n${draw}).join()}</p>;\n}` } });
+  await r.put({ r: { kind: 'rows', files: { rows: file } } }, rows('')); await page.getByText('rows: one').waitFor();
+  const { problems } = await r.put(undefined, rows("throw new Error('on purpose');"));
+  assert.equal(problems.length, 1, problems.join('\n')); assert.match(problems[0], /on purpose/);
+  await page.getByText('rows: one').waitFor();
+  await r.put(undefined, rows('', '.toUpperCase()')); await page.getByText('rows: ONE').waitFor(); await until('the confirmation', () => !r.view().items.r.unconfirmed);
+  write(5); await sleep(300); write('two'); await page.getByText('rows: TWO').waitFor();
+  assert.equal(await page.getByText('rows: TWO').evaluate((e) => getComputedStyle(e).marginTop), '41px', 'and keeps its style');
+});

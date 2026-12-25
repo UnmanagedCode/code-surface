@@ -134,7 +134,9 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
         close(); reload(); return;
       }
       build = next.build;
-      last = last.then(() => useSheet(next.css)).then(released).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
+      // Without a sheet while components are in use, theirs is still being made: the one that is there stays.
+      const keep = !next.css && Object.values(next.items).some((i) => Object.keys(i.components).length > 0);
+      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(released).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId, visible: document.hidden ? '0' : '1' })}`, { onState, onStatus: setOnline }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });

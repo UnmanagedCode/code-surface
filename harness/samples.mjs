@@ -72,10 +72,12 @@ function Tile({ name, text }) {
     <span className="mt-auto flex items-center gap-2 text-[13px] font-semibold">{is === 'waiting' ? <><Button size="sm" onClick={() => say('Good')}>Good</Button><Button size="sm" variant="outline" onClick={() => say('Not yet')}>Not yet</Button></>
       : is === 'new' || is === 'changed' ? <><i className="size-2.25 rounded-full bg-news" /><span className="text-news">New since you last looked</span></> : <span className="text-muted-foreground">Done</span>}</span></div>;
 }
+/** With a key of its length, so that the list has as many hooks each time. */
+function News({ at }) { const n = at.map((x) => useMark(x)).filter((is) => is === 'new' || is === 'changed').length; return n > 0 && <span className="text-muted-foreground">, {n} {n === 1 ? 'is' : 'are'} new</span>; }
 export default function Deliveries({ data, title }) {
-  const { waiting, changed, jump } = useAttention();
+  const own = useAddress(); const { waiting, changed, jump } = useAttention();
   return <div className="mx-auto max-w-[75rem] p-4 md:p-6"><p className="text-sm text-muted-foreground">{title}</p>
-    <button className="mt-0.5 mb-4.5 cursor-pointer text-left text-[26px] leading-tight font-semibold tracking-tight" onClick={() => jump(waiting.length ? waiting : changed)}>{waiting.length} deliveries wait for your verdict{changed.length > 0 && <span className="text-muted-foreground">, something is new</span>}</button>
+    <button className="mt-0.5 mb-4.5 cursor-pointer text-left text-[26px] leading-tight font-semibold tracking-tight" onClick={() => jump(waiting.length ? waiting : changed)}>{waiting.length} deliveries wait for your verdict<News key={data.tiles.length} at={data.tiles.map((x) => own + '/' + x.id)} /></button>
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">{data.tiles.map((x) => <Part key={x.id} id={x.id} label={x.name} mark={false} className="[&>.comment-btn]:hidden"><Tile name={x.name} text={x.text} /></Part>)}</div><SendStatus /></div>;
 }` },
 };

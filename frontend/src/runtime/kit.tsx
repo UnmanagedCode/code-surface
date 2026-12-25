@@ -54,7 +54,7 @@ export { Attention, Mark } from '@/components/Mark';
 /** What to mark this element with, or the one at `address`: 'waiting' on the user, 'unsent' (entered, not sent), 'new' or 'changed' since the user last looked, or null.
  *  What you mark so must be a `Part` (with `mark={false}`, if you draw the mark yourself): that is how the page finds it, and knows that the user has seen it. */
 export const useMark = (address?: string): MarkName | null => { const own = useContext(Address); return useMarkAt(address ?? own); };
-/** `{ waiting, changed, jump }`: the addresses of what waits on the user, and the items that you sent again and the user has not looked at;
+/** `{ waiting, changed, jump }`: the addresses of what waits on the user, and the items that you sent again and the user has not looked at, unless something in them waits;
  *  `jump(list)` shows the next address in a list. The theme's colours for them are `warning` and `news`. */
 export { useAttention } from '@/state/marks';
 

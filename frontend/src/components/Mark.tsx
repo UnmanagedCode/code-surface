@@ -3,7 +3,7 @@ import { useAttention, useMark } from '@surface/kit';
 import { cn } from '@/lib/utils';
 
 const WORDS = { waiting: 'Waiting on you', unsent: 'Not sent yet', new: 'New', changed: 'Changed' };
-const LOOK = { waiting: 'border-warning bg-warning text-[#1c1200]', unsent: 'border-dashed border-warning bg-card text-caution', new: 'border-news bg-card text-news', changed: 'border-news bg-card text-news' };
+const LOOK = { waiting: 'border-warning bg-warning text-[#1c1200]', unsent: 'border-dashed border-warning bg-card text-foreground', new: 'border-news bg-card text-news', changed: 'border-news bg-card text-news' };
 
 /** The pill on the upper edge of an element that is positioned. It is out of the flow, so nothing moves when it comes or goes. */
 export function Mark({ address, className }: { address?: string; className?: string }) {

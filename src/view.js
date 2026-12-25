@@ -1,8 +1,9 @@
 // The state of a surface as a page gets it.
 import { hash } from './items.js';
-import { DECIDED } from './surfaces.js';
+import { DECIDED } from './open.js';
 
-export function createView({ store, updates, link, tracked, finished, allKeys, keysNow, planProblem, needs }) {
+export function createView({ store, updates, link, tracked, finished, open }) {
+  const { allKeys, keysNow, planProblem, needs } = open;
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
     const done = finished(s); const plans = {};

@@ -2,20 +2,16 @@
 import { EventEmitter } from 'node:events';
 import { itemOf, keyAt } from '../shared/names.js';
 import { readBlocks } from './blocks.js';
-import { isObject, keysOf, markedOf, questionsOf, titlesOf } from './items.js';
-import { approveText, ccAnswer, plainParts, questionIndex, rejectText, said } from './message.js';
+import { isObject, titlesOf } from './items.js';
+import { approveText, ccAnswer, plainParts, rejectText, said } from './message.js';
+import { createOpen, DECIDED, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
 import { problemLine } from './updates.js';
 import { createView } from './view.js';
 import { placeIn } from './workshop/positions.js';
 
 export const MARKER = '[Surface app: automatic message, not from the user]';
-export const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
-const isAsk = (ev) => (ev.kind === 'plan_request' || (ev.kind === 'user_question' && Array.isArray(ev.questions))) && !ev.parentToolUseId;
-const isPlan = (ev) => ev.kind === 'plan_request';
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
-/** The plan or question that cc is waiting on, when the session's latest one is `ask`. */
-const pending = (row, ask) => (row?.awaitingUserSource === 'tool' && ask && (row.awaitingUser === 'plan') === isPlan(ask) ? ask : null);
 const str = (v) => (v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).trim();
 /** What a refusal calls the things it is about; a few are enough to find them. */
 const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
@@ -36,6 +32,9 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
   const update = (s, fn) => { const st = store.state(s); fn(st); store.saveState(s, st); changed(s); };
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
+  const open = createOpen({ store, tracked, finished });
+  const { allKeys, planProblem, questions, marked, needs, isShown } = open;
+  const view = createView({ store, updates, link, tracked, finished, open });
   /** What the conductor should hear and has not: it goes with the next tool answer. */
   const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50); });
   /** The conductor called the tool or presented a block, `at` this place in cc's events, `{id, seq}`: the one fact that the check at a turn's end looks at. */
@@ -140,35 +139,6 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
       });
     }).catch((e) => console.error('a plan could not be applied:', e));
   }
-
-  // ── What is open ──
-  /** Address → content key, of everything the surface shows now. */
-  const allKeys = (s) => { const { items } = store.read(s); return Object.assign({}, ...Object.entries(items).map(([n, i]) => keysNow(s, n, i))); };
-  const keysNow = (s, name, item) => (item.waiting ? {} : keysOf(name, item, store.record(s, name).components));
-  /** Why the plan cannot be decided from here, and what to do about it; or null. */
-  function planProblem(st, keys, row, ask, { toolUseId, item }) {
-    const p = st.plan;
-    if (p?.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
-    if (pending(row, ask)?.toolUseId !== toolUseId) return DECIDED[p.decided] ?? (row ? 'The conductor is no longer waiting for a decision on this plan. To go on, send it a message.' : 'The conductor session is not running.');
-    return p.items[item] && p.items[item] === keys[item] ? null : 'This is no longer the plan that the conductor submitted. Send it a message to get the plan again.';
-  }
-  /** Every question on the surface: `[{ref, data, key, said}]`; `said` is null while it is open. */
-  function questions(s) {
-    const { answered = {} } = store.state(s); const keys = allKeys(s);
-    return Object.entries(store.read(s).items).flatMap(([n, i]) => Object.entries(questionsOf(n, i))).filter(([ref]) => keys[ref])
-      .map(([ref, data]) => ({ ref, data, key: keys[ref], said: answered[ref]?.key === keys[ref] ? answered[ref].said : null }));
-  }
-  /** The addresses of the plans that can be decided now. */
-  const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
-  /** Every address that the conductor marked, with when its item was sent: `[{ref, at}]`. */
-  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => (i.waiting ? [] : markedOf(n, i).map((ref) => ({ ref, at: store.record(s, n).at }))));
-  /** What waits on the user: open questions, plans to decide, and what the conductor marked, until something about it was sent. */
-  function needs(s) {
-    if (finished(s)) return [];
-    const t = tracked.get(s); const { replied = {} } = store.state(s);
-    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
-  }
-  const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
 
   // ── Reminders ──
   function turnEnded(t, before) {
@@ -297,8 +267,6 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
     refreshSoon();
     return { ok: true, text: message };
   }
-
-  const view = createView({ store, updates, link, tracked, finished, allKeys, keysNow, planProblem, needs });
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {

@@ -194,3 +194,43 @@ test('a draft of the wrong form holds back itself at most', async (t) => {
   assert.equal((await r.submit({ text: 'hello', comments: [{ ref: 'a', label: 'A', text: 7 }], fields: [{ ref: 'a', value: { n: 1 } }] })).ok, true);
   assert.equal(r.cc.prompts()[0], 'hello\n\nOn "A" (a): 7\n\n"a" (a): {"n":1}');
 });
+
+// Rule: what waits on the user is every open question, every plan to decide, and what the conductor marked until something about it is sent.
+describe('what waits on the user', { concurrency: 8 }, () => {
+  const note = (more) => ({ kind: 'comment', data: { prompt: 'Why?' }, ...more });
+  const waits = async (r) => (await (await fetch(`${r.url}api/surfaces`)).json()).surfaces[0].waits;
+
+  test('is an open question until it is answered; a comment on it does not answer it', async (t) => {
+    const r = await rig(t, { items: { q: choice(), p: { kind: 'page', data: { parts: [{ id: 'in', ...choice('Which tests?') }] } } } }); assert.deepEqual(r.view().needs, ['q', 'p/in']);
+    await r.submit({ comments: [{ ref: 'q', label: 'Which store?', text: 'hm' }] }); assert.deepEqual(r.view().needs, ['q', 'p/in']);
+    await r.submit({ answers: [pick(['files'])] }); assert.deepEqual(r.view().needs, ['p/in']);
+    await r.put({ q: choice('Which queue?') }); assert.deepEqual(r.view().needs, ['q', 'p/in']);
+  });
+
+  test('is a plan while it can be decided', async (t) => {
+    const { r } = await planned(t); assert.deepEqual(r.view().needs, ['p']); assert.equal(await waits(r), true);
+    await r.submit({ comments: [{ ref: 'p/two', label: 'Step two', text: 'why?' }] }); await until('cc to stop waiting, as after any message', () => !r.view().needs.length);
+    const next = await planned(t); await next.decide('approve'); await until('the decision', () => !next.r.view().needs.length);
+  });
+
+  test('is a marked item or entry until a draft on it or in it is sent; sent again, it waits again', async (t) => {
+    const its = { n: note({ needs_you: true }), tbl: { ...TABLE(), needs_you: ['l', 'm'] } };
+    const r = await rig(t, { items: its }); await r.cc.turn(r.quiet); await until('it to be told', () => waits(r)); const all = ['n', 'tbl/l', 'tbl/m']; assert.deepEqual(r.view().needs, all);
+    await r.submit({ text: 'something else', comments: [{ ref: 'tbl', label: 'Risks', text: 'about the table' }] }); assert.deepEqual(r.view().needs, all);
+    await r.submit({ ticks: [tick('l', 'Lock-in')] }); assert.deepEqual(r.view().needs, ['n', 'tbl/m']);
+    await r.submit({ fields: [words('because', 'n', 'Why?')], comments: [{ ref: 'tbl/m/x', label: 'x', text: 'in it' }] }); assert.deepEqual(r.view().needs, []);
+    await r.stop(); await r.boot(); assert.deepEqual(r.view().needs, [], 'kept over a restart');
+    await r.put({ n: its.n }); assert.deepEqual(r.view().needs, ['n']);
+  });
+
+  test('goes on when the send is refused, or what was typed was on an older version', async (t) => {
+    const r = await rig(t, { items: { n: note({ needs_you: true }) } }); const old = { ...words('because', 'n', 'Why?'), seen: r.key('n') };
+    r.cc.hooks.prompt = () => 'refuse'; await r.submit({ fields: [old] }); assert.deepEqual(r.view().needs, ['n']); r.cc.hooks.prompt = null;
+    await r.put({ n: note({ data: { prompt: 'Why not?' }, needs_you: true }) }); assert.equal((await r.submit({ fields: [old] })).ok, true); assert.deepEqual(r.view().needs, ['n']);
+  });
+
+  test('is nothing on a finished surface', async (t) => {
+    const r = await rig(t, { items: { q: choice(), n: note({ needs_you: true }) } }); await r.post('finish'); assert.deepEqual(r.view().needs, []);
+    await r.post('reopen'); assert.deepEqual(r.view().needs, ['q', 'n']);
+  });
+});

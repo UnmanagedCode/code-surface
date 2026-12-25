@@ -19,6 +19,17 @@ test('a refused update names every problem with its address, and nothing changes
   assert.deepEqual((await r.tool('read_surface')).components, []);
 });
 
+// Rule: an item can say that it waits on the user, or which entries in it do; that is no part of its content.
+test('needs_you is true, false or a list of ids, on an item only; it changes no content key', async (t) => {
+  const page = (more) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: 'x' } }] }, ...more });
+  const r = await rig(t, { items: { p: page() } }); const key = r.key('p');
+  for (const [mark, needs] of [[true, ['p']], [['one', 'two'], ['p/one', 'p/two']], [false, []], [undefined, []]]) { await r.put({ p: page({ needs_you: mark }) }); assert.deepEqual([r.view().needs, r.key('p')], [needs, key]); }
+  for (const wrong of ['yes', 1, {}, [1], ['a b'], ['']]) assert.match((await r.tool('update_surface', { items: { p: page({ needs_you: wrong }) } })).error, /"needs_you" must be true, false or a list of ids/, JSON.stringify(wrong));
+  const part = await r.tool('update_surface', { items: { p: { kind: 'page', data: { parts: [{ id: 'one', kind: 'text', needs_you: true, data: { text: 'x' } }] } } } });
+  assert.match(part.error, /p\/one: A part has no "needs_you".*"needs_you": \["one"\]/);
+  await r.put({ p: r.file('p.json', page({ needs_you: ['one'] })) }); assert.deepEqual(r.view().needs, ['p/one'], 'also in a file that holds the whole item');
+});
+
 test('a component name that is taken is refused, and it says whether a built-in kind has it', async (t) => {
   const r = await rig(t); const own = 'export default () => <p>x</p>;'; await r.put(undefined, { components: { Price: own } });
   const why = async (name) => (await r.tool('update_surface', { components: { [name]: own } })).error;

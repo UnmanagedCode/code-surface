@@ -18,7 +18,7 @@ export function duplicateId(v) {
   return null;
 }
 
-const FIELDS = new Set(['kind', 'title', 'data', 'files', 'file']);
+const FIELDS = new Set(['kind', 'title', 'data', 'files', 'file', 'needs_you']);
 function refProblem(r) {
   if (!isObject(r) || typeof r.path !== 'string' || !r.path) return 'must be an object with a "path"';
   if (r.project === undefined && r.worktree !== undefined) return 'names a worktree but no project';
@@ -31,6 +31,7 @@ function refProblem(r) {
 export function formProblems(address, v, { part = false, lenient = false } = {}) {
   const bad = (message, at = address) => [{ at, message }];
   if (!isObject(v)) return bad('An item must be an object like {"kind": "text", "data": {…}}.');
+  if (part && v.needs_you !== undefined && !lenient) return bad(`A part has no "needs_you". Name it in that of its item: "needs_you": ["${v.id}"].`);
   const unknown = Object.keys(v).filter((k) => !FIELDS.has(k) && !(part && k === 'id'));
   if (unknown.length && !lenient) return bad(`An item has no field ${unknown.map((k) => `"${k}"`).join(', ')}. Its content goes in "data".`);
   if (v.file !== undefined) {
@@ -41,6 +42,7 @@ export function formProblems(address, v, { part = false, lenient = false } = {})
   if (typeof v.kind !== 'string' || !NAME_RE.test(v.kind)) return bad('"kind" must name a component, such as "text".');
   if (v.title !== undefined && typeof v.title !== 'string') return bad('"title" must be a string.');
   if (v.data !== undefined && !isObject(v.data)) return bad('"data" must be an object.');
+  if (v.needs_you !== undefined && !part && typeof v.needs_you !== 'boolean' && !(Array.isArray(v.needs_you) && v.needs_you.every((id) => typeof id === 'string' && ID_RE.test(id)))) return bad('"needs_you" must be true, false or a list of ids in the item.');
   if (v.files !== undefined) {
     if (!isObject(v.files)) return bad('"files" must be an object: key of "data" → file.');
     for (const [k, r] of Object.entries(v.files)) { const p = refProblem(r); if (p) return bad(`"files.${k}" ${p}.`); }
@@ -93,6 +95,8 @@ export function plansOf(name, item) {
   eachPart(name, item, (ref, { kind }) => { if (kind === 'plan') out.push(ref); });
   return out;
 }
+/** The addresses that the conductor marked as waiting on the user. */
+export const markedOf = (name, { needs_you: marked }) => (Array.isArray(marked) ? marked.map((id) => `${name}/${id}`) : marked ? [name] : []);
 /** The names of the components that an item's kinds ask for, wherever in it a kind is named. */
 export function componentsIn(item) {
   const out = new Set();

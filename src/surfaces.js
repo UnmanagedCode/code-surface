@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import { itemOf, keyAt } from '../shared/names.js';
 import { readBlocks } from './blocks.js';
-import { hash, isObject, keysOf, questionsOf, titlesOf } from './items.js';
+import { hash, isObject, keysOf, markedOf, questionsOf, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, questionIndex, rejectText, said } from './message.js';
 import { refusal } from './refusals.js';
 import { problemLine } from './updates.js';
@@ -162,8 +162,17 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     return Object.entries(store.read(s).items).flatMap(([n, i]) => Object.entries(questionsOf(n, i))).filter(([ref]) => keys[ref])
       .map(([ref, data]) => ({ ref, data, key: keys[ref], said: answered[ref]?.key === keys[ref] ? answered[ref].said : null }));
   }
-  const planOpen = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
-  const isShown = (s, row, ask) => (isPlan(ask) ? planOpen(s, row, ask) : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
+  /** The addresses of the plans that can be decided now. */
+  const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
+  /** Every address that the conductor marked, with when its item was sent: `[{ref, at}]`. */
+  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => (i.waiting ? [] : markedOf(n, i).map((ref) => ({ ref, at: store.record(s, n).at }))));
+  /** What waits on the user: open questions, plans to decide, and what the conductor marked, until something about it was sent. */
+  function needs(s) {
+    if (finished(s)) return [];
+    const t = tracked.get(s); const { replied = {} } = store.state(s);
+    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
+  }
+  const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
 
   // ── Reminders ──
   function turnEnded(t, before) {
@@ -262,6 +271,10 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [cc.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
+    // What is sent settles the marks it is about, in the version that the conductor had sent by now. Words on an older version do not.
+    const about = [...picks, ...ticks, ...comments.filter((c) => c.text && !c.changed), ...fields.filter((f) => f.value && !f.changed)].map((d) => d.ref).concat(plan ? plan.item : []);
+    const settled = marked(s).filter(({ ref }) => about.some((a) => `${a}/`.startsWith(`${ref}/`)));
+
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
     try {
       if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'bypassPermissions' });
@@ -272,6 +285,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     }
     update(s, (now) => {
       now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref]), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
+      now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);
       if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;
       now.sentDrafts = [...(now.sentDrafts ?? []), ...[...picks, ...ticks, ...comments, ...fields].map((d) => d.rev), body.textRev].filter(Boolean).slice(-1000);
       // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.
@@ -295,6 +309,8 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     return {
       name: s, title: surface.title, session: surface.session, order: surface.order,
       items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
+      // When each item was sent, beside the items: in them it would draw an item again that is still the same.
+      sentAt: Object.fromEntries([...store.records(s)].map(([n, r]) => [n, r.at])), needs: needs(s),
       answered: st.answered ?? {}, plans, finished: done, proposals: store.proposals(s).map(proposalView), problem, css: updates.ready(s),
       sent: done ? null : st.sent ?? null, notice: st.notice ?? null,
     };
@@ -329,7 +345,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
     takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
     /** Whether the session is idle and something here is for the user to decide. */
-    waitsForUser(s) { const t = tracked.get(s); return t?.row?.status === 'idle' && (questions(s).some((x) => x.said === null) || planOpen(s, t.row, t.ask)); },
+    waitsForUser: (s) => tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0,
     async open(s) {
       known(s);
       update(s, (st) => { st.openedAt = Date.now(); });

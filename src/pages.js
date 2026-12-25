@@ -1,0 +1,45 @@
+// The pages that are open: each gets the state of its surface when it changes, and what it draws with is made in time.
+const KEEPALIVE_MS = 25000;
+/** cc's proxy keeps a stream open after the browser has gone, so a page counts as open only while it is heard from.
+ *  Longer than a browser holds back the timer of a page in the background. */
+const GONE_MS = 150_000;
+
+export function createPages({ build, store, surfaces, updates, goneMs = GONE_MS }) {
+  const clients = new Map(); // response → {surface, page, last, heard}
+  const isOpen = (s) => [...clients.values()].some((c) => c.surface === s);
+  const push = (res, c) => {
+    const data = JSON.stringify({ build, ...surfaces.view(c.surface) });
+    if (data === c.last) return;
+    c.last = data;
+    res.write(`event: state\ndata: ${data}\n\n`);
+  };
+  const preparing = new Set();
+  /** Makes what a page needs, once at a time. Problems go to the conductor, who alone can do something about them. */
+  const prepare = (s) => {
+    if (preparing.has(s)) return;
+    preparing.add(s);
+    updates.prepare(s).then((problems) => { if (problems.length) surfaces.tell(s, problems); preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+  };
+  surfaces.bus.on('change', (s) => {
+    if (!store.exists(s)) return;
+    for (const [res, c] of clients) if (c.surface === s) push(res, c);
+    // Which component versions are in use also changes when a proposal goes: that needs another stylesheet.
+    if (isOpen(s) && updates.sheetOf(s) && !updates.ready(s)) prepare(s);
+  });
+
+  return {
+    isOpen,
+    /** Streams the surface's state to this page until it goes. */
+    add(res, { surface, page }) {
+      const c = { surface, page, last: null, heard: Date.now() };
+      clients.set(res, c);
+      push(res, c);
+      prepare(surface);
+      const ping = setInterval(() => { if (Date.now() - c.heard > goneMs) res.end(); else res.write(': ping\n\n'); }, Math.min(KEEPALIVE_MS, goneMs / 2));
+      res.on('close', () => { clearInterval(ping); clients.delete(res); });
+    },
+    heard(s, page) { for (const c of clients.values()) if (c.surface === s && c.page === page) c.heard = Date.now(); },
+    leave(s, page) { for (const [res, c] of clients) if (c.surface === s && c.page === page) { clients.delete(res); res.end(); } },
+    close() { for (const res of clients.keys()) res.destroy(); },
+  };
+}

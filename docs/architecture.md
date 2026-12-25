@@ -10,11 +10,12 @@ reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
 
 | Path | Holds |
 |---|---|
-| `server.js` | Routes, the event stream, the content policy, starting it all |
+| `server.js` | Routes, the content policy, starting it all |
 | `src/mcpTools.js` | The four tools and who may call them |
 | `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
 | `src/surfaces.js` | Following sessions, plan blocks, and what the parts below share |
+| `src/pages.js` | The open pages: streaming the state to them, noticing that one has gone |
 | `src/open.js` | What is open: questions, plans to decide, what waits on the user |
 | `src/reminders.js` | The end-of-turn check, reminders, parts that failed on a page |
 | `src/submit.js` | Checking and sending what the user entered |
@@ -138,7 +139,7 @@ Entries of the library that come with the plugin: one directory each in `library
 - A kind that a file names and the surface does not have yet is taken from the library (`lacks`, `src/updates.js`). The item keeps the time it was sent, so this is no update by the conductor.
 - Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.
 - A picture is served only at an address made from a file that the surface names.
-- A page says goodbye when it leaves and counts as gone after `GONE_MS` (`server.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
+- A page says goodbye when it leaves and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
 ## Storage
 

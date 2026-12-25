@@ -6,7 +6,7 @@ import { BUILT_IN, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/nam
 import { componentsIn, formProblems, hash, isObject } from './items.js';
 import { refusal } from './refusals.js';
 import { writeAtomic } from './store.js';
-import { usesOf } from './workshop/compile.js';
+import { exportsOf, usesOf } from './workshop/compile.js';
 
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
@@ -14,10 +14,16 @@ const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).fi
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
 const PLURAL = { component: 'components', template: 'templates' };
 
-/** `abouts`: built-in component → `{description, example}`; `builtInDir` holds the templates that come with the plugin. */
-export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, updates, workshop, cc }) {
+/** `abouts`: built-in component → `{description, example}`; `builtInDir` holds the templates that come with the plugin, `uiDir` the files of `@surface/ui`. */
+export function createLibrary({ dataDir, builtInDir, uiDir, abouts, store, surfaces, updates, workshop, cc }) {
   const root = path.join(dataDir, 'library');
   const scopeDir = (project) => (project ? path.join(root, 'projects', project) : path.join(root, 'all'));
+
+  const ui = fs.readdirSync(uiDir).map((f) => {
+    const source = fs.readFileSync(path.join(uiDir, f), 'utf8').replace('@/lib/utils', '@surface/ui'); // as a component of an agent can import it
+    const names = exportsOf(source);
+    return { type: 'ui', name: path.basename(f, '.tsx'), scope: 'built-in', description: names.join(', '), names, source };
+  });
 
   function saved(type, name, project) {
     const dir = path.join(scopeDir(project), PLURAL[type], name);
@@ -39,6 +45,7 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
 
   function inFull(e) {
     if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: JSON.stringify(e.example, null, 2), guide: '', source: e.components[e.name] ?? '' };
+    if (e.type === 'ui') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
     return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: JSON.stringify({ order: e.order, items: e.example }, null, 2), guide: e.guide, source: '' };
   }
   const outcome = (s, text) => surfaces.update(s, (st) => { st.outcomes = [...(st.outcomes ?? []), text].slice(-20); });
@@ -57,13 +64,13 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
       const scope = project ?? (surface ? store.meta(surface).project : null);
       if (scope && !PROJECT_RE.test(scope)) throw refusal('INVALID', 'That is no project name.');
       if (name) {
-        const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope)].filter(Boolean).map(inFull);
+        const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope), ...ui.filter((e) => e.name === kindOf(name) || e.names.includes(name))].filter(Boolean).map(inFull);
         if (!hits.length) throw refusal('INVALID', `There is no template or component "${name}".`);
-        const text = hits.map((h) => [`${h.type} ${h.name} (${h.scope}): ${h.description}`, h.type === 'component' ? `An item: {"kind": "${h.name}", "data": …} with data like:` : 'Laid out like:', h.format, ...(h.guide ? ['', h.guide] : []), ...(h.source ? ['', 'Source:', h.source] : [])].join('\n')).join('\n\n');
+        const text = hits.map((h) => (h.type === 'ui' ? [`ui ${h.name} (${h.scope}): ${h.description}`, "Import from '@surface/ui'. Source:", h.source] : [`${h.type} ${h.name} (${h.scope}): ${h.description}`, h.type === 'component' ? `An item: {"kind": "${h.name}", "data": …} with data like:` : 'Laid out like:', h.format, ...(h.guide ? ['', h.guide] : []), ...(h.source ? ['', 'Source:', h.source] : [])]).join('\n')).join('\n\n');
         return { structured: { matches: hits }, text };
       }
       const wanted = String(query ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 2);
-      const all = ['template', 'component'].flatMap((type) => [...names(type, scope)].map((n) => find(type, n, scope)).filter(Boolean));
+      const all = ['template', 'component'].flatMap((type) => [...names(type, scope)].map((n) => find(type, n, scope)).filter(Boolean)).concat(ui);
       const scored = all.map((e) => { const text = `${e.name} ${kindOf(e.name)} ${e.description} ${e.guide ?? ''}`.toLowerCase(); return { e, score: wanted.filter((w) => text.includes(w)).length }; });
       const hits = scored.filter((x) => !wanted.length || x.score).sort((a, b) => b.score - a.score).map(({ e }) => ({ type: e.type, name: e.type === 'component' ? kindOf(e.name) : e.name, scope: e.scope, description: e.description, format: '', guide: '', source: '' }));
       return { structured: { matches: hits }, text: hits.map((h) => `${h.type} ${h.name} (${h.scope}): ${h.description}`).join('\n') || 'Nothing matches. Leave out the query to see everything.' };

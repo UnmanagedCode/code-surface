@@ -47,7 +47,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   let library; // needs `updates`, which asks it for components
   const updates = createUpdates({ store, workshop, cacheDir, files, library: { component: (...a) => library.component(...a) } });
   const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), ccUrl, cacheDir, graceMs });
-  library = createLibrary({ dataDir, builtInDir: path.join(HERE, 'library', 'templates'), abouts, store, surfaces, updates, workshop, cc });
+  library = createLibrary({ dataDir, builtInDir: path.join(HERE, 'library', 'templates'), uiDir: path.join(HERE, 'frontend', 'src', 'components', 'ui'), abouts, store, surfaces, updates, workshop, cc });
   const follower = createFollower({ store, files, updates, workshop, surfaces, pages, pollMs, now });
   const tools = createTools({ store, surfaces, updates, library, linkOf, pages });
 

@@ -56,7 +56,9 @@ function Remark({ label }) {
 }
 ```
 
-- Import only from `react`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`, which holds the built-in kinds and your own components.
+- Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`, which gives the default export of a built-in kind or of a component of yours.
+- `@surface/ui` holds shadcn/ui components in the page's look: `search_library` without a query lists them, and with a `name` gives the source of one. To change one, send your own version in `components` and import that instead.
+- Draw an icon as an inline `<svg>`.
 - Use `window`, `document` and `fetch` in effects and handlers only: they are missing while the component is tried out.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
 - Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there:

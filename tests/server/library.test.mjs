@@ -125,3 +125,17 @@ test('following a template records its name and order, puts none of its example 
   assert.equal((await elsewhere(r, { template: 'nope' }, 4)).code, 'INVALID');
   await settle();
 });
+
+// Rule: what `@surface/ui` holds is found in the library: one entry per file, by its name or by anything it exports, with its source.
+test('every file of @surface/ui is listed once, and found by its name and by the names it exports', async (t) => {
+  const r = await rig(t);
+  const files = fs.readdirSync(new URL('../../frontend/src/components/ui', import.meta.url)).map((f) => f.replace('.tsx', ''));
+  const { matches } = await r.tool('search_library', {});
+  assert.deepEqual(matches.filter((m) => m.type === 'ui').map((m) => m.name).sort(), files.sort());
+  for (const name of ['select', 'Select', 'SelectItem']) {
+    const found = (await r.tool('search_library', { name })).matches;
+    assert.deepEqual(found.map((m) => `${m.type} ${m.name}`), ['ui select'], name);
+    assert.match(found[0].source, /function SelectItem/);
+  }
+  assert.match((await r.tool('search_library', { name: 'select' }, { format: 'text' })).text, /^ui select \(built-in\): Select, .*\nImport from '@surface\/ui'\. Source:\nimport/);
+});

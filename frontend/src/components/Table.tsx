@@ -1,5 +1,5 @@
 import { needList, useAddress, useDraft } from '@surface/kit';
-import { Button } from '@surface/ui';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
 import * as drafts from '@/state/drafts';

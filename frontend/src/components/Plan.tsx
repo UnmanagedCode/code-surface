@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { checkParts, Inline, Md, needList, Part, Parts, useAddress } from '@surface/kit';
-import { Button } from '@surface/ui';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { actions } from '@/state/actions';
 import { useKeys, usePending } from '@/state/entries';

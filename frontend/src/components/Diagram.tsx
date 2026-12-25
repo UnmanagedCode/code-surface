@@ -1,6 +1,6 @@
 import { Maximize2 } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Button } from '@surface/ui';
+import { Button } from '@/components/ui/button';
 import { Loading } from '@/runtime/host';
 /** Resolves when this page is being painted: a hidden tab gets no frames, and a folded frame has no width. */
 async function frame() {

@@ -9,6 +9,7 @@ const src = (p: string) => path.join(here, 'src', p);
 export const alias = { '@surface/kit': src('runtime/kit.tsx'), '@surface/ui': src('runtime/ui.ts'), '@': path.join(here, 'src') };
 export const RUNTIME = {
   'runtime/react': 'shim:react', 'runtime/react-jsx-runtime': 'shim:react/jsx-runtime', 'runtime/react-dom': 'shim:react-dom', 'runtime/react-dom-client': 'shim:react-dom/client',
+  'runtime/radix-ui': src('runtime/radix-ui.ts'), 'runtime/cva': 'class-variance-authority',
   'runtime/ui': src('runtime/ui.ts'), 'runtime/kit': src('runtime/kit.tsx'), 'runtime/host': src('runtime/host.tsx'),
 };
 

@@ -6,7 +6,7 @@ export class CompileError extends Error {
   constructor(message, at) { super(message); this.where = at.where; this.frame = at.frame; }
 }
 /** What a component may import, and the file of the runtime that holds it. */
-export const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', '@surface/ui': 'ui', '@surface/kit': 'kit' };
+export const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', 'react-dom': 'react-dom', 'radix-ui': 'radix-ui', 'class-variance-authority': 'cva', '@surface/ui': 'ui', '@surface/kit': 'kit' };
 const COMPONENT = /^@surface\/components\/([A-Z][A-Za-z0-9]*)$/;
 
 /** `{map, emit}`; `emit(urlOf)` gives the code, with `urlOf(import name)` as the address of each import. */
@@ -42,5 +42,7 @@ export function compile(name, source, known) {
   } };
 }
 export const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
+/** The names that a source exports. */
+export const exportsOf = (source) => parseSync('source.tsx', source).module.staticExports.flatMap((e) => e.entries.map((x) => x.exportName.name));
 /** The components that a source imports. */
 export const usesOf = (source) => [...new Set(parseSync('source.tsx', source).module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean))];

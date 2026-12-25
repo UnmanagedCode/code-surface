@@ -318,7 +318,7 @@
       },
       {
         "name": "search_library",
-        "description": "Find templates and components by what they are for. With `name`, returns that one in full, including its data format.",
+        "description": "Find templates and components by what they are for, and see what `@surface/ui` holds. With `name`, returns that one in full: its data format, or its source.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -330,7 +330,7 @@
             "name": {
               "type": "string",
               "minLength": 1,
-              "description": "One template or kind."
+              "description": "One template, kind or `@surface/ui` component."
             },
             "project": {
               "type": "string",

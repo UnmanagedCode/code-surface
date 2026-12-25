@@ -170,6 +170,12 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
   const busy = new Set();
   let timer = null;
 
+  /** Takes in a kind that a file names and the surface does not have yet, as an update would, but not as sent by the conductor. Null: the item is another one by now. */
+  const fetchKind = (s, name, r) => surfaces.locked(s, async () => {
+    if (store.record(s, name) !== r) return null;
+    try { await updates.apply(s, { items: { [name]: r.item } }, { at: r.at }); return []; } catch (e) { if (!e.details?.problems) throw e; return e.details.problems; }
+  });
+
   async function check(s, { force = false } = {}) {
     if (busy.has(s)) return;
     busy.add(s);
@@ -191,7 +197,11 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
         }
         let problems = next.problems.map((message) => ({ at: name, message }));
         let versions = r.components;
-        if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
+        if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key && updates.lacks(s, next.item)) {
+          problems = await fetchKind(s, name, r);
+          if (!problems) continue;
+          if (!problems.length) { bad.delete(id); surfaces.changed(s); continue; }
+        } else if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
           const { components } = store.meta(s);
           versions = updates.versionsOf(next.item, components, (n) => store.componentSource(s, n, components[n]));
           const build = Object.fromEntries(Object.entries(versions).map(([n, v]) => [n, { hash: v, source: store.componentSource(s, n, v) }]));

@@ -6,7 +6,7 @@ import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
 import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
-import { Address, Draw, Marked, useMarked } from '@/runtime/host';
+import { Address, Draw, Framed, Marked, useMarked } from '@/runtime/host';
 import * as drafts from '@/state/drafts';
 import { send as sendQueued, useQueued, type Entry } from '@/state/actions';
 import { useEntry, usePending } from '@/state/entries';
@@ -19,7 +19,8 @@ import { ID_RE } from '../../../shared/names.js';
 /** `<Draw kind data title />` draws another kind in place; `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
-/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds. */
+/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
+ *  An entry of `parts` has its title and comment button already: a component drawn as one gets only what its `Card` holds. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it. */
 export { Dock } from '@/components/Dock';
@@ -65,12 +66,18 @@ export const useAddress = () => useContext(Address);
  *  `send()` sends this entry at once and alone, also right after `set`. Without it, the entry waits for a send of what is queued.
  *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
  *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
- *  Once sent it is gone: to stay on the page, a value must come back in the item's data. */
+ *  Once sent it is gone: to stay on the page, a value must come back in the item's data, or be entered with `useValues`. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
   if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
   return [(value ?? fallback) as T, set, () => sendQueued((e) => e.section === section && e.key === id)];
 }
+
+/** `{ valueOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
+ *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. It is text, '' for none.
+ *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
+ *  What was sent shows until you send the item again or a file changes it. So give the data the new value when you do. */
+export { useValues } from '@/state/values';
 
 const kept = new Map<string, unknown>();
 const keepers = new Set<() => void>();
@@ -120,8 +127,9 @@ export function Part({ id, label, as: As = 'div', mark: asked, className, childr
 
 /** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
 export function Parts({ parts }: { parts?: { id: string; kind: string; title?: string; data?: any }[] }) {
-  return <>{(parts ?? []).map((p) => <Part key={p.id} id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-1">
-    {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part>)}</>;
+  const own = useContext(Address);
+  return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={own ? `${own}/${p.id}` : p.id}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-1">
+    {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part></Framed.Provider>)}</>;
 }
 
 const LINKS: Components = { a: ({ node: _, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> };

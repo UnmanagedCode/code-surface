@@ -184,3 +184,26 @@ test("a whole item from a worker's file is shown without a field that its kind d
   item('Two'); await until('the change', () => r.view().items.w.data.items[0].title === 'Two');
   assert.match((await r.tool('update_surface', { surface: 'demo', items: { x: { kind: 'text', data: { text: 'x', note: 'mine' } } } })).error, /no field "note"/);
 });
+
+// Rule: a file may name any kind that an item may, also one that came with the plugin or was saved after the item was sent; that does not count as an update.
+test('a kind that a file names later is taken from the library, and the item keeps the time it was sent; wrong data for it is told once', async (t) => {
+  const r = await rig(t); const line = (title) => ({ kind: 'timeline', data: { events: [{ id: 'a', title, at: '2026' }] } });
+  await r.put({ w: r.file('w.json', text('one')), p: { kind: 'page', data: { parts: [{ id: 'in', ...r.file('p.json', text('one')) }] } } });
+  const { sentAt } = r.view(); const { spoke } = r.app.store.state('demo');
+  r.file('w.json', { kind: 'timeline', data: { events: 'none' } });
+  const told = []; await until('the problem', async () => { told.push(...r.app.surfaces.takeProblems('demo')); return told.length; }); await sleep(300);
+  assert.match(told[0].message, /"events" must be a list.*keeps the last content/); assert.deepEqual([told.length, r.app.surfaces.takeProblems('demo'), r.view().items.w.data.text], [1, [], 'one']);
+  r.file('w.json', line('Copy')); r.file('p.json', line('Switch'));
+  await until('both', () => r.view().items.w.kind === 'timeline' && r.view().items.p.data.parts[0].kind === 'timeline');
+  assert.deepEqual([r.view().sentAt, r.app.store.state('demo').spoke], [sentAt, spoke]);
+  assert.deepEqual([Object.keys(r.view().items.w.components), Object.keys(r.view().items.p.components), (await r.quiet()).problems], [['Timeline'], ['Timeline'], []]);
+  r.file('w.json', { kind: 'nonsense' }); await until('the other problem', async () => /"nonsense"/.test((await r.quiet()).problems.join()));
+});
+
+// Rule: `fields` means the same in every component: the conductor's stray field is refused, a worker's is left out.
+test('a component of an agent that exports `fields` refuses others; one that does not takes any', async (t) => {
+  const r = await rig(t); const draw = `export default ({ data }) => <p>{data.n}</p>;`; const put = (kind, data) => r.tool('update_surface', { items: { x: { kind, data } } });
+  await r.put(undefined, { components: { Strict: `export const fields = { n: 'text' };\n${draw}`, Loose: draw } });
+  assert.match((await put('strict', { n: 1, m: 2 })).error, /"data" has no field "m".*It takes "n"/); assert.equal((await put('strict', { n: 1 })).error, undefined); assert.equal((await put('loose', { n: 1, m: 2 })).error, undefined);
+  assert.deepEqual((await r.put({ w: r.file('w.json', { kind: 'strict', data: { n: 1, m: 2 } }) })).problems, []);
+});

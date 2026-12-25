@@ -1,4 +1,4 @@
-// The fields that a built-in kind's data may have, and what is wrong with data that has others.
+// The fields that a kind's data may have, and what is wrong with data that has others.
 /**
  * Field name → what it holds. `text`: a string, number or boolean. `flag`: true or false. `[…]`: a list of such.
  * `{one: […]}`: one of these words. `any`: judged by the kind itself. An object: fields again.

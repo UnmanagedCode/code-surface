@@ -16,6 +16,7 @@ import { enter, useEntry } from '@/state/entries';
 import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
 import { openStream } from '@/state/stream';
+import { endSent } from '@/state/values';
 import { itemOf } from '../../../shared/names.js';
 
 function Dialog({ session, close }: { session: string; close: () => void }) {
@@ -62,7 +63,7 @@ export function Surface({ name }: { name: string }) {
       if (keep && getState().build) return; // what is on screen stays until then
       // What it draws with is there first, so that nothing on screen gives way to "Loading". An item whose download fails tries again by itself.
       const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.flatMap((p) => p.drawn ?? [])].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
-      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; marks.take(next); setState(next); setReady(true); });
+      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; endSent(next); marks.take(next); setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: (online) => setState({ online }) }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });

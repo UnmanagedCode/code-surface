@@ -19,6 +19,8 @@ export type Spec = { kind: string; data?: any; title?: string };
 
 /** The address of the element being drawn, such as "options" or "options/sqlite". */
 export const Address = createContext('');
+/** The address of a part that has its frame already, a title and a comment button: a `Card` at exactly that address draws none. */
+export const Framed = createContext<string | null>(null);
 /** Whether what is drawn here has its ready-made marks: the nearest `Card` or `Part` around it says so. With none around, a `Card` or `Part` that an agent
  *  writes has them, and nothing else: not a text, nor a built-in kind. */
 export const Marked = createContext<boolean | undefined>(undefined);
@@ -45,12 +47,12 @@ export const isFramed = (kind?: string) => { const m = kind && builtIn.get(compo
 /** Whether it is a built-in kind that is drawn without a card. */
 export const isBare = (kind?: string) => !!kind && !!builtIn.get(componentOf(kind))?.bare;
 
-/** The component and data for a spec, or what is wrong with it. `strict`: a field that a built-in kind does not know is wrong too. */
+/** The component and data for a spec, or what is wrong with it. `strict`: a field that the kind does not list in its `fields` is wrong too. */
 export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
   const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
   if (!m) return { problem: `There is no component called "${kind}".` };
   if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export.` };
-  const problem = m.check?.(data) ?? ((strict && !versions[componentOf(kind)] && m.fields && strayFields(data, m.fields).join(' ')) || null);
+  const problem = m.check?.(data) ?? ((strict && m.fields && strayFields(data, m.fields).join(' ')) || null);
   return problem ? { problem: String(problem) } : { View: m.default, data };
 }
 

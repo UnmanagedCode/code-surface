@@ -3,6 +3,7 @@ import { post } from './api';
 import * as drafts from './drafts';
 import { isOld, usePending } from './entries';
 import { itemOf } from '../../../shared/names.js';
+import { sentValues } from './values';
 import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
 
 /** One thing the user entered and has not sent. */
@@ -101,10 +102,11 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   const all = drafts.pending();
   const only = (section: 'answers' | 'comments' | 'ticks' | 'fields') => all[section].filter((d) => has(at, { section, key: d.key, rev: d.rev }));
   const sent = { ...(at.some((a) => a.section === 'text') ? { text: all.text, textRev: all.textRev } : { text: '' }), answers: only('answers'), comments: only('comments'), ticks: only('ticks'), fields: only('fields') };
+  const keep = sentValues(sent.fields);
   trying(at, plan);
   try {
     await post('submit', { ...sent, plan });
-    drafts.clearSent(sent);
+    keep(); drafts.clearSent(sent);
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
     return true;
   } catch (e) {

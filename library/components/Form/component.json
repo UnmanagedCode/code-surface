@@ -1,0 +1,13 @@
+{
+  "description": "Fields for the user to fill in or adjust, as one form: text, number, slider, date, a pick from a list, yes or no. `value` presets one. What the user changes comes with the next message; send the item again with it. A preset they leave alone is not sent: it stands.",
+  "example": {
+    "fields": [
+      { "id": "budget", "label": "Budget", "type": "slider", "min": 0, "max": 10, "step": 1, "unit": "k€", "value": 4 },
+      { "id": "seats", "label": "Seats", "type": "number", "min": 1, "max": 500, "value": 25 },
+      { "id": "start", "label": "Start", "type": "date" },
+      { "id": "store", "label": "Store", "type": "pick", "options": ["SQLite", "Files"] },
+      { "id": "backup", "label": "Nightly backup", "type": "yes-no", "value": true },
+      { "id": "owner", "label": "Owner", "type": "text" }
+    ]
+  }
+}

@@ -18,6 +18,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 |---|---|---|
 | Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message | `message-bar` |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet | the question, table or field; a comment button is on every card |
+| Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor sends the item again or its file changes | one that takes values, such as `form` |
 | **Point**, then tap anything | A comment on that element | `message-bar` |
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways | `diagram` |
 | **N to send** | Lists the drafts, to edit or remove | `message-bar` |
@@ -25,7 +26,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
 | Tap **N waiting on you** or **N changed** | Shows the next one, and after the last the first ([marks](#what-waits-and-what-changed)) | `top-strip` |
-| **Refresh** under an item from another System | Reads its files now | any built-in kind |
+| **Refresh** under an item from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
 ### What waits and what changed
@@ -61,8 +62,9 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 - **Templates** that come with it: the directories in [library/templates](library/templates).
 - **Kinds** that come with it: the components in [frontend/src/components](frontend/src/components); `search_library` shows each with an example.
+- **Ready-made components**: the directories in [library/components](library/components). Each is a kind, or parts to import, written as an agent writes one; `search_library` shows its source too, and an agent's own version under the same name takes its place. How to add one: [docs/architecture.md](docs/architecture.md#ready-made-components).
 - **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`, `message-bar` and `top-strip`.
-- A name is looked up in the surface's project, then in what was saved for all projects, then among the built-in ones.
+- A name is looked up in the surface's project, then in what was saved for all projects, then among the ready-made components and templates, then among the built-in kinds.
 - A surface keeps its own copy of the components it uses, so changing or deleting a library entry never changes a surface.
 
 ### Components from an agent

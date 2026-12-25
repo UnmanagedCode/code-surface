@@ -82,7 +82,7 @@ try {
   await step("the components of @surface/ui are cc's; only the button differs, whose long labels wrap", async () => {
     const [ours, theirs] = ['frontend/src/components/ui', path.join(ccSrc, 'web/src/components/ui')];
     const differ = fs.readdirSync(ours).filter((f) => f !== 'button.tsx' && fs.readFileSync(path.join(ours, f), 'utf8') !== (fs.existsSync(path.join(theirs, f)) ? fs.readFileSync(path.join(theirs, f), 'utf8') : null));
-    assert.deepEqual(differ, [], 'these differ from the cc checkout: see "Keep the components in step with cc" in README.md');
+    assert.deepEqual(differ, [], 'these differ from the cc checkout: see "In step with cc" in docs/architecture.md');
   });
 
   await step('a plan-mode conductor: the plan is drawn, sent back, planned again and approved', async () => {

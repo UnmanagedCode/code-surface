@@ -1,11 +1,13 @@
 # How Code Surface works
 
+What the user sees: [features.md](features.md). Routes, messages and formats: [protocol.md](protocol.md).
+
 ```
 conductor ── update_surface ─► POST /api/mcp ─► workshop draws it ─► store ─ SSE ─► page
           ── plan with a ```surface block ─► cc /ws events ─┘                        │
 user ◄─────────────────────────────────────────────────────────────────────────────┤
      ── POST api/submit ─► checks against cc ─► /ws `mode` + `prompt` frames ─► conductor
-reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
+reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 ```
 
 | Path | Holds |
@@ -100,7 +102,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
-- It goes out as the plugin's own message, not the user's: `POST <cc>/mcp/tools/send_prompt` with `{"sessionId": "<sessionId>", "text": "…", "plugin": "code-surface"}`. What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
+- It goes out as the plugin's own message, not the user's, through cc's tool `send_prompt` ([request](protocol.md#http)). What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
 - cc goes on waiting on an ask after a reminder. So the server remembers which one it reminded about (`remindedAsk` in `state.json`), and applies only the other two rows to it from then on.
 - Nothing is sent while cc waits on an ask that the surface shows: the next step is the user's.
 - A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.
@@ -112,7 +114,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **The workshop** (`src/workshop/`) checks a component before it reaches the page. A child process compiles TSX (Rolldown), checks imports, draws each item once with its data and makes one stylesheet per page (Tailwind). What it refuses never replaces what works. A component that hangs, exits or runs out of memory costs that child only. Limits: the defaults of `createWorkshop` and the memory flag in `src/workshop/index.js`.
 - **What a component may import** is `FILES` (`src/workshop/compile.js`), each a module of its own in both builds (`RUNTIME`, `frontend/build.ts`). What `@surface/ui` is built on is among them, so the source of one of its components works as an agent's own.
 - **What a component gives others** is the components it exports, default or by name; a default export is needed only to draw a kind. A file without one can be saved too, with no example and no trial draw. In the compiled importer they are stand-ins (`live`, `runtime/host.tsx`) that draw the version which the item asks for, so a new version needs no other component to be compiled again.
-- **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([README](../README.md#keep-the-components-in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
+- **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([in step with cc](#in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
 - **A page loads `@surface/ui` or `radix-ui` only for a component that imports it.** So a built-in kind imports the single file, `@/components/ui/<file>`, and never `@surface/ui`. `tests/page/ui.test.mjs` pins it.
 - **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX.
 - **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
@@ -141,12 +143,47 @@ Entries of the library that come with the plugin: one directory each in `library
 - A picture is served only at an address made from a file that the surface names.
 - A page says goodbye when it leaves and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
+## In step with cc
+
+Colours and fonts come live from cc. The files in `frontend/src/components/ui` are copies, unedited except `button.tsx`, whose long labels wrap. To refresh them:
+
+```sh
+for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/components/ui/$(basename $f) $f; done
+```
+
+- `git diff` then shows what cc changed. Put the wrapping back into `button.tsx`: `tests/page/layout.test.mjs` fails without it.
+- To add a component, copy its file from cc and add its line to `frontend/src/runtime/ui.ts`.
+- `npm run e2e` fails when a copy differs from the cc checkout it is given. It does not compare `button.tsx`.
+
+## Tests
+
+| Files | Run against |
+|---|---|
+| `tests/server/` | The backend, with a stub cc that speaks the frames and requests it uses (`tests/rig.mjs`). Tools are called over HTTP, as cc does |
+| `tests/workshop/` | The workshop alone, on the built runtime (`tests/workshop/shop.mjs`) |
+| `tests/page/` | The built page in Chromium, on the same stub cc (`tests/page/browser.mjs`). Requests to the web are answered by the test |
+| `harness/e2e.mjs` | A real cc with its fake CLI (`harness/scratch.mjs`), in cc's own frames |
+
+- **A rig is one surface**, `demo`, with its own data directory, stub cc and backend. The workshop is shared by the tests of a file: what it knows is keyed by content.
+- **The scratch cc** is a clone in a temp directory, with its own HOME, port and projects root. It is removed afterwards. The fake CLI plays turns that the test writes (`harness/fake.mjs`), and cannot call a tool: the harness makes the call as the session.
+- **`e2e` has parts**, each on a cc of its own, so they can run side by side: `E2E_PART=2` runs one. `E2E_ONLY=words` runs the steps with those words in their name. `CC_BASE_PATH=/x` serves cc under a path. A step may use what an earlier step of its part made.
+- **`tests/fixtures/format-1`** is a store as this version writes it. Never edit it: it shows that later versions migrate it.
+
+### Looking at a change of the page
+
+`npm run try -- <cc checkout> <screenshot directory>` is the way to see it: every sample in light and dark, on a desktop and a phone. Without a directory it stays up, to try the change by hand.
+
+- **A new sample** goes into `harness/samples.mjs`: an item in `items` and its name in `order`, and what it draws with in `components`. To have a picture of it, add it to the list of names and items in `harness/try.mjs`.
+- **What waits and what changed** is `release` there: `before` as the user left it, `after` as they find it.
+- **A ready-made component** needs nothing: its example is on the surface `components`, with a picture.
+- `e2e` takes pictures too when it is given a directory, at the moments its steps name.
+
 ## Storage
 
 In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
 
 ```
-store.json                          format of the store; one of a newer format is refused and left untouched
+store.json                          format of the store; one of a newer or unknown format is refused and left untouched
 surfaces/<name>/surface.json        title, session, project, template, order, current component versions
                 items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
                 components/<Name>/<hash>.tsx
@@ -160,6 +197,8 @@ cache/<build>/                      compiled code, source maps, stylesheets; may
 Each save to the library is a new `<n>`, and surfaces hold copies. Drafts are in the browser's `localStorage`, under keys that start with `code-surface:`; what was last seen of a surface is there too.
 
 ## Accepted gaps
+
+Those that a user should know before starting are in the [README](../README.md#known-limitations).
 
 Questions and turns:
 - A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
@@ -213,6 +252,4 @@ Marks:
 Running it:
 - Stopping the plugin can cut an update that writes several items part-way.
 - A page that is killed without a goodbye counts as open until `GONE_MS` has passed.
-- Only top-level conductors on cc's own machine. Drafts live in one browser.
 - Each open surface holds a connection, and a browser allows about six to cc over HTTP/1.1.
-- The page is tested in Chromium only.

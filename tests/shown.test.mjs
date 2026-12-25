@@ -135,3 +135,21 @@ describe('a question asked in chat on top of a shown ask is announced on the pag
     await until('the notice to go', () => !r.view().notice);
   });
 });
+
+// Rule: only a message from the user takes the announcement away; a snapshot that holds none yet, because cc has still to
+// replay the history, says nothing about that.
+test('the announcement survives a resume whose first snapshot is empty, and goes when the user wrote while the app was away', async (t) => {
+  const r = await rig(t);
+  r.cc.echo('go'); r.cc.turn(() => r.cc.plan(block({ items: { p: plan() } }))); await settle();
+  r.cc.wake('Shall I merge?'); await settle();
+  const announced = () => /asked something in chat/.test(r.view().notice?.message);
+  assert.ok(announced());
+  let first = null;
+  r.cc.hooks.subscribe = () => { first ??= r.cc.events.length; };
+  await r.cc.resume('before'); await settle();
+  assert.equal(first, 0, 'the first snapshot was empty');
+  assert.ok(announced(), 'nobody answered');
+  assert.deepEqual(r.cc.prompts(), []);
+  await r.app.close(); r.cc.echo('yes, merge'); await r.boot();
+  await until('the notice to go', () => !r.view().notice);
+});

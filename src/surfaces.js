@@ -101,7 +101,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       t.events = [...t.events.filter((e) => !evs.length || e._seq < evs[0]._seq), ...evs];
       for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive || ev._seq > t.liveAfter });
       t.live = true;
-      if (store.state(t.name).notice?.asked && !unanswered(t, store.state(t.name).notice.after)) update(t.name, (st) => { st.notice = null; });
+      if (lastSaid(t.events) !== null && store.state(t.name).notice?.asked && !unanswered(t, store.state(t.name).notice.after)) update(t.name, (st) => { st.notice = null; });
       readBack(t);
       changed(t.name);
     } else if (f.t === 'event' && typeof f.ev?._seq === 'number' && t.live) {

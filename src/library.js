@@ -11,6 +11,8 @@ import { writeAtomic } from './store.js';
 export const API = 1;
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };
+/** A project name is also a directory name in the library. */
+const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
 const PLURAL = { component: 'components', template: 'templates' };
 
 /** `abouts`: built-in component → `{description, example}`; `builtInDir` holds the templates that come with the plugin. */
@@ -45,13 +47,17 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
 
   const library = {
     find,
-    /** A saved component and those it uses: name → source. Null when there is none. */
-    component(name, project) { const e = (project ? saved('component', name, project) : null) ?? saved('component', name, null); return e && { [name]: e.components[name], ...e.components }; },
-    async checkProject(name) { if (!await cc.locate(name)) throw refusal('INVALID', `There is no project "${name}".`); },
+    /** A component and those it uses, from the template that is followed or saved on its own: name → source. Null when there is none. */
+    component(name, project, template) {
+      const own = template ? find('template', template, project)?.components : null;
+      if (own?.[name]) return own;
+      return ((project ? saved('component', name, project) : null) ?? saved('component', name, null))?.components ?? null;
+    },
+    async checkProject(name) { if (!PROJECT_RE.test(name) || !await cc.locate(name)) throw refusal('INVALID', `There is no project "${name}".`); },
     takeOutcomes(s) { const { outcomes = [] } = store.state(s); if (outcomes.length) surfaces.update(s, (st) => { st.outcomes = []; }); return outcomes; },
     search({ query, name, project }, surface) {
       const scope = project ?? (surface ? store.meta(surface).project : null);
-      if (scope && !/^[^/\\]+$/.test(scope)) throw refusal('INVALID', 'That is no project name.');
+      if (scope && !PROJECT_RE.test(scope)) throw refusal('INVALID', 'That is no project name.');
       if (name) {
         const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope)].filter(Boolean).map(inFull);
         if (!hits.length) throw refusal('INVALID', `There is no template or component "${name}".`);

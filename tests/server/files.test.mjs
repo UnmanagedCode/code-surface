@@ -1,0 +1,168 @@
+// Rule: what a file holds is what the page and the rules see, soon after it changes; another system is asked only while a
+// page is open, less and less often while nothing changes; and the page can fetch only files that its surface names.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { test } from 'node:test';
+import { choice, rig, settle, text, until } from '../rig.mjs';
+
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+/** A page's stream, as the browser holds it. */
+async function openStream(t, r) {
+  const stop = new AbortController();
+  const res = await fetch(`${r.url}api/events?s=demo&page=p1&visible=1`, { signal: stop.signal });
+  res.body.pipeTo(new WritableStream()).catch(() => {});
+  t.after(() => stop.abort());
+}
+/** The stub cc knows the project `here` on this machine and `far` on another system, whose commands run in a real shell. */
+async function world(t, options = {}) {
+  let clock = 1_000_000;
+  const far = { calls: 0, down: false };
+  const r = await rig(t, { options: { now: () => clock, pollMs: 1e6, ...options } });
+  const dirs = Object.fromEntries(['here', 'far', 'tree'].map((n) => { const d = path.join(r.dir, n); fs.mkdirSync(d); return [n, d]; }));
+  r.cc.hooks.http = async (req) => {
+    if (req.url === '/api/projects/here/location') return { body: { system: 'local', path: dirs.here } };
+    if (req.url === '/api/projects/here/worktrees') return { body: [{ worktreeName: 'fix-1', worktreePath: dirs.tree }] };
+    if (req.url === '/api/projects/far/location') return { body: { system: 'box', remoteId: 'r1', path: dirs.far } };
+    if (req.url !== '/api/exec') return null;
+    far.calls++;
+    let raw = ''; for await (const c of req) raw += c;
+    const b = JSON.parse(raw); far.last = b;
+    if (far.down) return { status: 502, body: { code: 'UNREACHABLE', error: 'no route' } };
+    const out = spawnSync(b.argv[0], b.argv.slice(1));
+    return { body: { exitCode: out.status, stdout: out.stdout.toString('base64') } };
+  };
+  return Object.assign(r, { dirs, far, later: async (ms) => { clock += ms; await r.app.follower.tick(); } });
+}
+const shown = (r, n = 'a') => r.app.store.read('demo').items[n];
+
+test('a local file: its change is shown, in a project, in a worktree and by absolute path, and never counts as an update', async (t) => {
+  const r = await world(t);
+  fs.writeFileSync(path.join(r.dirs.here, 'rows.json'), '[{"id":"x","n":1}]');
+  fs.writeFileSync(path.join(r.dirs.tree, 'note.md'), 'one');
+  await r.put({
+    a: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }] }, files: { rows: { project: 'here', path: 'rows.json' } } },
+    b: { kind: 'text', files: { text: { project: 'here', worktree: 'fix-1', path: 'note.md' } } },
+    c: r.file('whole.json', text('whole')),
+  });
+  assert.deepEqual([shown(r).data.rows[0].n, shown(r, 'b').data.text, shown(r, 'c').data.text], [1, 'one', 'whole']);
+  await r.cc.turn(r.quiet); await settle();
+  const own = JSON.stringify(r.app.store.ownStamps('demo'));
+  fs.writeFileSync(path.join(r.dirs.here, 'rows.json'), '[{"id":"x","n":22}]'); r.file('whole.json', text('changed'));
+  await r.later(400);
+  assert.deepEqual([shown(r).data.rows[0].n, shown(r, 'c').data.text], [22, 'changed']);
+  assert.equal(JSON.stringify(r.app.store.ownStamps('demo')), own);
+  r.cc.echo('go'); await r.cc.turn('Done.');
+  await until('the reminder all the same', () => r.cc.prompts().length);
+});
+
+test('a half-written file keeps what was there; one that stays wrong is told to the session once', async (t) => {
+  const r = await world(t);
+  await r.put({ a: r.file('a.json', text('good')) });
+  r.file('a.json', '{"kind": "te'); await r.later(400);
+  assert.equal(shown(r).data.text, 'good');
+  assert.deepEqual((await r.quiet()).problems, [], 'it may still be being written');
+  r.file('a.json', text('better')); await r.later(400);
+  assert.equal(shown(r).data.text, 'better');
+  r.file('a.json', '{"kind": "nonsense"}'); await r.later(400); await r.later(1100); await r.later(1100);
+  assert.equal(shown(r).data.text, 'better');
+  const { problems } = await r.quiet();
+  assert.equal(problems.length, 1); assert.match(problems[0], /^a: .*"nonsense".*keeps the last content/);
+  fs.rmSync(path.join(r.dir, 'a.json')); await r.later(400);
+  assert.equal(shown(r).data.text, 'better', 'a file that vanished');
+});
+
+test('a file that does not exist yet, one that is too large and an unknown project', async (t) => {
+  const r = await world(t);
+  const v = await r.put({ a: { file: { project: 'here', path: 'later.json' } } });
+  assert.match(v.problems[0], /later\.json in here does not exist yet/);
+  assert.ok(r.view().items.a.waiting);
+  fs.writeFileSync(path.join(r.dirs.here, 'later.json'), JSON.stringify(text('there now'))); await r.later(400);
+  assert.equal(shown(r).data.text, 'there now');
+  r.file('big.txt', 'x'.repeat(1024 * 1024 + 1));
+  const say = async (file) => (await r.tool('update_surface', { items: { b: { kind: 'text', files: { text: file } } } })).error;
+  assert.match(await say({ path: path.join(r.dir, 'big.txt') }), /larger than the limit of 1 MB/);
+  assert.match(await say({ project: 'nope', path: 'x' }), /no project "nope"/);
+  assert.match(await say({ project: 'here', worktree: 'nope', path: 'x' }), /no worktree "nope"/);
+});
+
+test('a question that comes from a file is asked and answered under the same rules', async (t) => {
+  const r = await world(t);
+  await r.put({ q: r.file('q.json', choice()) });
+  const { hash } = r.view().questions.q;
+  r.file('q.json', choice('Which queue?')); await r.later(400);
+  assert.notEqual(r.view().questions.q.hash, hash);
+  assert.equal((await r.submit({ answers: [{ ref: 'q', picks: ['sqlite'], hash }] })).code, 'STALE');
+  assert.deepEqual(r.cc.prompts(), []);
+});
+
+test('another system: asked only with a page open, from 10 s up to 60 s apart, and at once again after a change or Refresh', async (t) => {
+  const r = await world(t);
+  fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'one');
+  await r.put({ a: { kind: 'text', files: { text: { project: 'far', path: 'n.txt' } } } });
+  assert.equal(shown(r).data.text, 'one');
+  assert.deepEqual([r.far.last.system, r.far.last.remoteId, r.far.last.argv[0]], ['box', 'r1', 'sh']);
+  let calls = r.far.calls;
+  for (let i = 0; i < 20; i++) await r.later(10_000);
+  assert.equal(r.far.calls, calls, 'no page, no question');
+  await openStream(t, r); await until('the first read', () => r.far.calls > calls); await settle();
+  calls = r.far.calls;
+  const gaps = []; let since = 0;
+  for (let i = 0; i < 400; i++) { await r.later(1000); since += 1; if (r.far.calls > calls) { calls = r.far.calls; gaps.push(since); since = 0; } }
+  assert.ok(gaps[0] >= 9 && gaps[0] <= 16, `${gaps}`); assert.ok(gaps.at(-1) >= 60 && gaps.at(-1) <= 61, `${gaps}`);
+  assert.deepEqual([...gaps].slice(1).sort((a, b) => a - b), gaps.slice(1), 'never sooner while nothing changes');
+  fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'two');
+  await r.later(61_000);
+  assert.equal(shown(r).data.text, 'two');
+  calls = r.far.calls; await r.later(9000); assert.equal(r.far.calls, calls);
+  await r.later(1500); assert.equal(r.far.calls, calls + 1, 'back to 10 s after a change');
+  fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'three');
+  await r.post('refresh');
+  assert.equal(shown(r).data.text, 'three');
+});
+
+test('another system that cannot be reached: what was read stays, it is said, and asking goes on', async (t) => {
+  const r = await world(t);
+  fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'one');
+  await r.put({ a: { kind: 'text', files: { text: { project: 'far', path: 'n.txt' } } } });
+  await openStream(t, r); await settle();
+  assert.deepEqual(r.view().items.a.sources.map((s) => [s.project, s.system, s.unreachable]), [['far', 'box', false]]);
+  r.far.down = true; await r.later(61_000);
+  assert.equal(shown(r).data.text, 'one');
+  assert.equal(r.view().items.a.sources[0].unreachable, true);
+  r.far.down = false; fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'two'); await r.later(61_000);
+  assert.deepEqual([shown(r).data.text, r.view().items.a.sources[0].unreachable], ['two', false]);
+});
+
+test('images are served by the surface that names them, and no other file is', async (t) => {
+  const r = await world(t);
+  fs.writeFileSync(path.join(r.dirs.far, 'far.png'), PNG); r.file('near.png', PNG); r.file('secret.png', PNG);
+  await r.put({ a: { kind: 'image', data: { alt: 'Near' }, files: { src: { path: path.join(r.dir, 'near.png') } } }, b: { kind: 'image', data: { alt: 'Far' }, files: { src: { project: 'far', path: 'far.png' } } }, c: { kind: 'text', files: { text: { path: path.join(r.dir, 'a.txt') } } } });
+  for (const n of ['a', 'b']) {
+    const res = await fetch(r.url + shown(r, n).data.src);
+    assert.equal(res.status, 200); assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);
+    assert.match(res.headers.get('content-security-policy'), /sandbox/);
+  }
+  const { refId } = await import('../../src/files.js');
+  const status = async (surface, ref) => (await fetch(`${r.url}file/${surface}/${refId(ref)}`)).status;
+  assert.equal(await status('demo', { path: path.join(r.dir, 'secret.png') }), 404);
+  assert.equal(await status('demo', { path: path.join(r.dir, 'a.txt') }), 404);
+  assert.equal(await status('other', { path: path.join(r.dir, 'near.png') }), 404);
+  assert.equal((await fetch(`${r.url}file/demo/..%2f..%2fstore.json`)).status, 404);
+});
+
+test('a finished surface reads its files once and does not follow them', async (t) => {
+  const r = await world(t);
+  await r.put({ a: r.file('a.json', text('one')) });
+  await r.post('finish'); await settle();
+  r.file('a.json', text('two')); await r.later(400);
+  assert.equal(shown(r).data.text, 'one');
+});
+
+test('a restart of the backend: the page gets the files\' content again', async (t) => {
+  const r = await world(t);
+  await r.put({ a: r.file('a.json', text('one')) });
+  await r.stop(); await r.boot(); await r.later(400);
+  assert.equal(shown(r).data.text, 'one');
+});

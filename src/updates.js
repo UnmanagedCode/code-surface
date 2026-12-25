@@ -53,11 +53,11 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const sourceOf = (name) => sources.get(name) ?? (components[name] ? store.componentSource(s, name, components[name]) : null);
     const fetchFor = (name) => {
       if (components[name] || isBuiltIn(name) || change.components?.[name] === null) return;
-      const found = library.component(name, meta.project);
+      const found = library.component(name, change.project ?? meta.project, change.template ?? meta.template);
       if (!found) return;
       // What it uses comes along; a component the surface has of that name stays.
-      for (const [n, source] of Object.entries(found)) if (!components[n]) { sources.set(n, source); components[n] = hash(source); }
-      for (const source of Object.values(found)) usesOf(source).forEach(fetchFor);
+      const take = (n) => { if (components[n] || !found[n]) return; sources.set(n, found[n]); components[n] = hash(found[n]); usesOf(found[n]).forEach((m) => { take(m); fetchFor(m); }); };
+      take(name);
     };
     for (const source of [...sources.values()]) usesOf(source).forEach(fetchFor);
     if (problems.length) throw refused(problems);

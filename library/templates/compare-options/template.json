@@ -1,0 +1,71 @@
+{
+  "api": 1,
+  "description": "Compare options: choose between alternatives that are already known.",
+  "title": "Compare options",
+  "order": [
+    "deciding",
+    "options",
+    "pick"
+  ],
+  "example": {
+    "deciding": {
+      "kind": "text",
+      "title": "What is being decided",
+      "data": {
+        "text": "Where the app keeps its data. It must survive a restart. The write speed of files is not measured yet."
+      }
+    },
+    "options": {
+      "kind": "compare",
+      "title": "Side by side",
+      "data": {
+        "criteria": [
+          {
+            "id": "setup",
+            "label": "Setup"
+          },
+          {
+            "id": "speed",
+            "label": "Write speed"
+          }
+        ],
+        "options": [
+          {
+            "id": "sqlite",
+            "title": "SQLite",
+            "values": {
+              "setup": "One package",
+              "speed": "Measured: fast enough"
+            },
+            "recommended": true
+          },
+          {
+            "id": "files",
+            "title": "JSON files",
+            "values": {
+              "setup": "None",
+              "speed": "Not verified"
+            }
+          }
+        ]
+      }
+    },
+    "pick": {
+      "kind": "choice",
+      "data": {
+        "prompt": "Which store?",
+        "options": [
+          {
+            "id": "sqlite",
+            "label": "SQLite",
+            "recommended": true
+          },
+          {
+            "id": "files",
+            "label": "JSON files"
+          }
+        ]
+      }
+    }
+  }
+}

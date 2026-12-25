@@ -135,10 +135,17 @@ test('a component is styled by its own classes beside the shipped ones, and one 
   assert.equal(await page.getByTestId('box').evaluate((e) => getComputedStyle(e).marginTop), '41px');
   const padding = () => page.getByRole('button', { name: 'Send', exact: true }).evaluate((e) => getComputedStyle(e).paddingLeft);
   const before = await padding();
+  await page.evaluate(() => {
+    const count = () => [...document.querySelectorAll('link[data-surface]')].filter((l) => l.sheet).length; // loaded
+    window.fewest = count(); new MutationObserver(() => { window.fewest = Math.min(window.fewest, count()); }).observe(document.head, { childList: true });
+  });
   await r.put(undefined, { components: { Clock: good('two') } });
   await page.getByText('Clock is two').waitFor();
   assert.equal(await padding(), before);
-  assert.equal(await page.locator('link[data-surface]').count(), 1);
+  // The sheet is made again once the new version is confirmed; the old one stays until the new one has loaded.
+  await until('the confirmation', () => !r.view().items.card.unconfirmed);
+  await until('one sheet', async () => await page.locator('link[data-surface]').count() === 1);
+  assert.equal(await page.evaluate(() => window.fewest), 1, 'never without a sheet');
 });
 
 // Rule: a page that is not on screen hangs nothing: the watch stops while it is hidden or folded, and goes on when it is back.

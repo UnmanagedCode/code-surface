@@ -3,10 +3,10 @@ import { useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode
 import { Button } from '@/components/ui/button';
 import { Docked } from './Dock';
 import { OnScreen } from '@/runtime/host';
+import { LINK } from '@/lib/link';
 import { dismiss, openSession, retry, useRefusals, type Standing } from '@/state/actions';
 import { getState, setState, useSurface } from '@/state/page';
 
-const LINK = 'cursor-pointer px-1 py-1 text-sm text-muted-foreground underline';
 const Dismiss = ({ onClick }: { onClick: () => void }) => <button type="button" className={LINK} onClick={onClick}>Dismiss</button>;
 const Note = ({ children, status }: { children: ReactNode; status?: boolean }) => <p className="rounded-lg bg-muted px-3 py-2 text-left text-sm" role={status ? 'status' : undefined}>{children}</p>;
 

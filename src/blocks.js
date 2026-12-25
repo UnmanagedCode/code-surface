@@ -1,8 +1,7 @@
 // Finds ```surface blocks in the markdown of a plan. Anything inside another fence is an example, not an instruction.
 import { NAME_RE } from '../shared/names.js';
+import { isObject } from './items.js';
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`]*)$/;
-
-const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 function readBlock(raw) {
   let v;

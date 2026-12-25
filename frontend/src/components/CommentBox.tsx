@@ -2,6 +2,7 @@
 import { MessageSquare } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { Textarea } from '@/components/ui/textarea';
+import { LINK } from '@/lib/link';
 import { cn } from '@/lib/utils';
 import { useEntry, useFinished } from '@/state/entries';
 
@@ -26,6 +27,6 @@ export function useComment(ref: string, name: string, className?: string) {
     box: draft ? <>
       <Textarea ref={field} rows={2} aria-label={`Your comment on ${name}`} placeholder={`Comment on ${name}`} value={draft.text} disabled={closed} onChange={(e) => set({ ...draft, label: name, text: e.target.value })} />
       <Aged old={old} />
-      {!closed && <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" onClick={() => set(null)}>Remove</button>}</> : null,
+      {!closed && <button type="button" className={LINK} onClick={() => set(null)}>Remove</button>}</> : null,
   };
 }

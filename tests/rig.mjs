@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.js';
 import { createStore } from '../src/store.js';
+import { seenAt } from '../shared/seen.js';
 import { createWorkshop } from '../src/workshop/index.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -173,15 +174,18 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
     r.url = `http://127.0.0.1:${r.app.port}/`;
     if (open) await r.open();
   };
-  r.open = async () => { if (!r.app.store.exists('demo')) return; await r.post('open'); await until('the session to be followed', () => r.app.surfaces.tracked.get('demo')?.live); };
+  r.open = async () => { if (!r.app.store.exists('demo') || r.app.surfaces.finished('demo')) return; await r.post('open'); await until('the session to be followed', () => r.app.surfaces.tracked.get('demo')?.live); };
   r.post = async (p, body = {}) => {
     const res = await fetch(`${r.url}api/${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: 'demo', ...body }) });
     return { status: res.status, ...(await res.json()) };
   };
   let n = 0;
-  r.submit = (body) => r.post('submit', { submitId: `submit-${++n}`, ...body });
+  /** Sends as a page does that shows every item in its newest version, unless `drawn` says otherwise. */
+  r.submit = (body) => r.post('submit', { submitId: `submit-${++n}`, drawn: r.drawn(), ...body });
+  r.drawn = () => Object.fromEntries(Object.entries(r.view().items).map(([k, i]) => [k, i.key]));
   r.view = () => r.app.surfaces.view('demo');
-  r.hash = (ref) => r.view().questions[ref].hash;
+  /** What a page adds to an answer, tick or field that is made on the version that is open now. */
+  r.seen = (ref, ids) => { const name = ref.split('/')[0]; return seenAt(r.view().items[name], name, ref, ids); };
   const wasOpen = open; open = false;
   await r.boot();
   good(await r.tool('update_surface', { surface: 'demo', title: 'Demo', items }));

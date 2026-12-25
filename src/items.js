@@ -51,7 +51,7 @@ export function formProblems(address, v, { part = false } = {}) {
   const parts = v.data?.parts;
   return Array.isArray(parts) ? parts.flatMap((p, i) => {
     if (!isObject(p) || typeof p.id !== 'string' || !p.id) return bad(`Entry ${i + 1} of "parts" has no "id".`);
-    return p.kind === undefined && p.file === undefined ? bad(`Entry ${i + 1} of "parts" has no "kind".`) : p.files || p.file ? formProblems(`${address}/${p.id}`, p, { part: true }) : [];
+    return p.kind === undefined && p.file === undefined ? bad(`Entry ${i + 1} of "parts" has no "kind".`) : formProblems(`${address}/${p.id}`, p, { part: true });
   }) : [];
 }
 

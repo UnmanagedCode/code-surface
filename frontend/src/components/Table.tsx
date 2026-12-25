@@ -6,12 +6,21 @@ export const about = {
   description: 'Rows the user can sort, comment on and, with `tick`, tick; ticked rows come with the next message.',
   example: { tick: true, columns: [{ id: 'name', label: 'Risk' }, { id: 'days', label: 'Days' }], rows: [{ id: 'lock', name: 'Lock-in', days: 3 }, { id: 'loss', name: 'Data loss', days: 1 }] },
 };
+export const fields = { tick: 'flag', columns: [{ id: 'text', label: 'text' }], rows: 'any' };
+/** Rows often come from a worker's file that holds more than the table is meant to show, so this is told, not refused. */
+export const unshown = (d: any) => {
+  const known = ['id', 'label', ...d.columns.map((c: any) => c.id)];
+  const stray = [...new Set((d.rows as Row[]).flatMap((r) => Object.keys(r)))].filter((k) => !known.includes(k));
+  return stray.length ? `The rows hold ${stray.map((k) => `"${k}"`).join(', ')}, for which there is no column: the user does not see that.` : null;
+};
 export const check = (d: any) => needList(d, 'columns', ['id', 'label']) ?? (d.columns.length ? needList(d, 'rows') : '"columns" must not be empty.');
 type Row = { id: string; label?: string; [k: string]: unknown };
 type Sort = { col: string; down: boolean };
 type Ticks = { ref: string; label: string; ids: string[]; rows: string[] };
 const cmp = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? a - b : String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true }));
 const cell = 'border-b px-2.5 py-1.5 align-top';
+/** A column with prose gets room for a few words a line; the table scrolls when they do not fit side by side. */
+const widthOf = (rows: Row[], id: string) => (rows.some((r) => String(r[id] ?? '').length > 24) ? 'min-w-44' : '');
 /** A column of numbers is right-aligned, header and cells alike; every other column is left-aligned. */
 const sideOf = (rows: Row[], id: string) => {
   const values = rows.map((r) => r[id]).filter((v) => v !== null && v !== undefined && v !== '');
@@ -22,7 +31,7 @@ export default function Table({ data, title }: { data: any; title?: string }) {
   const [sort, setSort] = useDraft<Sort>('ui', `sort:${ref}`);
   const [draft, setTicks] = useDraft<Ticks>('ticks', ref);
   const ids = draft?.ids ?? [];
-  const sides: string[] = data.columns.map((c: any) => sideOf(data.rows, c.id));
+  const sides: string[] = data.columns.map((c: any) => cn(sideOf(data.rows, c.id), widthOf(data.rows, c.id)));
   const name = (r: Row) => String(r.label ?? r[data.columns[0].id] ?? r.id);
   const rows: Row[] = sort ? [...data.rows].sort((a, b) => cmp(a[sort.col], b[sort.col]) * (sort.down ? -1 : 1)) : data.rows;
   const tick = (r: Row) => {

@@ -8,6 +8,7 @@ export const about = {
     parts: [{ id: 'missing', kind: 'comment', data: { prompt: 'What is missing?' } }],
   },
 };
+export const fields = { pitch: 'text', sections: [{ id: 'text', title: 'text', text: 'text', status: { one: ['settled', 'open', 'assumption'] } }], parts: 'any' };
 export const check = (d: any) => (typeof d.pitch !== 'string' ? '"pitch" must be a string.' : needList(d, 'sections', ['id', 'title', 'text'], { optional: true }) ?? checkParts(d));
 const TAG: Record<string, ['ok' | 'warn', string]> = { settled: ['ok', 'Settled'], open: ['warn', 'Open'], assumption: ['warn', 'Assumption'] };
 export default function Idea({ data }: { data: any }) {

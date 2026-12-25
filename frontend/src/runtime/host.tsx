@@ -2,11 +2,16 @@
 // The page and the workshop's child process both use this file, so what one draws the other does.
 import { Component, createContext, Suspense, useContext, type ComponentType, type ReactNode } from 'react';
 import { componentOf, kindOf } from '../../../shared/names.js';
+import { strayField, type Fields } from './fields';
 
 export type Module = {
   default: ComponentType<any>;
   about?: { description: string; example: any };
   version?: number;
+  /** Every field the data may have. The workshop refuses others, so that nothing sent goes missing unseen. */
+  fields?: Fields;
+  /** Something in the data that is not shown, though the rest is. */
+  unshown?: (data: any) => string | null;
   check?: (data: any) => string | null | undefined;
   upgrade?: (data: any, from: number) => any;
 };
@@ -16,6 +21,8 @@ export type Spec = { kind: string; version?: number; data?: any; title?: string 
 export const Address = createContext('');
 /** Component name → version hash, for the item being drawn. */
 export const Versions = createContext<Record<string, string>>({});
+/** The item around a component as it is on screen. `current`: this is the version that is open now. */
+export const OnScreen = createContext<{ name: string; drawn: Spec & { components: Record<string, string> }; current: boolean } | null>(null);
 /** What the item being drawn can tell the page that draws it. */
 export type GateApi = {
   /** Drawing goes on once something has been downloaded. Await `go` before using it, and call `done` when it is drawn. */
@@ -37,15 +44,16 @@ export const isLoaded = (name: string, hash: string) => made.has(`${name}.${hash
 const moduleOf = (name: string, versions: Record<string, string>) => (versions[name] ? made.get(`${name}.${versions[name]}`) : builtIn.get(name));
 
 /** The component and data for a spec, or what is wrong with it. */
-export function prepare({ kind, version = 1, data = {} }: Spec, versions: Record<string, string>): { View: ComponentType<any>; data: any } | { problem: string } {
+export function prepare({ kind, version = 1, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any; note?: string | null } | { problem: string } {
   const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
   if (!m) return { problem: `There is no component called "${kind}".` };
   if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export.` };
   const supported = m.version ?? 1;
   if (version > supported) return { problem: `This is version ${version} of "${kind}"; version ${supported} is the newest known here.` };
   const now = version < supported && m.upgrade ? m.upgrade(data, version) : data;
-  const problem = m.check?.(now);
-  return problem ? { problem: String(problem) } : { View: m.default, data: now };
+  const shipped = strict && !versions[componentOf(kind)];
+  const problem = m.check?.(now) ?? (shipped && m.fields ? strayField(now, m.fields) : null);
+  return problem ? { problem: String(problem) } : { View: m.default, data: now, note: shipped ? m.unshown?.(now) : null };
 }
 
 export const NotReady = () => <p role="note" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part is not ready yet. The conductor has been told.</p>;

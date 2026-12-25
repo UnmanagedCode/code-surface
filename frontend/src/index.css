@@ -59,6 +59,8 @@
 @layer components {
   /* The comment button is a part's first child and floats, so whatever the part holds flows around it. */
   .part { overflow-wrap: anywhere; }
+  /* Not in a table: there it would make every column as narrow as one letter. A table scrolls inside its card instead. */
+  .part table { overflow-wrap: break-word; }
   .part::after { content: ''; display: block; clear: both; }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
@@ -76,7 +78,7 @@
     code { @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.88em]; }
     pre { @apply overflow-x-auto rounded-md bg-muted p-3; } pre code { @apply bg-transparent p-0; }
     blockquote { @apply border-l-3 pl-3 text-muted-foreground; }
-    table { display: block; overflow-x: auto; } th, td { @apply border-b px-2.5 py-1.5 text-left align-top; }
+    table { display: block; overflow-x: auto; } th, td { @apply min-w-24 max-w-96 border-b px-2.5 py-1.5 text-left align-top; }
     img { max-width: 100%; height: auto; }
   }
   .free :is(input:not([type=checkbox], [type=radio]), select, textarea) { @apply rounded-md border border-input bg-background px-2.5 py-1.5; }

@@ -66,7 +66,8 @@ test('one that hangs in an effect freezes only the first page, also when the bac
   await second.getByText('Clock is fine').waitFor();
   assert.match(await told(r), /did not finish drawing within/);
   await second.reload(); await second.getByText('Clock is fine').waitFor();
-  assert.match((await r.tool('update_surface', { components: { Clock: effect('for (;;) {}') } })).error, /never finished drawing/);
+  assert.match((await r.tool('update_surface', { components: { Clock: effect('for (;;) {}') } })).error, /did not finish drawing.*send it again and it gets another try/);
+  assert.equal((await r.tool('update_surface', { components: { Clock: effect('for (;;) {}') } })).error, undefined, 'one that was marked wrongly can be sent again');
   frozen.context().close().catch(() => {});
 });
 
@@ -138,4 +139,67 @@ test('a component is styled by its own classes beside the shipped ones, and one 
   await page.getByText('Clock is two').waitFor();
   assert.equal(await padding(), before);
   assert.equal(await page.locator('link[data-surface]').count(), 1);
+});
+
+// Rule: a page that is not on screen hangs nothing: the watch stops while it is hidden or folded, and goes on when it is back.
+const LIB = 'https://cdn.example/slow.js';
+const loads = (body) => ({ components: { Clock: `import { useLibrary } from '@surface/kit';\nexport default () => { const { lib, status } = useLibrary('${LIB}'); ${body} return <div>{status}{lib && <p>Clock is loaded</p>}</div>; };` } });
+/** The page in a frame that can be folded, as cc shows it. `answer()` lets the library arrive. */
+async function framed(t, r) {
+  let answer; const held = new Promise((done) => { answer = done; });
+  const page = await openPage(t, r, { wait: false, init: async (p) => {
+    await p.route('**/host', (route) => route.fulfill({ contentType: 'text/html', body: `<iframe style="width:900px;height:700px" src="${r.url}?s=demo"></iframe>` }));
+    await p.route(LIB, async (route) => { await held; return route.fulfill({ body: 'export default 1;', contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }); });
+    const { goto } = p; p.goto = () => goto.call(p, `${r.url}host`);
+  } });
+  return { page, answer, frame: page.frameLocator('iframe'), fold: (on) => page.locator('iframe').evaluate((e, v) => { e.style.display = v ? 'none' : ''; }, on) };
+}
+const record = (r) => r.app.store.record('demo', 'clock');
+for (const early of [true, false]) test(`a component that is ${early ? 'sent' : 'waiting for a download'} while the page is folded is tried when it is back, and is not taken for a hang`, async (t) => {
+  const r = await rig(t, { options: { leaseMs: 700 }, items: { a: text('here') } });
+  const { frame, fold, answer } = await framed(t, r); await frame.getByText('here').waitFor();
+  if (early) await fold(true);
+  await r.put(item, loads(''));
+  if (!early) { await frame.getByText('Loading…').first().waitFor(); await fold(true); }
+  answer(); await sleep(2500);
+  assert.deepEqual([!!record(r).unconfirmed, !!record(r).failed, r.app.store.state('demo').hung ?? []], [true, false, []]);
+  await fold(false); await frame.getByText('Clock is loaded').waitFor();
+  await until('the confirmation', () => !record(r).unconfirmed);
+  assert.deepEqual((await r.quiet()).problems, []);
+});
+
+test('one that loops once the folded page is back is still caught', async (t) => {
+  const r = await rig(t, { options: { leaseMs: 1000 }, items: { a: text('here') } });
+  const { frame, fold, answer } = await framed(t, r); await frame.getByText('here').waitFor();
+  await fold(true); await r.put(item, loads('if (lib) for (;;) {}')); answer(); await sleep(1500);
+  assert.ok(!record(r).failed);
+  await fold(false).catch(() => {});
+  await until('it to be given up', () => record(r).failed, 8000);
+  assert.equal(r.app.store.state('demo').hung.length, 1);
+});
+
+test('a tab that goes to the background in the middle of a try is not blamed, even if the browser stops it there', async (t) => {
+  const r = await rig(t, { options: { leaseMs: 700 }, items: { a: text('here') } });
+  // Headless pages are never hidden: this one says that it is, and gets no frames, as in the background.
+  const page = await openPage(t, r, { init: (p) => p.addInitScript(() => {
+    let hidden = false; const real = window.requestAnimationFrame; const held = [];
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.requestAnimationFrame = (f) => (hidden ? held.push(f) : real(f));
+    window.hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); if (!v) held.splice(0).forEach((f) => real(f)); };
+    const { fetch } = window; window.fetch = (u, o) => (hidden ? new Promise(() => {}) : fetch(u, o));
+    window.hideAt = (word) => { const w = setInterval(() => { if (document.body.innerText.includes(word)) { clearInterval(w); window.hide(true); } }, 1); };
+  }) });
+  await page.evaluate(() => window.hideAt('Clock is fine'));
+  await r.put(item, { components: { Clock: good() } }); await sleep(2000);
+  assert.ok(!record(r).failed); assert.equal(r.app.store.state('demo').hung, undefined);
+  await page.evaluate(() => window.hide(false));
+  await until('the confirmation', () => !record(r).unconfirmed);
+});
+
+test('a second download that takes longer than the first is no hang', async (t) => {
+  const r = await rig(t, { options: { leaseMs: 700 } });
+  await r.put(item, { components: { Clock: `import { useLibrary } from '@surface/kit';\nexport default () => { const a = useLibrary('https://cdn.example/a.js'); const b = useLibrary('https://cdn.example/b.js'); return <p>{a.lib && 'first'} {b.lib && 'second'}</p>; };` } });
+  const page = await openPage(t, r, { init: (p) => p.route(/^https:/, async (route) => { await sleep(route.request().url().endsWith('b.js') ? 2500 : 100); return route.fulfill({ body: 'export default 1;', contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }); }) });
+  await page.getByText('first second').waitFor(); await until('the confirmation', () => !record(r).unconfirmed);
+  assert.deepEqual((await r.quiet()).problems, []);
 });

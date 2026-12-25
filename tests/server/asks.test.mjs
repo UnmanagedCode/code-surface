@@ -7,7 +7,7 @@ import { choice, GRACE, rig, settle, sleep, until } from '../rig.mjs';
 const STORE = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
 const TESTS = { question: 'Which tests?', multiSelect: false, options: [{ label: 'Unit' }, { label: 'E2E' }] };
 const later = () => sleep(GRACE + 30); // a later turn's update is never this close to an earlier turn's end
-const answerQ = (r) => r.submit({ text: 'and this', answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] });
+const answerQ = (r) => r.submit({ text: 'and this', answers: [{ ref: 'q', seen: r.seen('q'), picks: ['files'] }] });
 const sent = (r) => r.cc.prompts().filter((p) => p.includes('and this'));
 const open = async (r) => { await r.post('open'); await until('the session', () => r.app.surfaces.tracked.get('demo')?.live); await r.app.surfaces.tracked.get('demo').history; };
 const restart = async (r) => { await r.boot(); await open(r); };
@@ -110,7 +110,7 @@ describe('the edges of that rule', { concurrency: 8 }, () => {
   test('of two choices for one AskUserQuestion, only the one answered on the surface is closed', async (t) => {
     const r = await rig(t);
     await r.cc.turn(() => r.put({ q: choice(), t: choice('Which tests?', ['Unit', 'E2E']) }), ask(r)); await settle();
-    await r.submit({ answers: [{ ref: 't', hash: r.hash('t'), picks: ['unit'] }] });
+    await r.submit({ answers: [{ ref: 't', seen: r.seen('t'), picks: ['unit'] }] });
     assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (no answer)\n2. "Which tests?": "Unit"');
     await sleep(30);
     const { q, t: tests } = r.view().questions;

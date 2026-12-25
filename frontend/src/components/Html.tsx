@@ -1,12 +1,14 @@
 // Free HTML without scripts, drawn into the page itself. An input with data-field="name" is a draft like any other.
 import { useEffect, useRef } from 'react';
 import { useAddress } from '@surface/kit';
+import { useStamp } from '@/runtime/kit';
 import * as drafts from '@/state/drafts';
 export const about = {
   description: 'Fixed HTML, without scripts. An input with `data-field` comes with the next message, named by `data-label`.',
   example: { html: '<p>Size <input data-field="size" data-label="Size"></p>' },
 };
 const ACTIVE = /<\s*(script|iframe|object|embed|base|meta|link)\b|<[^>]*\son[a-z]+\s*=|(?:href|src|action|formaction)\s*=\s*["']?\s*javascript:/i;
+export const fields = { html: 'text' };
 export const check = (d: any) => (typeof d.html !== 'string' ? '"html" must be a string.' : ACTIVE.test(d.html) ? 'Free HTML cannot hold scripts, event handlers or frames. Write a component in "components" instead.' : null);
 const FIELDS = '[data-field]';
 type Field = HTMLInputElement & { options: HTMLOptionsCollection; selectedIndex: number };
@@ -20,6 +22,7 @@ function show(f: Field, value: string | null) {
 export default function Html({ data }: { data: any }) {
   const ref = useAddress();
   const box = useRef<HTMLDivElement>(null);
+  const stamp = useRef(useStamp()); stamp.current = useStamp();
   const shown = useRef<Record<string, string | null>>({}); // address → the draft value its inputs show
   const at = (f: Field) => `${ref}/${f.dataset.field}`;
   const value = (f: Field): string | null => drafts.get('fields', at(f))?.value ?? null;
@@ -43,7 +46,7 @@ export default function Html({ data }: { data: any }) {
       if (!f) return;
       const v = (f.type === 'checkbox' ? (f.checked ? 'yes' : '') : f.value) || null;
       shown.current[at(f)] = v;
-      drafts.set('fields', at(f), v === null ? null : { ref: at(f), label: f.dataset.label ?? f.dataset.field, value: v });
+      drafts.set('fields', at(f), v === null ? null : stamp.current('fields', at(f), { ref: at(f), label: f.dataset.label ?? f.dataset.field, value: v, ...(f.tagName === 'SELECT' || /^(checkbox|radio)$/.test(f.type) ? {} : { typed: true }) }));
     };
     el.addEventListener('input', onInput); el.addEventListener('change', onInput);
     return () => { el.removeEventListener('input', onInput); el.removeEventListener('change', onInput); };

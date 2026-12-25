@@ -55,7 +55,7 @@ test('answering the choice of a plain-text question settles it, and an answered 
   await r.cc.turn(() => r.put({ q: choice() }), 'Which store?'); await settle();
   await r.cc.wake('Noted.'); await settle();
   assert.deepEqual(r.cc.prompts(), []);
-  assert.equal((await r.submit({ answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] })).ok, true);
+  assert.equal((await r.submit({ answers: [{ ref: 'q', seen: r.seen('q'), picks: ['files'] }] })).ok, true);
   r.cc.end();
   await until('the reminder', () => r.cc.prompts().length === 2);
   assert.match(r.cc.prompts()[1], /ended without updating/);
@@ -112,7 +112,7 @@ describe('a question asked in chat on top of a shown ask is announced on the pag
   const put = { plan: (r) => r.cc.plan(block({ items: { p: plan() } })), question: async (r) => { await r.put({ q: choice() }); r.cc.ask([STORE]); }, 'plain text': async (r) => { await r.put({ q: choice() }); r.cc.say('Which store?'); } };
   const asked = (r) => /asked something in chat/.test(r.view().notice?.message);
   const ENDS = {
-    'the user decides on the surface': (r, kind) => r.submit(kind === 'plan' ? { plan: { action: 'approve', toolUseId: r.view().plans.p.toolUseId, item: 'p' } } : { answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] }),
+    'the user decides on the surface': (r, kind) => r.submit(kind === 'plan' ? { plan: { action: 'approve', toolUseId: r.view().plans.p.toolUseId, item: 'p' } } : { answers: [{ ref: 'q', seen: r.seen('q'), picks: ['files'] }] }),
     'the user writes in chat': (r) => { r.cc.echo('yes, merge'); },
     'the user writes in chat while the app is stopped': async (r) => { await r.stop(); r.cc.echo('yes, merge'); await r.boot(); },
     'a later turn updates the surface': (r) => r.cc.wake(() => r.put({ n: choice('Merge?') })),

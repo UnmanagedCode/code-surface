@@ -62,6 +62,15 @@ export function readTurn(events, end, from) {
   };
 }
 
+const decisionIn = (text) => (text.startsWith('I approve the plan.') ? 'approve' : text.startsWith("I'd like to revise the plan.") ? 'reject' : null);
+/** What the user decided about a plan, on the surface or in chat: `approve`, `reject` or null. */
+export function decisionOn(events, toolUseId) {
+  const at = events.findLast((ev) => isPlan(ev) && ev.toolUseId === toolUseId);
+  if (at?.autoApproved) return 'approve';
+  const first = at && events.find((ev) => ev._seq > at._seq && isEcho(ev));
+  return first ? decisionIn(String(first.text ?? '')) : null;
+}
+
 /** Why the ask `toolUseId` is not the pending one, in the user's words, or null when nothing later replaced it. */
 export function whyStale(events, toolUseId, what) {
   const at = events.findLast((ev) => (isPlan(ev) || isQuestion(ev)) && ev.toolUseId === toolUseId);
@@ -75,7 +84,7 @@ export function whyStale(events, toolUseId, what) {
   if (!first) return null;
   const text = String(first.text ?? '');
   if (text.startsWith(MARKER)) return `The conductor was asked to present this ${what} again. Wait for the new one.`;
-  if (what === 'plan' && text.startsWith('I approve the plan.')) return 'This plan was already approved.';
-  if (what === 'plan' && text.startsWith("I'd like to revise the plan.")) return 'This plan was already sent back.';
+  if (what === 'plan' && decisionIn(text) === 'approve') return 'This plan was already approved.';
+  if (what === 'plan' && decisionIn(text) === 'reject') return 'This plan was already sent back.';
   return `A message was sent to the conductor after this ${what}, and a new turn started.`;
 }

@@ -115,9 +115,10 @@ export function createLibrary({ dataDir, builtInDir, abouts, store, surfaces, up
       return { structured: { proposal: id }, text: `Offered on the surface (${id}). Whether the user saved it comes with a later tool answer.` };
     },
     /** The user pressed Save on exactly this. The only way into the library. */
-    save(s, { id, hash: seen }) {
+    save(s, { id, hash: seen, drawn }) {
       const p = store.proposal(s, String(id));
       if (!p || p.hash !== seen) throw refusal('STALE', 'The proposal changed. Nothing was saved.');
+      if (drawn !== p.hash) throw refusal('STALE', 'Nothing was saved: its example was not on your screen yet. Look at it first.');
       const dir = path.join(scopeDir(p.project), PLURAL[p.type], p.name);
       const n = Math.max(0, ...dirs(dir).map(Number).filter(Number.isInteger)) + 1;
       const names_ = Object.keys(p.components);

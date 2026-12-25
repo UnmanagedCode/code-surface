@@ -14,8 +14,8 @@ export type ItemState = Drawn & {
   /** Files read from another machine. */
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
-export type Question = { hash: string; answered: boolean; said: string | null; problem: string | null };
-export type PlanState = { toolUseId: string; text: string; problem: string | null };
+export type Question = { answered: boolean; said: string | null; problem: string | null };
+export type PlanState = { toolUseId: string; text: string; problem: string | null; /** How it ended, on a finished surface. */ ended: string | null };
 export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; scope: string; drawn: ItemState };
 export type PageState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
@@ -23,6 +23,9 @@ export type PageState = {
   finished: boolean; problem: string | null; css: string | null;
   sent: { at: number } | null; notice: { message: string } | null;
 };
+
+/** Item, or `proposal:<id>` → key of the version that is on screen now. */
+export const onScreen = new Map<string, string>();
 
 const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, questions: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null };
 let state = EMPTY;

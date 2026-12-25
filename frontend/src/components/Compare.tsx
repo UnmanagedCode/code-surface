@@ -13,7 +13,12 @@ export const about = {
     parts: [{ id: 'store', kind: 'choice', data: { prompt: 'Which store?', options: [{ id: 'sqlite', label: 'SQLite' }, { id: 'files', label: 'JSON files' }] } }],
   },
 };
-export const check = (d: any) => needList(d, 'options', ['id', 'title']) ?? needList(d, 'criteria', ['id', 'label'], { optional: true }) ?? checkParts(d);
+export const fields = { intro: 'text', criteria: [{ id: 'text', label: 'text' }], options: [{ id: 'text', title: 'text', summary: 'text', recommended: 'flag', values: 'any', pros: ['text'], cons: ['text'] }], parts: 'any' };
+const noCriterion = (d: any) => {
+  for (const o of d.options) for (const k of Object.keys(o.values ?? {})) if (!d.criteria?.some((c: any) => c.id === k)) return `"values" of the option "${o.id}" names "${k}", which is not among the "criteria".`;
+  return null;
+};
+export const check = (d: any) => needList(d, 'options', ['id', 'title']) ?? needList(d, 'criteria', ['id', 'label'], { optional: true }) ?? noCriterion(d) ?? checkParts(d);
 const Points = ({ list, mark }: { list?: string[]; mark: 'plus' | 'minus' }) => (list?.length
   ? <ul className="my-2 space-y-1">{list.map((x, i) => <li key={i} className={cn('before:font-bold', mark === 'plus' ? "before:text-success before:content-['+_']" : "before:text-destructive before:content-['−_']")}><Inline text={x} /></li>)}</ul> : null);
 export default function Compare({ data }: { data: any }) {

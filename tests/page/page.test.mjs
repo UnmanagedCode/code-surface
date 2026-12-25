@@ -257,7 +257,7 @@ test('no comment button covers anything, in every layout, at both widths, for sh
     const md = { text: w }; const ask = { prompt: w, options: [{ id: 'a', label: w }, { id: 'b', label: 'B' }] };
     const rows = { tick: true, columns: [{ id: 'name', label: w.slice(0, 40) }, { id: 'days', label: 'Days' }], rows: [{ id: 'x', name: w, days: 3 }] };
     const options = [{ id: 'a', title: w, summary: w, recommended: true, pros: [w] }, { id: 'b', title: w }];
-    const steps = [{ id: 'a', title: w, detail: w, verified: true, basis: w }, { id: 'b', title: w }];
+    const steps = [{ id: 'a', title: w, text: w, verified: true, basis: w }, { id: 'b', title: w }];
     const leaves = [['text', md], ['choice', ask], ['table', rows], ['comment', { prompt: w }], ['html', { html: `<p>${w}</p>` }], ['session-dialog', { label: 'Open' }],
       ['html', { html: `<div style="position:relative;background:#eee;padding:8px">${w}</div>` }, 'relative'], ['html', { html: `<header style="position:sticky;top:0;z-index:10;background:#fde">${w}</header>` }, 'sticky'], ['image', { src: `data:image/png;base64,${PNG.toString('base64')}`, caption: w }], ['diagram', { mermaid: 'graph LR; A-->B', caption: w }]];
     const parts = leaves.map(([kind, data, also = '']) => ({ id: `p-${kind}${also}`, kind, ...t1, data }));

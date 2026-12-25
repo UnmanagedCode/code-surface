@@ -2,6 +2,7 @@
 import { useContext, useEffect, useReducer, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Gate } from '@/runtime/host';
+import { released } from '@/state/press';
 
 type Options = { global?: string; styles?: string | string[] };
 type Entry = { state: 'loading' | 'ready' | 'failed'; lib?: any; done: Promise<void> };
@@ -50,7 +51,7 @@ export function useLibrary<T = any>(url: string, options: Options = {}): { lib: 
     if (e?.state === 'ready') return undefined;
     if (!e || e.state === 'failed') { e = start(key, url, options, attempt); draw(); }
     const wait = gate?.wait();
-    const arrived = async () => { await wait?.go(); if (on) draw(); wait?.done(); };
+    const arrived = async () => { await released(); await wait?.go(); if (on) draw(); wait?.done(); };
     e.done.then(arrived, (err) => {
       gate?.note(`${url} could not be loaded: ${err instanceof Error ? err.message : err}`);
       return arrived(); // without the library it is still a drawing that works

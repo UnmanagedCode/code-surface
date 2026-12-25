@@ -16,7 +16,7 @@ const [ccSrc, shots] = process.argv.slice(2);
 const MARKER = '[Surface app: automatic message, not from the user]';
 const QUIET = { no_change: true };
 const wake = '[[cc:wake-callback]] A worker finished its turn.';
-const planItem = (title) => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps.', items: [{ id: 'one', title, verified: true, basis: 'Ran it' }, { id: 'two', title: 'Switch the reader', detail: 'Behind a flag.' }] } });
+const planItem = (title) => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps.', items: [{ id: 'one', title, verified: true, basis: 'Ran it' }, { id: 'two', title: 'Switch the reader', text: 'Behind a flag.' }] } });
 const store = { kind: 'choice', data: { prompt: 'Which store?', options: [{ id: 'a', label: 'SQLite', description: 'One file' }, { id: 'b', label: 'Files' }] } };
 const ASK = [{ question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite', description: '' }, { label: 'Files', description: '' }] }];
 const compare = { kind: 'compare', title: 'Where to keep the data', data: { criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'sqlite', title: 'SQLite', summary: 'One file.', recommended: true, values: { speed: 'Fast' }, pros: ['Transactions'] }, { id: 'files', title: 'JSON files', values: { speed: 'Slow above 10k rows' }, cons: ['No transactions'] }] } };

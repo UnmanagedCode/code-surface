@@ -91,16 +91,23 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     for (const name of new Set([...sources.keys(), ...redraw.flatMap((r) => Object.keys(r.versions))])) if (components[name]) build[name] = { hash: components[name], source: sourceOf(name) };
     const draw = redraw.filter((r) => !r.waiting);
     const { hung = [] } = store.state(s);
-    for (const r of draw) if (hung.includes(hash([r.item, r.versions]))) problems.push({ at: r.name, message: 'This exact version never finished drawing in the user\'s browser. Change it before you send it again.' });
+    const stopped = draw.filter((r) => hung.includes(hash([r.item, r.versions])));
+    if (stopped.length) {
+      // Refused once: the browser may have been stopped for another reason, which nothing here can tell from a loop.
+      const again = stopped.map((r) => hash([r.item, r.versions]));
+      store.saveState(s, { ...store.state(s), hung: hung.filter((h) => !again.includes(h)) });
+      for (const r of stopped) problems.push({ at: r.name, message: 'This exact version did not finish drawing in the user\'s browser. Look for a loop that never ends. If there is none, send it again and it gets another try.' });
+    }
     if (problems.length) throw refused(problems);
     if (draw.length || Object.keys(build).length) {
       const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions })) });
       problems.push(...tried.problems);
+      notes.push(...tried.notes.filter((n) => specs.has(n.at.split('/')[0])));
     }
     if (problems.length) throw refused(problems);
 
     // ── Write ──
-    const at = endedAt || Date.now();
+    const at = endedAt || Date.now(); const before = store.read(s).order;
     for (const [name, source] of sources) if (components[name]) store.putComponent(s, name, components[name], source);
     for (const { name, item, spec, versions } of redraw) {
       const old = store.record(s, name);
@@ -113,11 +120,16 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     }
     for (const name of removed) store.removeItem(s, name, at);
     const patch = {};
+    // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
+    const dated = endedAt === null || meta.at <= endedAt + 1; // the title and order it was sent with are not replaced by older ones
+    const order = (dated && (change.order ?? change.templateOrder)) || meta.order.filter((n) => !removed.includes(n));
+    const all = [...new Set([...order, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])];
+    if (dated && change.order) patch.order = all;
+    else if (JSON.stringify(all) !== JSON.stringify(meta.order)) store.patchMeta(s, { order: all });
     if (typeof change.title === 'string') patch.title = change.title;
-    if (change.order ?? change.templateOrder) patch.order = change.order ?? change.templateOrder;
     if (JSON.stringify(components) !== JSON.stringify(meta.components)) patch.components = components;
     for (const k of ['template', 'project', 'session']) if (change[k] !== undefined) patch[k] = change[k];
-    if (Object.keys(patch).length && (endedAt === null || meta.at <= endedAt + 1)) store.patchMeta(s, patch, { own: 'title' in patch || !!change.order || 'components' in patch, at });
+    if (Object.keys(patch).length && dated) store.patchMeta(s, patch, { own: 'title' in patch || !!change.order || 'components' in patch, at });
     store.dropUnused(s);
     await prepare(s);
     const shown = store.read(s).items;

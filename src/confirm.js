@@ -24,7 +24,14 @@ export function createConfirm({ store, surfaces, cacheDir, pages, leaseMs = 5000
     if (!source) return {};
     try { return inSource(at, fs.readFileSync(path.join(cacheDir, `${at.name}.${at.hash}.map`), 'utf8'), source); } catch { return { where: `${at.name}.tsx` }; }
   }
-  const lease = (s, name, key) => { stop(key); timers.set(key, setTimeout(() => failed(s, name, key, { message: `it did not finish drawing within ${leaseMs / 1000} seconds: is there a loop that never ends?`, hung: true }), leaseMs)); };
+  const release = (s, name, r) => { stop(r.unconfirmed); const { trying: _, ...rest } = r; put(s, name, rest); surfaces.changed(s); };
+  const lease = (s, name, key) => { stop(key); timers.set(key, setTimeout(() => expired(s, name, key), leaseMs)); };
+  function expired(s, name, key) {
+    const r = store.exists(s) && targetOf(s, name);
+    // A page that said it went into the background may have been stopped by the browser: that is no hang.
+    if (r?.unconfirmed === key && pages.isAway(s, r.trying?.page)) return release(s, name, r);
+    return failed(s, name, key, { message: `it did not finish drawing within ${leaseMs / 1000} seconds: is there a loop that never ends?`, hung: true });
+  }
 
   function failed(s, name, key, { message, stack, hung = false }) {
     stop(key); waiting.delete(key);
@@ -91,10 +98,7 @@ export function createConfirm({ store, surfaces, cacheDir, pages, leaseMs = 5000
       for (const name of names) {
         const r = targetOf(s, name);
         if (r?.trying?.page !== page || !r.unconfirmed || !clean) continue; // without a goodbye, the lease decides
-        stop(r.unconfirmed);
-        const { trying: _, ...rest } = r;
-        put(s, name, rest);
-        surfaces.changed(s);
+        release(s, name, r);
       }
     },
     /** Waits until the page has tried these, when one is there to do it. */

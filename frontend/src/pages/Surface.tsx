@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Part, useDraft } from '@/runtime/kit';
 import { actions } from '@/state/actions';
-import { goodbye, pageId, post, report, setSurface } from '@/state/api';
+import { beacon, goodbye, pageId, post, report, setSurface } from '@/state/api';
 import { useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
 import { usePending } from '@/state/hooks';
-import { setState, useSurface, type ItemState, type PageState, type Proposal } from '@/state/page';
+import { onScreen, setState, useSurface, type ItemState, type PageState, type Proposal } from '@/state/page';
+import { released } from '@/state/press';
 import { openStream } from '@/state/stream';
 
 const WIDTH = 'mx-auto max-w-(--cc-session-width,72rem)';
@@ -29,22 +30,21 @@ const Item = memo(function Item({ name }: { name: string }) {
   const css = useSurface((s) => !!s.css);
   if (!item) return null;
   return <Part id={name} label={item.title ?? name} as="section" className={`item kind-${item.kind} ${WIDTH} mb-4 rounded-xl border bg-card p-3 md:p-4`}>
-    {item.title && <h2 className="mb-2.5 text-lg font-semibold">{item.title}</h2>}
-    <ItemView name={name} item={item} css={css} />
+    <ItemView name={name} item={item} css={css} titled />
     {item.sources && <Sources list={item.sources} />}
   </Part>;
 });
 
 function ProposalCard({ p, fail }: { p: Proposal; fail: (m: string | null) => void }) {
-  const css = useSurface((s) => !!s.css); const finished = useSurface((s) => s.finished);
+  const css = useSurface((s) => !!s.css);
   const [busy, setBusy] = useState(false);
-  const act = (route: string) => { setBusy(true); fail(null); post(route, { id: p.id, hash: p.hash }).catch((e) => fail(e.message)).finally(() => setBusy(false)); };
+  const act = (route: string) => { setBusy(true); fail(null); post(route, { id: p.id, hash: p.hash, drawn: onScreen.get(`proposal:${p.id}`) }).catch((e) => fail(e.message)).finally(() => setBusy(false)); };
   return <Part id={`proposal-${p.name.toLowerCase()}`} label={`Proposal: ${p.name}`} as="section" className={`item proposal ${WIDTH} mb-4 rounded-xl border border-primary bg-card p-3 md:p-4`}>
     <h2 className="mb-1 text-lg font-semibold">Save “{p.name}” to use again?</h2>
     <p className="text-sm">{p.description}</p>
     <p className="mt-1 mb-3 text-sm text-muted-foreground">A {p.type} for {p.scope}. This is an example of it:</p>
     <div inert className="rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Part id="example" label="Example"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} /></Part></div>
-    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || finished} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
+    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
   </Part>;
 }
 
@@ -59,13 +59,13 @@ function Dialog({ session, close }: { session: string; close: () => void }) {
 const promptOf = (ref: string) => document.querySelector(`[data-ref="${CSS.escape(ref)}"] [data-prompt]`)?.textContent ?? ref;
 function Composer({ point, setPoint, error, setError }: { point: boolean; setPoint: (v: boolean) => void; error: string | null; setError: (v: string | null) => void }) {
   const p = usePending();
-  const s = useSurface((x) => ({ sent: x.sent, finished: x.finished }));
+  const s = useSurface((x) => ({ sent: x.sent }));
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const extras: [drafts.Section, any, string][] = [...p.answers.map((a) => ['answers', a, `Answer: ${promptOf(a.ref)}`] as [drafts.Section, any, string]), ...p.comments.map((c) => ['comments', c, `On ${c.quote ? `“${c.quote}”` : c.label}`] as [drafts.Section, any, string]),
     ...p.ticks.map((t) => ['ticks', t, `Ticked: ${t.rows.join(', ')}`] as [drafts.Section, any, string]), ...p.fields.map((f) => ['fields', f, `${f.label}: ${f.value}`] as [drafts.Section, any, string])];
   const empty = !p.text.trim() && !extras.length;
-  const send = async () => { if (empty || busy || s.finished) return; setBusy(true); try { await actions.submit(); setOpen(false); } finally { setBusy(false); } };
+  const send = async () => { if (empty || busy) return; setBusy(true); try { await actions.submit(); setOpen(false); } finally { setBusy(false); } };
   useEffect(() => { if (error) setOpen(true); }, [error]);
   return <footer className="composer flex-none border-t bg-card px-2.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:px-4"><div className={`${WIDTH} space-y-2`}>
     {error && <div className="flex flex-wrap items-center border-l-3 border-destructive px-2.5 py-1" role="alert">{error}<Quiet onClick={() => setError(null)}>Dismiss</Quiet></div>}
@@ -78,7 +78,7 @@ function Composer({ point, setPoint, error, setError }: { point: boolean; setPoi
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
       <Button type="button" variant={point ? 'secondary' : 'outline'} aria-pressed={point} title="Tap anything to comment on it" onClick={() => setPoint(!point)}><MessageSquare aria-hidden />{point ? 'Tap something…' : 'Point'}</Button>
       {extras.length > 0 && <Button type="button" variant="outline" className="md:order-2" aria-expanded={open} onClick={() => setOpen(!open)}>{extras.length} to send</Button>}
-      <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={empty || busy || s.finished} onClick={send}>{busy ? 'Sending…' : 'Send'}</Button>
+      <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={empty || busy} onClick={send}>{busy ? 'Sending…' : 'Send'}</Button>
     </div></div></footer>;
 }
 
@@ -119,10 +119,10 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
     setSurface(name); drafts.load(name);
     actions.openSession = setDialog;
     actions.submit = async (plan) => {
-      const sent = drafts.pending();
+      const sent = drafts.pending(); const drawn = Object.fromEntries(onScreen); // as it was when the user pressed
       setError(null);
       try {
-        await post('submit', { submitId: attempt(sent, plan), ...sent, plan });
+        await post('submit', { submitId: attempt(sent, plan), ...sent, plan, drawn });
         lastAttempt = null;
         drafts.clearSent(sent);
       } catch (e) { setError(e instanceof TypeError ? 'The plugin could not be reached. What you wrote is still here; sending it again will not send it twice.' : (e as Error).message); }
@@ -130,11 +130,11 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
     let on = true; let close = () => {}; let retry: ReturnType<typeof setTimeout>; let last: Promise<unknown> = Promise.resolve(); let build: string | null = null;
     const onState = (next: PageState) => {
       if (build !== null && next.build !== build) { // the plugin was updated: this page is of the old version
-        const reload = () => { if (typing()) document.addEventListener('focusout', () => setTimeout(reload, 0), { once: true }); else location.reload(); };
+        const reload = () => { if (typing()) document.addEventListener('focusout', () => setTimeout(reload, 0), { once: true }); else void released().then(() => location.reload()); };
         close(); reload(); return;
       }
       build = next.build;
-      last = last.then(() => useSheet(next.css)).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
+      last = last.then(() => useSheet(next.css)).then(released).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId, visible: document.hidden ? '0' : '1' })}`, { onState, onStatus: setOnline }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });
@@ -153,8 +153,9 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
       setPoint(false);
       setPointed(key);
     };
-    const onVisible = () => { void report('page', { visible: !document.hidden }); };
-    const beat = setInterval(onVisible, 30000); // the backend cannot see through cc's proxy whether this page is still there
+    const heard = () => { void report('page', { visible: !document.hidden }); };
+    const onVisible = () => { if (document.hidden) beacon('page', { visible: false }); else heard(); };
+    const beat = setInterval(heard, 30000); // the backend cannot see through cc's proxy whether this page is still there
     const onError = (e: ErrorEvent) => { if (e.error?.stack) void report('note', { message: e.error.message, stack: e.error.stack }); };
     const onRejection = (e: PromiseRejectionEvent) => { if (e.reason?.stack) void report('note', { message: e.reason.message, stack: e.reason.stack }); };
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); };
@@ -169,7 +170,7 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
 
   const act = (route: string) => () => { setError(null); post(route).catch((e) => setError(e.message)); };
   if (!ready) return <main className="mx-auto mt-[10vh] max-w-xl p-4"><p>{failed ?? 'Loading…'}</p>{failed && <Quiet onClick={toList}>All surfaces</Quiet>}</main>;
-  return <div className={`flex h-dvh flex-col ${point ? 'pointing' : ''}`}>
+  return <div className={`flex h-dvh flex-col ${point ? 'pointing' : ''} ${s.finished ? '[&_.comment-btn]:hidden' : ''}`}>
     <header className="top flex flex-none items-center gap-2 border-b bg-card px-2.5 py-2 md:px-4">
       <Button type="button" variant="ghost" size="sm" aria-label="All surfaces" title="All surfaces" onClick={toList}>←</Button>
       <h1 className="min-w-0 flex-1 truncate font-semibold">{s.title}</h1>
@@ -181,12 +182,12 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
       {s.finished && <Banner>This surface is finished. Reopen it to go on.</Banner>}
       {s.problem && <Banner>{s.problem}</Banner>}
       {s.notice && <Banner status>{s.notice.message} <button type="button" className="cursor-pointer underline" onClick={() => setDialog(s.session)}>Open the session</button></Banner>}
-      {s.proposals.map((p) => <ProposalCard key={p.id} p={p} fail={setError} />)}
+      {!s.finished && s.proposals.map((p) => <ProposalCard key={p.id} p={p} fail={setError} />)}
       {s.order.map((id) => <Item key={id} name={id} />)}
       {!s.order.length && <p className={`${WIDTH} text-sm text-muted-foreground`}>Nothing here yet. What the conductor puts on this surface appears here.</p>}
     </main>
     {pointed && <PointedBox key={pointed} id={pointed} close={() => setPointed(null)} />}
-    <Composer point={point} setPoint={setPoint} error={error} setError={setError} />
+    {s.finished ? error && <p className="border-t border-l-3 border-l-destructive bg-card px-3 py-2" role="alert">{error}</p> : <Composer point={point} setPoint={setPoint} error={error} setError={setError} />}
     {dialog && <Dialog session={dialog} close={() => setDialog(null)} />}
   </div>;
 }

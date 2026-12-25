@@ -1,4 +1,4 @@
-// The workshop's side of the runtime: draws one item, part by part, and says what is wrong with it.
+// The workshop's side of the runtime: draws one item, part by part, and says what is wrong with it and what of it is not shown.
 import { renderToString } from 'react-dom/server.browser';
 import * as builtIns from '@/components/index';
 import { Address, Gate, isLoaded, prepare, provide, Queue, register, Versions, type Module, type Spec } from '@/runtime/host';
@@ -13,8 +13,8 @@ const MOST_PARTS = 2000;
 const SUSPENDED = /suspended while (responding to synchronous input|rendering)/;
 
 /** Draws the spec and every part inside it. `starting` is awaited before each, so that a hang can be told to its address. */
-export async function draw(spec: Spec, address: string, versions: Record<string, string>, starting: (address: string) => Promise<void>, skip: string[] = []): Promise<Problem[]> {
-  const problems: Problem[] = [];
+export async function draw(spec: Spec, address: string, versions: Record<string, string>, starting: (address: string) => Promise<void>, skip: string[] = []): Promise<{ problems: Problem[]; notes: Problem[] }> {
+  const problems: Problem[] = []; const notes: Problem[] = [];
   const queue: [Spec, string][] = [[spec, address]];
   for (let n = 0; queue.length; n++) {
     const [next, at] = queue.shift()!;
@@ -22,8 +22,9 @@ export async function draw(spec: Spec, address: string, versions: Record<string,
     if (skip.includes(at)) continue;
     await starting(at);
     try {
-      const found = prepare(next, versions);
+      const found = prepare(next, versions, true);
       if ('problem' in found) { problems.push({ at, message: found.problem }); continue; }
+      if (found.note) notes.push({ at, message: found.note });
       renderToString(<Address.Provider value={at}><Versions.Provider value={versions}><Gate.Provider value={null}><Queue.Provider value={(s, a) => queue.push([s, a])}>
         <found.View data={found.data} title={next.title} /></Queue.Provider></Gate.Provider></Versions.Provider></Address.Provider>);
     } catch (e) {
@@ -31,5 +32,5 @@ export async function draw(spec: Spec, address: string, versions: Record<string,
       if (!SUSPENDED.test(err.message)) problems.push({ at, message: err.message, stack: err.stack });
     }
   }
-  return problems;
+  return { problems, notes };
 }

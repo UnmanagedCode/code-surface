@@ -231,7 +231,7 @@ test('a shown question that is still pending survives a later silent turn, and c
   await r.cc.wake('Noted.'); await settle();
   assert.deepEqual(r.cc.prompts(), []);
   assert.deepEqual([r.view().questions.q.answered, r.view().questions.q.problem, r.view().notice], [false, null, null]);
-  assert.equal((await r.submit({ answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] })).ok, true);
+  assert.equal((await r.submit({ answers: [{ ref: 'q', seen: r.seen('q'), picks: ['files'] }] })).ok, true);
   assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
   r.cc.end();
   await until('the reminder, now that it is settled', () => r.cc.prompts().length === 2);
@@ -256,3 +256,23 @@ test('each turn can have its own reminder, however many came before', async (t) 
   }
   assert.match(r.cc.prompts()[1], /ended on a question/);
 });
+
+// Rule: an update made in the current turn counts for that turn, whenever the app began to follow the session.
+for (const [how, join] of [
+  ['the page is first opened', async (r) => { await r.open(); }],
+  ['the surface is reopened', async (r) => { await r.post('finish'); await r.post('reopen'); }],
+  ['the plugin restarts', async (r) => { await r.stop(); await r.boot(); }],
+]) for (const [what, act] of [['an update', (r) => r.put({ a: text('x') })], ['"no change"', (r) => r.quiet()], ['a plan', (r) => r.cc.plan(block({ items: { p: plan() } }))]]) {
+  if (what === 'a plan' && how.startsWith('the page')) continue; // nothing reads a plan before the first open
+  test(`${what} earlier in the turn in which ${how} is no silent turn; the next silent one is`, async (t) => {
+    const r = await rig(t, { open: !how.startsWith('the page') });
+    r.cc.echo('go'); r.cc.say('Working.');
+    await act(r); await settle(); await join(r);
+    await until('to follow', () => r.app.surfaces.tracked.get('demo')?.live);
+    r.cc.end(); await settle(); await settle();
+    assert.deepEqual(r.cc.prompts(), []);
+    if (what === 'a plan') return;
+    r.cc.echo('more'); r.cc.say('Hm.'); r.cc.end();
+    await until('the reminder', () => r.cc.prompts().length === 1);
+  });
+}

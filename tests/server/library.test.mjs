@@ -14,7 +14,7 @@ const DIAL = `import Gauge from '@surface/components/Gauge';\nexport const about
 const files = (r) => { const d = path.join(r.data, 'library'); return fs.existsSync(d) ? fs.readdirSync(d, { recursive: true }).filter((f) => fs.statSync(path.join(d, f)).isFile()).sort() : []; };
 const projects = (r) => { r.cc.hooks.http = (req) => (/^\/api\/projects\/(red|blue)\/location$/.test(req.url) ? { body: { system: 'local', path: r.dir } } : null); };
 const offer = async (r, a) => { const v = await r.tool('propose_save', { type: 'component', name: 'Gauge', description: 'A number on a scale', ...a }); assert.ok(v.proposal, v.error); return r.view().proposals.find((p) => p.id === v.proposal); };
-const save = (r, p, hash = p.hash) => r.post('save', { id: p.id, hash });
+const save = (r, p, hash = p.hash, drawn = p.drawn.key) => r.post('save', { id: p.id, hash, drawn });
 /** A surface of another session on the same store. */
 const elsewhere = async (r, args, n = 2) => {
   const sessionId = `sess${n}`;

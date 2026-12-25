@@ -15,4 +15,6 @@ export async function report(route: string, body: object) {
   }
   return null;
 }
-export const goodbye = () => navigator.sendBeacon('api/page', new Blob([JSON.stringify({ surface, page: pageId, leaving: true })], { type: 'application/json' }));
+/** For a page that is about to be hidden or left: arrives even if the browser stops the page right away. */
+export const beacon = (route: string, body: object) => navigator.sendBeacon(`api/${route}`, new Blob([JSON.stringify({ surface, page: pageId, ...body })], { type: 'application/json' }));
+export const goodbye = () => beacon('page', { leaving: true });

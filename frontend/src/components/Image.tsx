@@ -3,6 +3,7 @@ export const about = {
   description: 'A picture. `src` is an http, https or data URL; for a file, fill it with `files: {"src": {"project", "path"}}`.',
   example: { src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='80'%3E%3Cpath d='M0 70L60 30L120 50L240 8' fill='none' stroke='teal' stroke-width='4'/%3E%3C/svg%3E", alt: 'Load over time', caption: 'Peak at noon' },
 };
+export const fields = { src: 'text', alt: 'text', caption: 'text' };
 export const check = (d: any) => (typeof d.src !== 'string' || !d.src ? '"src" must be a URL. For a file, use "files".'
   : /^(https?:|data:image\/|blob:|file\/[a-z0-9-]+\/)/i.test(d.src) ? null : '"src" must be an http, https or data URL. For a file, use "files": {"src": {"project", "path"}}.');
 export default function Image({ data }: { data: any }) {

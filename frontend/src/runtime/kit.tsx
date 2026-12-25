@@ -1,5 +1,5 @@
 // What `@surface/kit` gives a component.
-import { memo, useContext, useRef, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useRef, useState, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { MessageSquare } from 'lucide-react';
@@ -8,18 +8,29 @@ import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { Address, Draw } from '@/runtime/host';
+import { Address, Draw, OnScreen } from '@/runtime/host';
+import { seenAt } from '../../../shared/seen.js';
 
 export { Draw, useLibrary };
 
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 
+/** The sections whose drafts count only for the version of the element that they were made on. Comments, and fields marked `typed`,
+ *  are the user's own words: they go out with the name of what they were written under, whatever became of it. */
+const TIED: Section[] = ['answers', 'ticks', 'fields'];
+/** Marks a draft with the version on screen, for the server to compare with the one that is open. */
+export function useStamp() {
+  const on = useContext(OnScreen);
+  return <T,>(section: Section, id: string, v: T): T => (v && on && TIED.includes(section) ? { ...v, item: on.name, seen: seenAt(on.drawn, on.name, (v as any).ref ?? id, (v as any).ids) } : v);
+}
+
 /** A draft kept in the browser: `[value, set]`. Sections: comments, answers, ticks, fields (all sent), ui (never sent). */
 export function useDraft<T = any>(section: Section, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
   const read = () => drafts.get(section, id);
   const value = useSyncExternalStore(drafts.subscribe, read, read);
-  return [value ?? fallback, (v) => drafts.set(section, id, v)];
+  const stamp = useStamp();
+  return [value ?? fallback, (v) => drafts.set(section, id, stamp(section, id, v))];
 }
 
 const kept = new Map<string, unknown>();
@@ -35,6 +46,22 @@ export function useKept<T>(name: string, initial: T): [T, (v: T | ((old: T) => T
     kept.set(key, typeof next === 'function' ? (next as (old: T) => T)((kept.has(key) ? kept.get(key) : initial) as T) : next);
     for (const fn of keepers) fn();
   }];
+}
+
+const COLORS = { text: '--foreground', muted: '--muted-foreground', line: '--border', primary: '--primary', success: '--success', warning: '--warning', danger: '--destructive' };
+type Colors = Record<keyof typeof COLORS, string>;
+const readColors = () => { const css = getComputedStyle(document.documentElement); return Object.fromEntries(Object.entries(COLORS).map(([k, v]) => [k, css.getPropertyValue(v).trim()])) as Colors; };
+/** The theme's colours as values, for what takes no classes, such as a canvas. They change with the theme. */
+export function useColors(): Colors {
+  const [colors, setColors] = useState<Colors>(() => (typeof document === 'undefined' ? COLORS : readColors()));
+  useEffect(() => {
+    const look = () => setColors((old) => { const now = readColors(); return JSON.stringify(now) === JSON.stringify(old) ? old : now; });
+    look();
+    const o = new MutationObserver(look);
+    o.observe(document.documentElement, { attributes: true });
+    return () => o.disconnect();
+  }, []);
+  return colors;
 }
 
 /** A named element the user can comment on. Its address is its parent's plus `id`. */

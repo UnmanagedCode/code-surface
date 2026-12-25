@@ -90,10 +90,10 @@ test('a file that does not exist yet, one that is too large and an unknown proje
 test('a question that comes from a file is asked and answered under the same rules', async (t) => {
   const r = await world(t);
   await r.put({ q: r.file('q.json', choice()) });
-  const { hash } = r.view().questions.q;
+  const seen = r.seen('q');
   r.file('q.json', choice('Which queue?')); await r.later(400);
-  assert.notEqual(r.view().questions.q.hash, hash);
-  assert.equal((await r.submit({ answers: [{ ref: 'q', picks: ['sqlite'], hash }] })).code, 'STALE');
+  assert.notEqual(r.seen('q'), seen);
+  assert.equal((await r.submit({ answers: [{ ref: 'q', picks: ['sqlite'], seen }] })).code, 'STALE');
   assert.deepEqual(r.cc.prompts(), []);
 });
 

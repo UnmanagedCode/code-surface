@@ -63,17 +63,19 @@ function Remark({ label }) {
 
 ```tsx
 import { useEffect, useRef } from 'react';
-import { useLibrary } from '@surface/kit';
+import { useColors, useLibrary } from '@surface/kit';
 
 export default function Load({ data }) {
   // `lib` holds the module's exports. For a script that sets a global, add `global: 'uPlot'`.
   const { lib, status } = useLibrary('https://esm.sh/uplot@1.6.32', { styles: 'https://esm.sh/uplot@1.6.32/dist/uPlot.min.css' });
+  const colors = useColors(); // the theme's, for a canvas: text, muted, line, primary, success, warning, danger
   const box = useRef(null);
   useEffect(() => {
     if (!lib) return undefined;
-    const chart = new lib.default({ width: box.current.clientWidth, height: 200, scales: { x: { time: false } }, series: [{}, { stroke: 'teal' }] }, data.points, box.current);
+    const axis = { stroke: colors.text, grid: { stroke: colors.line }, ticks: { stroke: colors.line } };
+    const chart = new lib.default({ width: box.current.clientWidth, height: 200, scales: { x: { time: false } }, axes: [axis, axis], series: [{}, { stroke: colors.primary }] }, data.points, box.current);
     return () => chart.destroy();
-  }, [lib, data]);
+  }, [lib, data, colors]);
   return <div>{status}<div ref={box} /></div>; // `status` says that it is loading, or that the download failed
 }
 ```

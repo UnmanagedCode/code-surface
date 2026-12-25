@@ -44,7 +44,7 @@ function explain(e, sources) {
 }
 
 async function tryOut(id, { components, known, items, skip }) {
-  const problems = []; const failed = new Set(); const abouts = {}; const sources = {};
+  const problems = []; const notes = []; const failed = new Set(); const abouts = {}; const sources = {};
   const starting = (at) => send({ id, starting: at });
   for (const [name, { hash, source }] of Object.entries(components)) {
     const at = `${name}.tsx`;
@@ -74,9 +74,11 @@ async function tryOut(id, { components, known, items, skip }) {
   }
   for (const { address, spec, versions } of items) {
     if (Object.keys(versions).some((n) => failed.has(n))) continue; // that component's own problem says it
-    for (const p of await bare(() => trial.draw(spec, address, versions, starting, skip))) problems.push({ at: p.at, ...explain(p, sources) });
+    const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip));
+    for (const p of drawn.problems) problems.push({ at: p.at, ...explain(p, sources) });
+    notes.push(...drawn.notes);
   }
-  return { problems, abouts };
+  return { problems, notes, abouts };
 }
 const liveModule = (name) => `import { live } from ${JSON.stringify(pathToFileURL(path.join(nodeDir, 'runtime', 'host.js')).href)};\nexport default live(${JSON.stringify(name)});\n`;
 

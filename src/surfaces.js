@@ -4,15 +4,16 @@ import { readBlocks } from './blocks.js';
 import { askFor, askState, matters, pendingAsk, pendingPlan, writtenAfter } from './asks.js';
 import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
 import { hash, questionsOf } from './items.js';
+import { seenAt } from '../shared/seen.js';
 import { refusal } from './refusals.js';
-import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
+import { decisionOn, isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 /** Whether two readings of what the conductor wrote are equal, apart from when it last said that nothing needs to change. */
 const sameStamps = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => k === 'said' || a[k] === b[k]);
-const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
 const itemOf = (ref) => ref.split('/')[0];
 const LOOK_BACK_PAGES = 20;
+const ENDS = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
 const STOP_MS = 2000;
 /** When a turn ended that is known only to be long over, in ms: before anything was written. */
 const LONG_AGO = 1;
@@ -62,7 +63,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
    */
   function startOver(t, { live = false, liveAfter = Infinity } = {}) {
     const stamps = stampsOf(t);
-    Object.assign(t, { turn: {}, events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, lastEnd: null, remindedAfter: null, epoch: t.epoch + 1 });
+    Object.assign(t, { turn: {}, events: [], lastSeq: -1, from: 0, history: null, live, liveAfter, base: stamps, left: stamps, touched: false, lastEnd: null, remindedAfter: null, joined: live ? -1 : liveAfter < Infinity ? liveAfter : null, epoch: t.epoch + 1 });
   }
   async function refresh() {
     rows = await get('/api/instances');
@@ -119,6 +120,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
       t.events = [...t.events.filter((e) => !evs.length || e._seq < evs[0]._seq), ...evs];
       for (const ev of fresh) handle(t, ev, { late: true, watched: wasLive || ev._seq > t.liveAfter });
       t.live = true;
+      t.joined ??= t.lastSeq;
       if (lastSaid(t.events) !== null && store.state(t.name).notice?.asked && !unanswered(t, store.state(t.name).notice.after)) update(t.name, (st) => { st.notice = null; });
       readBack(t);
       changed(t.name);
@@ -187,6 +189,17 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
   /** A question asked in chat stays announced until the surface is updated: "no change" does not answer it. */
   function conductorSpoke(st, updated = true) { st.sent = null; if (updated || !st.notice?.asked) st.notice = null; }
 
+  /**
+   * When the turn that `end` closes began, if that was before the app followed the session: the end of the turn before it,
+   * or 0 when that is not known. Null for a turn that was followed from its start, for which the stamps tell what it wrote.
+   */
+  function joinedIn(t, end) {
+    // `t.joined`: the last event that was there already when the app began to follow; what is newer it saw happen.
+    const first = turnEvents(t.events, end, t.from)[0]._seq;
+    if (t.joined === null || first > t.joined) return null;
+    return t.events.findLast((e) => isTurnEnd(e) && e._seq < first)?.endedAt ?? 0;
+  }
+
   /** Applies a plan's surface block. `evaluate` waits for `t.applying`. */
   function applyPlan(t, ev, endedAt) {
     const blocks = readBlocks(ev.plan);
@@ -212,6 +225,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
       if (problems.length) tell(t.name, problems);
       update(t.name, (st) => {
         remember(st, key);
+        if (done && endedAt === null) st.wroteAt = Date.now();
         if (done && !(endedAt !== null && st.sent && endedAt < st.sent.at)) conductorSpoke(st);
         if (Object.keys(plans).length) st.plan = { toolUseId: ev.toolUseId, items: plans, text: ev.plan ?? '' };
       });
@@ -230,13 +244,36 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
   }
 
-  function questionProblem(st, surface, t, row, events, ref, seenHash) {
+  function questionProblem(st, surface, t, row, events, ref, seen) {
     const item = surface.items[itemOf(ref)];
     const data = item && !item.gap && questionsOf(itemOf(ref), item)[ref];
     if (!data) return 'This question is no longer on the surface.';
-    if (seenHash !== undefined && questionHash(data) !== seenHash) return `The question "${data.prompt}" changed after you answered it.`;
+    if (seen !== undefined && seenAt(shown(surface.name, itemOf(ref), item), itemOf(ref), ref) !== seen) return `The question "${data.prompt}" changed after you answered it.`;
     if (st.answered?.[ref] === item.stamp) return `The question "${data.prompt}" was already answered.`;
     return stateOf(st, surface, t, row, events, ref, data.prompt).problem;
+  }
+
+  /**
+   * What the user acts on must be what they looked at. `drawn` is the version of each item that was on their screen when
+   * they pressed; an answer, tick or field also names the version of its own element that it was made on (`seen`).
+   * Words that were typed are not checked: they name what they were written under.
+   */
+  function unseenProblems(surface, { plan, answers, ticks, fields }, drawn) {
+    const out = new Set();
+    const title = (name) => surface.items[name]?.title ?? name;
+    const check = (name) => {
+      const item = surface.items[name];
+      if (item && drawn?.[name] !== shown(surface.name, name, item).key) out.add(`"${title(name)}" has a newer version than the one that was on your screen. Look at that first.`);
+      return item;
+    };
+    if (plan) check(itemOf(String(plan.item)));
+    for (const a of answers) check(itemOf(String(a.ref)));
+    for (const d of [...ticks, ...fields.filter((f) => !f.typed)]) {
+      const name = String(d.item ?? itemOf(String(d.ref))); const item = check(name); const label = d.rows ? d.rows.join(', ') : d.label ?? d.ref;
+      if (!item || item.gap) out.add(`What you filled in at "${label}" belongs to something that is no longer on the surface.`);
+      else if (seenAt(shown(surface.name, name, item), name, String(d.ref), d.ids) !== d.seen) out.add(`What you filled in at "${label}" was for an earlier version of it. Check it again.`);
+    }
+    return [...out];
   }
 
   const stateOf = (st, surface, t, row, events, ref, prompt) => askState({ surface: surface.name, name: itemOf(ref), item: surface.items[itemOf(ref)], prompt }, { events, from: t.from, row, letGo: st.letGo, slack: graceMs });
@@ -261,7 +298,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     const refs = openQuestions(t, st, surface).map(([ref]) => ref).filter((ref) => {
       const name = itemOf(ref); const item = surface.items[name];
       if (stamps && stamps[name] !== left[name] && stamps[name] !== t.base[name]) return true;
-      return writtenAfter({ surface: t.name, name, item }, events, start) || (item.own && !!before && item.mtime > before + graceMs && item.mtime <= end.endedAt + graceMs);
+      return writtenAfter({ surface: t.name, name, item }, events, start) || (item.own && (before ? item.mtime > before + graceMs : joinedIn(t, end) !== null) && item.mtime <= end.endedAt + graceMs);
     });
     const after = lastSaid(events);
     if (refs.length && after === lastSaid(t.events)) st.asked = { after, refs: [...new Set([...(st.asked?.after === after ? st.asked.refs : []), ...refs])] };
@@ -299,9 +336,10 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     const started = () => t.events.some((e) => e._seq > end._seq && startsTurn(e));
     const stamps = started() ? endStamps : stampsOf(t);
     const turn = readTurn(t.events, end, t.from);
-    const updated = t.touched || !sameStamps(t.base, stamps);
     const st = store.state(t.name);
-    const noChange = t.base.said !== stamps.said;
+    const since = joinedIn(t, end); const inTurn = (at) => since !== null && at > since;
+    const updated = t.touched || !sameStamps(t.base, stamps) || inTurn(st.wroteAt);
+    const noChange = t.base.said !== stamps.said || inTurn(st.saidAt);
     if (updated || noChange) conductorSpoke(st, updated);
     const surface = store.read(t.name);
     // cc says whether a tool's ask still waits: one that was settled within its own turn needs no reminder.
@@ -409,8 +447,9 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     };
     const check = ({ row, events }) => {
       const st = store.state(s); const surface = store.read(s);
-      const problems = answers.map((a) => questionProblem(st, surface, t, row, events, String(a.ref), a.hash)).filter(Boolean);
+      const problems = answers.map((a) => questionProblem(st, surface, t, row, events, String(a.ref), a.seen ?? null)).filter(Boolean);
       if (plan) { const p = planProblem(st, surface, row, events, plan); if (p) problems.unshift(p); }
+      problems.push(...unseenProblems(surface, { ...rest, plan, answers }, body.drawn));
       if (problems.length) throw refusal('STALE', `Nothing was sent. ${[...new Set(problems)].join(' ')} What you wrote is still here.`);
       return surface;
     };
@@ -458,6 +497,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
         (st.answered ??= {})[a.ref] = surface.items[itemOf(a.ref)].stamp;
         (st.said ??= {})[a.ref] = [...a.labels, ...(a.other ? [a.other] : [])].join(', ') + (a.note ? ` (${a.note})` : '');
       }
+      if (plan && st.plan?.toolUseId === plan.toolUseId) st.plan.decided = plan.action;
       // Any message from the user settles the AskUserQuestion in cc; a choice it left unanswered stays open.
       if (ask) st.letGo = ask.toolUseId;
       for (const ref of Object.keys(st.answered ?? {})) if (!items[itemOf(ref)]) { delete st.answered[ref]; delete st.said?.[ref]; }
@@ -472,17 +512,23 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
   }
 
   // ── For the page ──
+  /** What a finished surface says of its plan and questions: `{plan, answered}`. */
+  function howItEnded(s) {
+    const st = store.state(s); const t = tracked.get(s);
+    if (!t?.live) return { plan: ENDS[st.plan?.decided] ?? null, answered: [] };
+    return { plan: ENDS[st.plan && (st.plan.decided ?? decisionOn(t.events, st.plan.toolUseId))] ?? null, answered: Object.entries(view(s).questions).filter(([, q]) => q.answered).map(([ref]) => ref) };
+  }
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const events = t?.events ?? [];
-    const questions = {};
+    const done = finished(s); const questions = {};
     for (const [ref, d] of allQuestions(surface)) {
       const here = st.answered?.[ref] === surface.items[itemOf(ref)].stamp;
       const chat = !here && t?.live ? stateOf(st, surface, t, row, events, ref, d.prompt) : null;
-      questions[ref] = { hash: questionHash(d), answered: here || !!chat?.answered, said: here ? st.said?.[ref] ?? null : null, problem: here ? `The question "${d.prompt}" was already answered.` : chat?.problem ?? null };
+      if (done) { questions[ref] = { answered: here || !!st.ended?.answered?.includes(ref), said: here ? st.said?.[ref] ?? null : null, problem: null }; continue; }
+      questions[ref] = { answered: here || !!chat?.answered, said: here ? st.said?.[ref] ?? null : null, problem: here ? `The question "${d.prompt}" was already answered.` : chat?.problem ?? null };
     }
     const plans = {};
-    for (const item of Object.keys(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, problem: t?.live ? planProblem(st, surface, row, events, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
-    const done = finished(s);
+    for (const item of Object.keys(st.plan?.items ?? {})) plans[item] = { toolUseId: st.plan.toolUseId, text: st.plan.text, ended: done ? st.ended?.plan ?? null : null, problem: done ? null : t?.live ? planProblem(st, surface, row, events, { toolUseId: st.plan.toolUseId, item }) : 'Connecting to the conductor.' };
     const problem = done ? null
       : !link.isOpen() ? 'Reconnecting to code-conductor.'
       : !t ? (st.openedAt ? 'Another surface is following this session.' : null)
@@ -492,7 +538,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
       name: s, title: surface.title, session: surface.session, order: surface.order,
       items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
       questions, plans, finished: done, proposals: store.proposals(s).map((p) => proposalView(s, p)), problem, css: updates.ready(s),
-      sent: st.sent ?? null, notice: st.notice ? { message: st.notice.message } : null,
+      sent: done ? null : st.sent ?? null, notice: st.notice ? { message: st.notice.message } : null,
     };
   }
   /** A template's example items are drawn as the parts of one page. */
@@ -520,7 +566,7 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
     /** The surface this session works on now, or null. */
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
     /** The conductor called the tool: it wrote something, or said that nothing needs to change. */
-    spoke(s, { updated }) { update(s, (st) => { if (!updated) st.saidAt = Math.max(Date.now(), (st.saidAt ?? 0) + 1); conductorSpoke(st, updated); }); },
+    spoke(s, { updated }) { update(s, (st) => { if (updated) st.wroteAt = Date.now(); else st.saidAt = Math.max(Date.now(), (st.saidAt ?? 0) + 1); conductorSpoke(st, updated); }); },
     takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
     waitsForUser(s) { const t = tracked.get(s); return !!t?.row && t.row.status === 'idle' && shownAskWaits(t, t.row); },
     async open(s) {
@@ -534,7 +580,8 @@ export function createSurfaces({ store, updates, link, ccUrl, graceMs = 800 }) {
       const { session } = store.meta(s);
       const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
       if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
-      update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });
+      const ended = done ? howItEnded(s) : null; // while the session's events are still at hand
+      update(s, (st) => { st.finishedFor = done ? session : null; if (done) st.ended = ended; else { st.openedAt = Date.now(); delete st.ended; } st.notice = null; });
       await refreshSoon(); await refreshSoon();
     },
     start() { link.start(); },

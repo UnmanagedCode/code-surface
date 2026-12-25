@@ -39,7 +39,8 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   if (!given) for (const old of fs.readdirSync(path.dirname(cacheDir))) if (old !== build) fs.rmSync(path.join(path.dirname(cacheDir), old), { recursive: true, force: true });
 
   const clients = new Map(); // response → {surface, page, visible, clean, last}
-  const pages = { isOpen: (s) => [...clients.values()].some((c) => c.surface === s), isVisible: (s) => [...clients.values()].some((c) => c.surface === s && c.visible) };
+  const pages = { isOpen: (s) => [...clients.values()].some((c) => c.surface === s), isVisible: (s) => [...clients.values()].some((c) => c.surface === s && c.visible),
+    isAway: (s, page) => [...clients.values()].some((c) => c.surface === s && c.page === page && !c.visible) };
   const cc = createCc(ccUrl);
   let files; // reads what the store's items name, and so needs the store
   const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null });

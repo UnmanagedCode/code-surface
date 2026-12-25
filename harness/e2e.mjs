@@ -1,5 +1,6 @@
 // The acting paths against a real code-conductor with the fake CLI, in a real browser, inside cc's own frames.
 // usage: npm run e2e -- <code-conductor checkout> <code-artifact checkout> [screenshot directory]
+// E2E_PART=1/2 and E2E_PART=2/2 run the two halves, each on its own scratch cc, so they can run side by side.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,7 +56,10 @@ try {
     assert.equal(res.code, 'STALE'); assert.match(res.error, /already answered/);
     assert.deepEqual(inbox(from), []);
   };
-  const step = async (name, fn) => { await fn(); passed.push(name); console.log('ok -', name); };
+  // A step may use a surface that an earlier step of its own half made, never one of the other half.
+  let half = 1;
+  const [part] = (process.env.E2E_PART ?? '').split('/');
+  const step = async (name, fn) => { if (part && Number(part) !== half) return; await fn(); passed.push(name); console.log('ok -', name); };
 
   await step('a plan-mode conductor: link creates the surface, the plan is drawn, sent back, re-planned and approved', async () => {
     const sid = await sidOf(await cc.conductor([
@@ -186,6 +190,7 @@ try {
     }
   });
 
+  half = 2;
   await step('after a restart of cc, the plan approved before it is not taken for the plan of the next turn', async () => {
     const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],
       ['user', [{ type: 'tool_result', tool_use_id: 'tu_plan', content: 'Delivered.' }]], ['user', 'I approve the plan. Please proceed with the implementation.'], ['assistant', [{ type: 'text', text: 'Started.' }]]],
@@ -221,6 +226,25 @@ try {
     }
   });
 
+  await step('a plain-text question is shown only by a choice of its own turn, with or without the no-change line', async () => {
+    const reminded = (from) => until('the reminder', () => inbox(from).find((x) => x.startsWith(MARKER)));
+    const tests = { ...store, data: { ...store.data, prompt: 'Which tests?' } };
+    const sid = await sidOf(await cc.conductor([
+      turn('OPEN', [block({ items: { t: tests } })]), turn('NOTE', ['I checked it, the reader is slow. Want me to rewrite it?']),
+      turn('LINE', ['Which store do you prefer, SQLite or files?\n\n[surface: no change]']),
+      turn('SHOW', [block({ items: { q: store } }), 'Which store?\n\n[surface: no change]']), turn('wake-callback', ['Noted.']), ...[1, 2].map(() => turn(MARKER, ['[surface: no change]']))])); // each is played once
+    const f = await open('text-demo', sid);
+    await f.say('OPEN'); await f.getByText('Which tests?').waitFor(); await idle(sid);
+    for (const say of ['NOTE please look at the reader', 'LINE']) {
+      const from = mark(); await f.say(say);
+      assert.match(await reminded(from), /ended on a question/); await idle(sid);
+    }
+    await f.say('SHOW'); await f.getByText('Which store?').first().waitFor(); await idle(sid);
+    const from = mark(); await chat(sid, '[[cc:wake-callback]] A worker finished its turn.');
+    await until('the wake-up', () => inbox(from).length); await idle(sid); await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(inbox(from).length, 1);
+  });
+
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
     const sid = await sidOf(await cc.conductor([turn('START', ['All done.']), turn(MARKER, ['Hm.']), turn('from the dialog', [`Hi.\n${block({ items: { c: compare, q: store } })}`])]));
     const f = await open('quiet-demo', sid, { width: 390, height: 844 });
@@ -246,12 +270,12 @@ try {
   await step('a component written for one surface is used by name on a second', async () => {
     fs.mkdirSync(path.join(cc.surfaces, '_components'), { recursive: true });
     fs.writeFileSync(path.join(cc.surfaces, '_components/gauge.js'), "import { html } from '../surface.js';\nexport default ({ data }) => html`<p>Gauge at ${data.value}</p>`;");
-    for (const [name, value] of [['quiet-demo', 1], ['ask-demo', 2]]) {
+    for (const [name, value] of [['quiet-demo', 1], ['text-demo', 2]]) {
       fs.writeFileSync(path.join(cc.surfaces, name, 'g.json'), JSON.stringify({ kind: 'gauge', version: 1, data: { value } }));
       const { session } = JSON.parse(fs.readFileSync(path.join(cc.surfaces, name, 'surface.json'), 'utf8'));
       const f = await open(name, session);
       await f.getByText(`Gauge at ${value}`).waitFor();
-      if (name === 'ask-demo') { fs.writeFileSync(path.join(cc.surfaces, name, 'c.json'), JSON.stringify(compare)); await f.getByText('JSON files').waitFor(); await shot('ask-desktop'); }
+      if (name === 'text-demo') { fs.writeFileSync(path.join(cc.surfaces, name, 'c.json'), JSON.stringify(compare)); await f.getByText('JSON files').waitFor(); await shot('ask-desktop'); }
     }
   });
 
@@ -259,7 +283,7 @@ try {
     const f = page.frames().find((x) => x.url().includes(`/app/${app}/`) && x !== page.mainFrame());
     await cc.stopApp(app); await f.getByText('Reconnecting…').waitFor();
     await cc.startApp(app); await f.getByText('Reconnecting…').waitFor({ state: 'detached', timeout: 15000 });
-    fs.writeFileSync(path.join(cc.surfaces, 'ask-demo', 'g.json'), JSON.stringify({ kind: 'gauge', version: 1, data: { value: 3 } }));
+    fs.writeFileSync(path.join(cc.surfaces, 'text-demo', 'g.json'), JSON.stringify({ kind: 'gauge', version: 1, data: { value: 3 } }));
     await f.getByText('Gauge at 3').waitFor();
   });
   console.log(`${passed.length} passed`);

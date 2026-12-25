@@ -27,7 +27,9 @@ button.quiet, button.link { border: 0; background: none; color: var(--muted-fore
 button.link { color: inherit; }
 :focus-visible { outline: 3px solid var(--ring); outline-offset: 1px; }
 textarea, input[type=text] { width: 100%; background: var(--background); border: 1px solid var(--input); border-radius: .55rem; padding: .45rem .6rem; resize: vertical; }
-.comment-btn { float: right; margin: -.35rem 0 .35rem .3rem; border: 0; background: none; padding: .2rem .4rem; min-height: 2.2rem; opacity: .45; }
+/* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
+.free { isolation: isolate; } /* its z-indexes count only inside it */
+.comment-btn { position: relative; z-index: 1; float: right; margin: -.35rem 0 .35rem .3rem; border: 0; background: none; padding: .2rem .4rem; min-height: 2.2rem; opacity: .45; }
 .comment-btn.inline { float: none; margin: 0; } .comment-btn:hover, .comment-btn:focus-visible, .comment-btn.on { opacity: 1; }
 .comment-box { clear: both; margin-top: .5rem; }
 .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; } .md.small { font-size: .9rem; color: var(--muted-foreground); }

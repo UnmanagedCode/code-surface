@@ -284,12 +284,13 @@ test('no comment button covers anything, in every layout, at both widths, for sh
     const rows = { tick: true, columns: [{ id: 'name', label: w.slice(0, 40) }, { id: 'days', label: 'Days' }], rows: [{ id: 'x', name: w, days: 3 }] };
     const options = [{ id: 'a', title: w, summary: w, recommended: true, pros: [w] }, { id: 'b', title: w }];
     const steps = [{ id: 'a', title: w, detail: w, verified: true, basis: w }, { id: 'b', title: w }];
-    const leaves = [['text', md], ['choice', ask], ['table', rows], ['comment', { prompt: w }], ['html', { html: `<p>${w}</p>` }], ['session-dialog', { label: 'Open' }], ['image', { src: `data:image/png;base64,${PNG.toString('base64')}`, caption: w }], ['diagram', { mermaid: 'graph LR; A-->B', caption: w }]];
-    const parts = leaves.map(([kind, data]) => ({ id: `p-${kind}`, kind, ...t1, data }));
+    const leaves = [['text', md], ['choice', ask], ['table', rows], ['comment', { prompt: w }], ['html', { html: `<p>${w}</p>` }], ['session-dialog', { label: 'Open' }],
+      ['html', { html: `<div style="position:relative;background:#eee;padding:8px">${w}</div>` }, 'relative'], ['html', { html: `<header style="position:sticky;top:0;z-index:10;background:#fde">${w}</header>` }, 'sticky'], ['image', { src: `data:image/png;base64,${PNG.toString('base64')}`, caption: w }], ['diagram', { mermaid: 'graph LR; A-->B', caption: w }]];
+    const parts = leaves.map(([kind, data, also = '']) => ({ id: `p-${kind}${also}`, kind, ...t1, data }));
     const layouts = [['idea', { pitch: w, sections: [{ id: 's', title: w, text: w, status: 'open' }], parts }], ['compare', { options, parts }], ['plan', { summary: w, items: steps, parts }], ['page', { parts }]];
     const nested = ['page', { parts: layouts.map(([kind, data]) => ({ id: `n-${kind}`, kind, ...t1, data })) }];
-    for (const [kind, data] of [...leaves, ...layouts, nested]) {
-      const name = `${size}-${title ? 'titled' : 'untitled'}-${kind}${data === nested[1] ? '-nested' : ''}`;
+    for (const [kind, data, also = ''] of [...leaves, ...layouts, nested]) {
+      const name = `${size}-${title ? 'titled' : 'untitled'}-${kind}${also}${data === nested[1] ? '-nested' : ''}`;
       names.push(name); r.write(`${name}.json`, { kind, version: 1, ...t1, data });
     }
   }
@@ -320,5 +321,34 @@ test('no comment button covers anything, in every layout, at both widths, for sh
     });
     assert.ok(buttons > names.length, 'the buttons are there');
     assert.deepEqual(bad, [], `${width} px: ${bad.length}`);
+  }
+});
+
+// Invariant: a tap on a comment button reaches it, whatever a part holds, and the page's own layers stay above it.
+test('positioned free HTML takes no tap from a comment button, and the page\'s own layers cover the buttons', async (t) => {
+  const free = (style) => ({ kind: 'html', version: 1, data: { html: `<div style="${style};background:#eee;padding:8px">A banner</div>` } });
+  const r = await rig(t, { files: { 'a.json': free('position:relative'), 'b.json': free('position:sticky;top:0;z-index:10'), 'c.json': { kind: 'page', version: 1, data: { parts: [{ id: 'x', ...free('position:relative;z-index:99') }] } }, ...Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`t${i}.json`, text('Filler')])) } });
+  for (const width of [1280, 390]) {
+    const page = await openPage(t, r, { width });
+    await page.getByText('A banner').nth(2).waitFor();
+    const missed = await page.evaluate(() => [...document.querySelectorAll('.comment-btn')].flatMap((b) => {
+      b.scrollIntoView({ block: 'center' }); const q = b.getBoundingClientRect();
+      return [[0.5, 0.5], [0.15, 0.2], [0.85, 0.2], [0.15, 0.8], [0.85, 0.8]].filter(([x, y]) => document.elementFromPoint(q.left + q.width * x, q.top + q.height * y) !== b).map(() => b.parentElement.dataset.ref);
+    }));
+    assert.deepEqual(missed, [], `${width} px`);
+    // The box that point mode opens and the session panel, laid over the buttons.
+    await page.getByRole('button', { name: '💬 Point' }).click();
+    await page.getByText('Filler').last().click();
+    await page.getByRole('button', { name: 'Session', exact: true }).click();
+    for (const layer of ['.pointed', '.dialog']) {
+      const over = await page.evaluate((sel) => {
+        const box = document.querySelector(sel); box.style.cssText = 'inset: 0; width: 100%; height: 100%; transform: none;';
+        const wrong = [...document.querySelectorAll('.comment-btn')].filter((b) => { const q = b.getBoundingClientRect(); const e = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return e && b.contains(e); }).length;
+        return wrong;
+      }, layer);
+      assert.equal(over, 0, `${layer} at ${width} px`);
+    }
+    const bars = await page.evaluate(() => { document.querySelectorAll('.pointed, .dialog').forEach((e) => { e.style.display = 'none'; }); const m = document.querySelector('main'); let wrong = 0; for (let y = 0; y <= m.scrollHeight; y += 7) { m.scrollTop = y; for (const b of document.querySelectorAll('.comment-btn')) { const q = b.getBoundingClientRect(); for (const s of ['.top', '.composer']) { const c = document.querySelector(s).getBoundingClientRect(); const py = Math.max(q.top, c.top) + 2; if (py < Math.min(q.bottom, c.bottom) - 2 && b.contains(document.elementFromPoint(q.left + q.width / 2, py))) wrong++; } } } return wrong; });
+    assert.equal(bars, 0, `the bars at ${width} px`);
   }
 });

@@ -1,0 +1,108 @@
+// Which asks count as shown on the surface, and so draw no reminder.
+import assert from 'node:assert/strict';
+import test, { describe } from 'node:test';
+import { approvedLongAgo, block, choice, plan, restart, rig, settle, until } from './rig.mjs';
+
+// Rule: a turn that ends on an ask gets the reminder exactly when the surface does not show that ask. A plan is shown by
+// its own block, an AskUserQuestion by an open choice with its words, a plain-text question only by an open choice that the
+// same turn put up. The no-change line, other open choices and restarts of cc change nothing about that. While a shown ask
+// is not settled, later turns draw nothing; once it is, the ordinary rules apply.
+const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };
+const LINE = '\n\n[surface: no change]';
+const ASKS = {
+  plan: (r, line, shown) => { r.cc.plan(shown === 'by this turn' ? block({ items: { p: plan() } }) : '# No block'); if (line) r.cc.say(LINE); },
+  question: (r, line) => { r.cc.ask([STORE]); if (line) r.cc.say(LINE); },
+  'plain text': (r, line) => r.cc.say(`Which store?${line ? LINE : ''}`),
+};
+const SHOWN = { plan: ['by this turn'], question: ['by this turn', 'by an earlier turn'], 'plain text': ['by this turn'] };
+describe('an ask is reminded exactly when the surface does not show it', { concurrency: 8 }, () => {
+  for (const kind of Object.keys(ASKS)) for (const put of ['by this turn', 'by an earlier turn', 'not at all']) for (const line of [false, true]) for (const cc of ['runs on', 'restarted before the turn', 'restarts after the turn']) {
+    if (kind === 'plan' && put === 'by an earlier turn') continue;
+    test(`${kind}, put up ${put}${line ? ', with the no-change line' : ''}; cc ${cc}`, async (t) => {
+      const r = await rig(t);
+      r.cc.turn(() => r.write('other.json', choice('Which tests?')), ...(put === 'by an earlier turn' ? [() => r.write('q.json', choice())] : [])); await settle();
+      if (cc === 'restarted before the turn') { approvedLongAgo(r); await settle(); await restart(r); }
+      r.cc.frames.length = 0;
+      r.cc.echo('please look at the reader');
+      r.cc.turn(...(kind !== 'plan' && put === 'by this turn' ? [() => r.write('q.json', choice())] : []), () => ASKS[kind](r, line, put));
+      if (!SHOWN[kind].includes(put)) {
+        await until('the reminder', () => r.cc.prompts().length);
+        assert.match(r.cc.prompts()[0], new RegExp(`ended on a ${kind === 'plan' ? 'plan' : 'question'} that`));
+        return;
+      }
+      await settle();
+      if (cc === 'restarts after the turn') await restart(r);
+      r.cc.wake('Noted.'); await settle();
+      r.cc.wake('Noted.'); await settle();
+      assert.deepEqual(r.cc.prompts(), [], 'nothing while it is open');
+      r.cc.echo('never mind'); r.cc.say('Fine.'); r.cc.end();
+      await until('the reminder once it is settled', () => r.cc.prompts().length);
+      assert.match(r.cc.prompts()[0], /ended without updating/);
+    });
+  }
+});
+
+test('a plain-text question is not shown by an unrelated choice that was open before it', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(block({ items: { q: choice('Which tests?') } }), 'It is on the surface.'); await settle();
+  assert.equal((await r.submit({ text: 'please look at the reader' })).ok, true);
+  r.cc.say('I checked it, the reader is slow. Want me to rewrite it?'); r.cc.end();
+  await until('the reminder', () => r.cc.prompts().length === 2);
+  assert.match(r.cc.prompts()[1], /ended on a question/);
+});
+
+test('answering the choice of a plain-text question settles it, and an answered one shows nothing', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => r.write('q.json', choice()), 'Which store?'); await settle();
+  r.cc.wake('Noted.'); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+  assert.equal((await r.submit({ answers: [{ ref: 'q', hash: r.hash('q'), picks: ['files'] }] })).ok, true);
+  r.cc.end();
+  await until('the reminder', () => r.cc.prompts().length === 2);
+  assert.match(r.cc.prompts()[1], /ended without updating/);
+});
+
+test('"let me know" with a choice of the same turn waits like a question; without one it is no question', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(block({ items: { q: choice() } }), 'Let me know if anything is unclear.'); await settle();
+  r.cc.wake('Noted.'); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+  r.cc.echo('thanks'); r.cc.say('Let me know.\n\n[surface: no change]'); r.cc.end(); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+});
+
+test('a plain-text question shown while the app was stopped, or by a file elsewhere that the turn named, counts as shown', async (t) => {
+  const r = await rig(t);
+  await r.app.close();
+  r.cc.turn(block({ items: { q: choice() } }), 'Which store?');
+  await r.boot(); await settle();
+  r.cc.wake('Noted.'); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+  r.cc.echo('go on');
+  r.write('../../../w.json', choice('Which colour?'));
+  r.cc.turn(() => r.write('surface.json', { session: 'sess1', files: { w: 'w.json' } }), 'Which colour?'); await settle();
+  r.cc.wake('Noted.'); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+});
+
+test('a question in plain text after the user settled a plan within the same turn is judged by itself', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => r.cc.plan('# Unshown'), () => r.cc.echo('go ahead'), 'Shall I start with the reader?');
+  await until('the reminder', () => r.cc.prompts().length);
+  assert.match(r.cc.prompts()[0], /ended on a question/);
+});
+
+test('turns that follow each other at once are told apart', async (t) => {
+  const r = await rig(t);
+  r.cc.turn(() => r.write('q.json', choice('Which tests?')));
+  r.cc.echo('please look at the reader'); r.cc.say('Want me to rewrite it?'); r.cc.end();
+  await until('the reminder', () => r.cc.prompts().length);
+  assert.match(r.cc.prompts()[0], /ended on a question/);
+  r.cc.end(); await settle();
+  r.cc.frames.length = 0;
+  r.cc.echo('which?');
+  r.cc.turn(() => r.write('s.json', choice()), 'Which store?');
+  r.cc.wake('Noted.'); await settle();
+  r.cc.wake('Noted.'); await settle();
+  assert.deepEqual(r.cc.prompts(), []);
+});

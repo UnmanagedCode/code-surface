@@ -1,10 +1,10 @@
 // The core: follows each open surface's session, applies its blocks, reminds it, and sends the user's submits.
 import { EventEmitter } from 'node:events';
 import { NAME_RE, parseMarkdown } from './blocks.js';
-import { askFor, askState, matters, pendingAsk, pendingPlan } from './asks.js';
+import { askFor, askState, matters, pendingAsk, pendingPlan, writtenAfter } from './asks.js';
 import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
 import { hash, plansOf, questionsOf } from './store.js';
-import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, MARKER, messageText, readTurn, startsTurn, whyStale } from './turns.js';
+import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, isUserMessage, MARKER, messageText, readTurn, startsTurn, turnEvents, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
@@ -50,7 +50,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     for (const [sid, name] of bySession) {
       const row = rowOf(sid);
       let t = tracked.get(name);
-      if (!t) { t = { name, sid, row: null, instId: null, events: [], lastSeq: -1, from: 0, history: null, live: false, base: store.ownStamps(name), touched: false, blockError: null, timer: null, seenStamps: store.ownStamps(name) }; tracked.set(name, t); }
+      if (!t) { t = { name, sid, row: null, instId: null, events: [], lastSeq: -1, from: 0, history: null, live: false, base: store.ownStamps(name), left: store.ownStamps(name), touched: false, blockError: null, timer: null, seenStamps: store.ownStamps(name) }; tracked.set(name, t); }
       t.row = row;
       if (row && !row.conducted && (row.id !== t.instId || t.resubscribe)) {
         if (row.id !== t.instId) Object.assign(t, { instId: row.id, events: [], lastSeq: -1, from: 0, live: false });
@@ -109,8 +109,14 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (text) applyMarkdown(t, text, `${ev.msgId}:${ev.blockIdx}`, endedAt());
     if (isPlan(ev)) { applyMarkdown(t, ev.plan ?? '', `plan:${ev.toolUseId}`, endedAt(), ev); changed(t.name); }
     if (isQuestion(ev) || isEcho(ev)) changed(t.name);
+    if (!late && isUserMessage(ev) && store.state(t.name).asked) update(t.name, (st) => { st.asked = null; });
     // A turn that ended while nobody watched is a baseline, never a reason to remind.
-    if (isTurnEnd(ev) && watched) turnEnded(t, ev);
+    if (isTurnEnd(ev)) {
+      const stamps = watched ? store.ownStamps(t.name) : null;
+      // Noted here as well as in the check: a turn that follows at once takes the place of this one's check.
+      if (readTurn(t.events, ev, t.from).invites) update(t.name, (st) => noteTextAsk(t, st, store.read(t.name), ev, stamps, t.left));
+      if (watched) turnEnded(t, ev, stamps);
+    }
   }
 
   /**
@@ -195,24 +201,49 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const openQuestions = (t, st, surface) => allQuestions(surface)
     .filter(([ref]) => !questionProblem(st, surface, t, t.row, t.events, ref));
 
-  /** Whether cc waits on a plan or question that the surface shows. Any message from the app would settle it. */
+  const lastSaid = (events) => { const ev = events.findLast(isUserMessage); return ev ? hash(String(ev.text)) : null; };
+
+  /**
+   * The choices that show the plain-text question on which the turn `end` closes: those the turn itself put up and that are
+   * still open. Kept in `st.asked` with the user's last message, since the next one settles the question. `stamps` and `left`:
+   * the files as this turn and the one before it left them, when the app watched it.
+   */
+  function noteTextAsk(t, st, surface, end, stamps, left) {
+    const events = t.events.filter((e) => e._seq <= end._seq);
+    const start = turnEvents(events, end, t.from)[0]._seq - 1;
+    const before = events.findLast((e) => isTurnEnd(e) && e._seq <= start)?.endedAt;
+    const refs = openQuestions(t, st, surface).map(([ref]) => ref).filter((ref) => {
+      const name = itemOf(ref); const item = surface.items[name];
+      if (stamps && stamps[name] !== left[name] && stamps[name] !== t.base[name]) return true;
+      return writtenAfter({ surface: t.name, name, item }, events, start) || (item.own && !!before && item.mtime > before + graceMs && item.mtime <= end.endedAt + graceMs);
+    });
+    const after = lastSaid(events);
+    if (refs.length && after === lastSaid(t.events)) st.asked = { after, refs: [...new Set([...(st.asked?.after === after ? st.asked.refs : []), ...refs])] };
+    return refs;
+  }
+
+  /**
+   * Whether the conductor waits on a plan or question that the surface shows. Any message from the app would settle it.
+   * For a tool call cc says so. For a question in plain text the app's own record does: cc keeps no text and misses some.
+   */
   function shownAskWaits(t, row) {
     const st = store.state(t.name); const surface = store.read(t.name);
     if (row?.awaitingUser === 'plan') return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, surface, row, t.events, { toolUseId: st.plan.toolUseId, item }));
-    if (row?.awaitingUser !== 'question') return false;
     const open = openQuestions(t, st, surface);
-    const ask = pendingAsk(row, t.events);
-    return ask ? open.some(([, d]) => askFor(t.events, d.prompt) === ask) : open.length > 0;
+    if (row?.awaitingUserSource === 'tool') { const ask = pendingAsk(row, t.events); return !!ask && open.some(([, d]) => askFor(t.events, d.prompt) === ask); }
+    const said = lastSaid(t.events);
+    return !!st.asked && (said === null || said === st.asked.after) && open.some(([ref]) => st.asked.refs.includes(ref));
   }
 
   // ── The end of a turn ──
-  function turnEnded(t, end) {
-    const endStamps = store.ownStamps(t.name);
+  function turnEnded(t, end, endStamps) {
+    const { left } = t;
+    t.left = endStamps;
     clearTimeout(t.timer);
-    t.timer = setTimeout(() => { evaluate(t, end, endStamps).catch((e) => console.error('turn check failed:', e)); }, graceMs);
+    t.timer = setTimeout(() => { evaluate(t, end, endStamps, left).catch((e) => console.error('turn check failed:', e)); }, graceMs);
   }
 
-  async function evaluate(t, end, endStamps) {
+  async function evaluate(t, end, endStamps, left) {
     if (tracked.get(t.name) !== t) return;
     await refreshSoon();
     await t.history?.catch(() => {});
@@ -223,14 +254,15 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const st = store.state(t.name);
     if (updated || turn.noChange) conductorSpoke(st);
     const surface = store.read(t.name);
-    // cc says whether an ask still waits; one that was settled within its own turn needs no reminder.
-    const asks = (row) => ({ plan: turn.plan && pendingPlan(row, t.events) === turn.plan, question: turn.question && pendingAsk(row, t.events) === turn.question, textAsk: turn.textAsk && !!row?.awaitingUser });
-    const waiting = asks(t.row);
+    // cc says whether a tool's ask still waits: one that was settled within its own turn needs no reminder.
+    const toolAsk = (row) => (turn.plan && pendingPlan(row, t.events) === turn.plan ? 'plan' : turn.question && pendingAsk(row, t.events) === turn.question ? 'question' : null);
+    const waiting = toolAsk(t.row);
+    const textShown = turn.invites && noteTextAsk(t, st, surface, end, stamps, left).length > 0;
     const askShown = turn.question && openQuestions(t, st, surface).some(([, d]) => askFor(t.events, d.prompt) === turn.question);
     const planShown = turn.plan && st.plan?.toolUseId === turn.plan.toolUseId;
-    const unshown = waiting.plan && !planShown ? 'plan'
-      : waiting.question && !askShown ? 'question'
-      : waiting.textAsk && !openQuestions(t, st, surface).length ? 'question' : null;
+    const unshown = waiting === 'plan' ? (planShown ? null : 'plan')
+      : waiting === 'question' ? (askShown ? null : 'question')
+      : turn.textAsk && !textShown ? 'question' : null;
     const problem = unshown ?? (!updated && !turn.noChange ? 'nothing' : null);
     const { blockError } = t;
     Object.assign(t, { base: stamps, touched: false, blockError: null });
@@ -247,7 +279,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       const row = rowOf(t.sid);
       if (tracked.get(t.name) !== t || store.state(t.name).closedFor === t.sid) return;
       if (!row || row.status !== 'idle' || started()) return;
-      if (shownAskWaits(t, row) || (unshown && !Object.values(asks(row)).some(Boolean))) return;
+      if (shownAskWaits(t, row) || (waiting && unshown && !toolAsk(row))) return;
       if (row.overageStoppedUnarmed || row.overageActive) return void giveUp(what);
       const text = [
         MARKER,

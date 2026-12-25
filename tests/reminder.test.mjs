@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MARKER } from '../src/turns.js';
-import { block, choice, plan, rig, settle, sleep, text, until } from './rig.mjs';
+import { approvedLongAgo, block, choice, plan, restart, rig, settle, sleep, text, until } from './rig.mjs';
 
 test('a turn with no update gets one reminder, marked as not from the user; a second silence gets the notice', async (t) => {
   const r = await rig(t);
@@ -121,16 +121,6 @@ test('an unreadable block is explained in the reminder', async (t) => {
 
 // Invariant: a turn holds only events after the previous turn's end and after replayed history, and an ask is
 // reminded only while cc still waits on it.
-const approvedLongAgo = (r) => {
-  r.cc.turn(() => r.cc.plan('# An old plan')); r.cc.echo('I approve the plan.'); r.cc.say('Working.'); r.cc.end();
-};
-/** cc restarts: the app follows the replayed history from its start. */
-async function restart(r) {
-  await r.app.close();
-  r.cc.replay();
-  await r.boot(); await settle();
-}
-
 test('after a restart of cc, a plan approved long ago is not taken for the plan of the next turn', async (t) => {
   const r = await rig(t);
   approvedLongAgo(r); await restart(r);

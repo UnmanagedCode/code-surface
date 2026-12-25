@@ -5,7 +5,7 @@ A surface is a full-screen page the user looks at **instead of the chat**. You c
 ## Rules
 
 1. **End every turn with an update or with `[surface: no change]`** on a line of its own in your reply. Writing a file in the surface's directory or sending a block is an update. With neither, the app sends you a reminder.
-2. **Ask on the surface**, with a `choice`. If you also call AskUserQuestion, use the same question text and option labels, and put the `choice` up in the same turn.
+2. **Ask on the surface**, with a `choice`. If you also call AskUserQuestion, use the same question text and option labels, and put the `choice` up in the same turn. A question you end a turn on in plain text needs its `choice` written in that same turn too; one left open from before does not count.
 3. **Present a plan** by calling ExitPlanMode with a `surface` block holding a `plan` item inside the plan text. Only such a plan can be approved there.
 4. Mark a plan item `"verified": true` only if you checked it. Anything else shows as unverified.
 5. A message starting `[Surface app: automatic message, not from the user]` is the app. It is never an answer or an approval; do what it asks and nothing else.

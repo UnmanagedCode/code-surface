@@ -6,6 +6,12 @@ export const MARKER = '[Surface app: automatic message, not from the user]';
 const top = (ev) => typeof ev?._seq === 'number' && !ev.parentToolUseId;
 export const isTurnEnd = (ev) => ev.kind === 'turn_end' && top(ev);
 export const isEcho = (ev) => ev.kind === 'user_echo' && top(ev) && !ev.cliInjected && !ev.skillLoad && !ev.compactSummary;
+// What code-conductor or the CLI writes into a session in the user's place (cc's shared/promptOrigin.ts, isInjectedUserTurn).
+const INJECTED = ['[[cc:', '--- FORWARDED WORKER OUTPUT (verbatim', 'Your context was just renewed (cleared) at your own request', 'Your conductor is asking you to renew your context now', '✅ CodeConductor has restarted successfully',
+  '⚠️ CodeConductor stopped unexpectedly', "⚠️ CodeConductor's restart was aborted", '/effort ', '<command-name>/clear</command-name>', '<command-name>/effort</command-name>', '<local-command-stdout>'];
+const injected = (text) => text === '/clear' || INJECTED.some((lead) => text.startsWith(lead)) || (text.startsWith('The rate-limit window has reset.') && !text.includes('\n\nWhile paused you queued '));
+/** A message that settles what the conductor asked, as opposed to a wake-up or a notice. */
+export const isUserMessage = (ev) => isEcho(ev) && !injected(String(ev.text ?? ''));
 export const isPlan = (ev) => ev.kind === 'plan_request' && top(ev);
 export const isQuestion = (ev) => ev.kind === 'user_question' && top(ev) && Array.isArray(ev.questions);
 /** Closes the history cc replays from disk after a restart. That history holds no turn ends. */
@@ -32,23 +38,25 @@ export function turnEvents(events, end, from = 0) {
 // a turn that ends "it is on the surface, let me know" asks nothing the surface fails to show.
 const CLOSERS = /[\s*_`)"']+$/;
 const OFFER = /\b(should i|shall i|want me to|would you like|do you want)\b/i;
-export function isTextAsk(text) {
-  const t = String(text ?? '').replace(CLOSERS, '');
-  if (!t) return false;
-  return t.endsWith('?') || OFFER.test(t.split(/\n[ \t]*\n/).at(-1));
-}
+const LET_ME_KNOW = /\blet me know\b/i;
+const closing = (text) => String(text ?? '').replace(CLOSERS, '').split(/\n[ \t]*\n/).at(-1);
+export const isTextAsk = (text) => closing(text).endsWith('?') || OFFER.test(closing(text));
 
 export function readTurn(events, end, from) {
   const evs = turnEvents(events, end, from);
   const texts = evs.map(messageText).filter(Boolean);
+  // A message from the user within the turn settles what was asked before it.
+  const since = evs.slice(evs.findLastIndex(isUserMessage) + 1).map(messageText).filter(Boolean);
   const plan = evs.findLast((ev) => isPlan(ev) && !ev.autoApproved) ?? null;
   const question = evs.findLast(isQuestion) ?? null;
   // The "no change" line may close the turn, so the ask is looked for in what is left without it.
-  const last = (texts.at(-1) ?? '').replace(/^\s*\[surface: no change\]\s*$/gim, '');
+  const last = (since.at(-1) ?? '').replace(/^\s*\[surface: no change\]\s*$/gim, '');
   return {
     noChange: texts.some((t) => parseMarkdown(t).noChange) || parseMarkdown(plan?.plan).noChange,
     plan, question,
-    textAsk: !plan && !question && isTextAsk(last),
+    textAsk: isTextAsk(last),
+    /** cc waits on these too, though the user misses nothing when the surface does not show them. */
+    invites: isTextAsk(last) || LET_ME_KNOW.test(closing(last)),
     reminded: evs.some((ev) => isEcho(ev) && String(ev.text).startsWith(MARKER)),
     failed: end.isError === true || (end.subtype && end.subtype !== 'success') || evs.some((ev) => ev.kind === 'system' && ev.subtype === 'soft_interrupted'),
   };

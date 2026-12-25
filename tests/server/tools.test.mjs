@@ -219,7 +219,8 @@ test('a stored component that no longer compiles, or is gone, is told when the p
     await r.stop(); if (source) fs.writeFileSync(file('components/Price', `${version}.tsx`), source);
     for (const f of [file('surface.json'), file('items/p.json')]) edit(f, (v) => { v.components = { Price: version }; });
     await r.boot(); const page = await fetch(`${r.url}api/events?s=demo&page=p`);
-    assert.match(await until('the problem', async () => (await r.quiet()).problems.join('\n')), says); await page.body.cancel();
+    const told = []; await until('the problem', async () => { told.push(...(await r.quiet()).problems); return told.length; }); await settle(); told.push(...(await r.quiet()).problems);
+    assert.equal(told.length, 1); assert.match(told[0], says); await page.body.cancel();
   }
 });
 

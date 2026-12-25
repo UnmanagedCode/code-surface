@@ -57,16 +57,18 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     c.last = data;
     res.write(`event: state\ndata: ${data}\n\n`);
   };
-  /** Its problems go to the conductor, who alone can do something about them. */
-  const prepare = async (s) => { const problems = await updates.prepare(s); if (problems.length) surfaces.tell(s, problems); surfaces.changed(s); };
   const preparing = new Set();
+  /** Makes what a page needs, once at a time. Problems go to the conductor, who alone can do something about them. */
+  const prepare = (s) => {
+    if (preparing.has(s)) return;
+    preparing.add(s);
+    updates.prepare(s).then((problems) => { if (problems.length) surfaces.tell(s, problems); preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+  };
   surfaces.bus.on('change', (s) => {
     if (!store.exists(s)) return;
     for (const [res, c] of clients) if (c.surface === s) push(res, c);
     // Which component versions are in use also changes when a proposal goes: that needs another stylesheet.
-    if (!pages.isOpen(s) || preparing.has(s) || !updates.sheetOf(s) || updates.ready(s)) return;
-    preparing.add(s);
-    prepare(s).then(() => { preparing.delete(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+    if (pages.isOpen(s) && updates.sheetOf(s) && !updates.ready(s)) prepare(s);
   });
 
   const app = express();
@@ -98,7 +100,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
     const c = { surface: s, page: String(req.query.page ?? ''), last: null, heard: Date.now() };
     clients.set(res, c);
     push(res, c);
-    prepare(s).catch((e) => console.error(`preparing ${s}:`, e.message));
+    prepare(s);
     follower.check(s).catch((e) => console.error(`files of ${s}:`, e.message));
     const ping = setInterval(() => { if (Date.now() - c.heard > goneMs) res.end(); else res.write(': ping\n\n'); }, Math.min(KEEPALIVE_MS, goneMs / 2));
     res.on('close', () => { clearInterval(ping); clients.delete(res); });

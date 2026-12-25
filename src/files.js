@@ -16,7 +16,7 @@ const READ = 'f=$1; [ -f "$f" ] || exit 3; n=$(wc -c < "$f") || exit 5; [ "$n" -
 const typeOf = (p) => (IMAGE.test(p) ? 'image' : /\.json$/i.test(p) ? 'json' : 'text');
 const label = (r) => (r.project ? `${r.path} in ${r.project}${r.worktree ? ` (${r.worktree})` : ''}` : r.path);
 /** Every file an item names: `[{ref, key}]`; without `key` the file holds the whole item. */
-export function refsOf(item) {
+function refsOf(item) {
   const out = [];
   eachPart('', item, (_, spec) => {
     if (spec.file) out.push({ ref: spec.file });

@@ -6,10 +6,7 @@ import { componentsIn, formProblems, hash, plansOf } from './items.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
 
-const NO_LIBRARY = { component: () => null };
-const NO_FILES = { read: async () => null, live: () => null, adopt() {} };
-
-export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, library = NO_LIBRARY }) {
+export function createUpdates({ store, workshop, cacheDir, files, library }) {
   const cached = (name, version, ext) => fs.existsSync(path.join(cacheDir, `${name}.${version}.${ext}`));
 
   /** The versions that draw this item: of each component its kinds name, and of those that these use. */
@@ -21,10 +18,10 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
   }
   /**
    * `change`: `{title, items, order, components, template}`, as in the tool; `remove` lists items as in a plan block.
-   * `lenient`: a field that a built-in kind does not know is ignored, not refused.
+   * `at`: when the conductor sent it.
    * Resolves to `{plans, notes}`: the addresses of the plans in it, and problems that did not stop it.
    */
-  async function apply(s, change, { at = Date.now(), lenient = false } = {}) {
+  async function apply(s, change, { at = Date.now() } = {}) {
     const problems = []; const notes = [];
     const meta = store.meta(s);
     const items = Object.entries({ ...Object.fromEntries((change.remove ?? []).map((n) => [n, null])), ...change.items });
@@ -90,7 +87,7 @@ export function createUpdates({ store, workshop, cacheDir, files = NO_FILES, lib
     const draw = redraw.filter((r) => !r.waiting);
     if (problems.length) throw refused(problems);
     if (draw.length || Object.keys(build).length) {
-      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: lenient || !!filledOf(r.name, r.item)?.whole })) });
+      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: !!filledOf(r.name, r.item)?.whole })) });
       problems.push(...tried.problems);
     }
     if (problems.length) throw refused(problems);

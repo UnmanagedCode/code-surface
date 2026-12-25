@@ -3,7 +3,10 @@ import { NAME_RE } from '../shared/names.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
-export function createTools({ store, surfaces, updates, library, linkOf, pages }) {
+/** An address that cc turns into its own, of a surface or of the list. */
+const linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}`;
+
+export function createTools({ store, surfaces, updates, library, pages }) {
   /** The caller's session, which must be a top-level conductor. */
   async function conductor(caller) {
     const sid = caller?.sessionId;

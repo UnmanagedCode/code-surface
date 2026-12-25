@@ -30,7 +30,7 @@ const csp = (importMap) => [
   "frame-ancestors 'self'", "base-uri 'none'", "form-action 'none'",
 ].join('; ');
 
-export async function startServer({ port, host = '127.0.0.1', ccUrl, mcpUrl, dataDir, graceMs, pollMs, goneMs = GONE_MS, now, workshop: given, linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}` }) {
+export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollMs, goneMs = GONE_MS, now, workshop: given }) {
   const built = fs.existsSync(path.join(NODE, 'about.json')) && fs.existsSync(path.join(DIST, 'index.html'));
   const { build, abouts } = built ? JSON.parse(fs.readFileSync(path.join(NODE, 'about.json'), 'utf8')) : { build: 'none', abouts: {} };
   const cacheDir = given?.cacheDir ?? path.join(dataDir, 'cache', build);
@@ -49,7 +49,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, mcpUrl, dat
   const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), cc, cacheDir, graceMs });
   library = createLibrary({ dataDir, shippedDir: path.join(HERE, 'library'), srcDir: path.join(HERE, 'frontend', 'src'), abouts, store, surfaces, updates, workshop, cc });
   const follower = createFollower({ store, files, updates, workshop, surfaces, pages, pollMs, now });
-  const tools = createTools({ store, surfaces, updates, library, linkOf, pages });
+  const tools = createTools({ store, surfaces, updates, library, pages });
 
   const push = (res, c) => {
     const data = JSON.stringify({ build, ...surfaces.view(c.surface) });
@@ -151,7 +151,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, mcpUrl, dat
     res.status(e.status ?? 500).json({ code: e.status ? 'INVALID' : 'ERROR', error: e.message });
   });
 
-  const server = await new Promise((resolve, reject) => { const x = app.listen(port, host, (e) => (e ? reject(e) : resolve(x))); });
+  const server = await new Promise((resolve, reject) => { const x = app.listen(port, '127.0.0.1', (e) => (e ? reject(e) : resolve(x))); });
   surfaces.start(); follower.start();
   return {
     port: server.address().port, surfaces, store, follower, files, workshop, tools,

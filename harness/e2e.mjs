@@ -1,7 +1,7 @@
 // The plugin inside a real code-conductor with the fake CLI, in a real browser and in cc's own frames.
 // usage: npm run e2e -- <code-conductor checkout> [screenshot directory]
-// CC_BASE_PATH=/some/path serves cc under a path. E2E_PART=1/2 and E2E_PART=2/2 run the two halves, each on its own
-// scratch cc, so they can run side by side.
+// CC_BASE_PATH=/some/path serves cc under a path. E2E_PART=2 runs only the steps after `part = 2`, on a scratch cc
+// of its own, so the parts can run side by side. E2E_ONLY=words runs the steps whose name holds them.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -86,10 +86,10 @@ try {
     assert.equal(res.code, 'STALE'); assert.match(res.error, /already answered/);
     assert.deepEqual(inbox(from), []);
   };
-  // A step may use a surface that an earlier step of its own half made, never one of the other half.
-  let half = 1;
-  const [part] = (process.env.E2E_PART ?? '').split('/');
-  const step = async (name, fn) => { if (part && Number(part) !== half) return; acts = []; await fn(); await sleep(150); await until('its turns to end', async () => (await cc.api('GET', '/api/instances')).every((r) => r.status !== 'turn')); await sleep(400); if (actError) throw actError; passed.push(name); console.log('ok -', name); };
+  // A step may use a surface that an earlier step of its own part made, never one of another part.
+  let part = 1;
+  const wanted = Number(process.env.E2E_PART ?? 0);
+  const step = async (name, fn) => { if (process.env.E2E_ONLY ? !name.includes(process.env.E2E_ONLY) : wanted && wanted !== part) return; acts = []; await fn(); await sleep(150); await until('its turns to end', async () => (await cc.api('GET', '/api/instances')).every((r) => r.status !== 'turn')); await sleep(400); if (actError) throw actError; passed.push(name); console.log('ok -', name); };
 
   await step('a plan-mode conductor: the plan is drawn, sent back, planned again and approved', async () => {
     const sid = await session('plan-demo', [
@@ -200,6 +200,7 @@ try {
     await refused(f, mark());
   });
 
+  part = 2;
   await step('an answer that left cc\'s snapshot, in a history read from disk, still counts; a skipped question stays open', async () => {
     const say = (t) => ['assistant', [{ type: 'text', text: t }]];
     const use = (id, name, input) => [['assistant', [{ type: 'tool_use', id, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: id, content: 'Delivered.' }]]];
@@ -268,17 +269,18 @@ try {
     await frame.getByText('From the list').click();
     const f = await ready(frame); await f.getByText('first').waitFor();
     await until('the address to name the surface', () => page.url().includes('s=list-demo'));
+    await f.getByLabel('Message to the conductor').fill('hello');
     await f.getByRole('button', { name: 'Finish' }).click();
     await f.getByText('This surface is finished').waitFor();
-    await f.getByLabel('Message to the conductor').fill('hello');
-    assert.ok(await f.getByRole('button', { name: 'Send', exact: true }).isDisabled());
+    await until('the message box to go', async () => await f.getByLabel('Message to the conductor').count() === 0);
     await assert.rejects(update(sid, { items: { a: text('late') } }), /finished/);
     await f.getByRole('button', { name: 'Reopen' }).click();
-    await until('Send to work again', () => f.getByRole('button', { name: 'Send', exact: true }).isEnabled());
-    await f.say('hello'); await f.getByText('second').waitFor();
+    await f.getByLabel('Message to the conductor').waitFor();
+    assert.equal(await f.getByLabel('Message to the conductor').inputValue(), 'hello', 'what was typed before Finish is still there');
+    await f.getByRole('button', { name: 'Send', exact: true }).click(); await f.getByText('second').waitFor();
   });
 
-  half = 2;
+  part = 3;
   await step('after a restart of cc, the plan approved before it is not taken for the plan of the next turn', async () => {
     const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],
       ['user', [{ type: 'tool_result', tool_use_id: 'tu_plan', content: 'Delivered.' }]], ['user', 'I approve the plan. Please proceed with the implementation.'], ['assistant', [{ type: 'text', text: 'Started.' }]]],
@@ -293,6 +295,85 @@ try {
     await f.say('QUIET');
     await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER)));
     assert.match(inbox(from).at(-1), /ended without updating/);
+  });
+
+  await step('an open plan and an open question outlive a restart of cc and a resume; one that a rewind takes away can no longer be decided', async () => {
+    const use = (id, name, input) => [['assistant', [{ type: 'tool_use', id, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: id, content: 'Delivered.' }]]];
+    const before = [['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]], ['user', 'START']];
+    const turns = [slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.']), slow('My answer', ['Good.']), turn('✅', ['Back.']), slow(MARKER, ['Sorry.'])];
+    const quiet = { 'I approve the plan': QUIET, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET };
+    const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block({ items: { plan: planItem('Add the schema') } }) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
+      question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByLabel('Files'), sent: /^Answer to "Which store\?": "Files"$/ } };
+    const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
+    const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
+    for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
+      const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines, turns), does: quiet });
+      let f = await open(name); if (what === 'question') await update(sid, { items: { q: store } });
+      await until(`the ${what} to be open`, () => c.button(f).isEnabled());
+      if (how === 'restarted') await cc.restart();
+      if (how === 'resumed') { await stop(sid); await f.getByText('The conductor session of this surface is not running').waitFor(); await resume(sid); }
+      if (how === 'rewound') {
+        await cc.api('POST', `/api/instances/${(await rowOf(sid)).id}/rewind`, { userMessageIndex: 1, text: 'START' }); await idle(sid);
+        if (what === 'plan') { await f.getByText("no longer in the conductor's session").waitFor(); assert.ok(await c.button(f).isDisabled()); console.log('   seen:', name, '→ Approve is off:', await f.locator('.warn').last().innerText()); continue; }
+        // The question itself is still on the surface, so it can be answered, in plain words.
+        const from = mark(); await c.button(f).click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
+        assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); console.log('   seen:', name, '→', inbox(from)[0]); continue;
+      }
+      await until('the session to be back', async () => (await rowOf(sid))?.awaitingUser === (what === 'plan' ? 'plan' : 'question'), 30000);
+      await until(`the ${what} to be open again on the same page`, async () => !(await f.getByText('Reconnecting').count()) && c.button(f).isEnabled(), 30000);
+      const from = mark(); await c.button(f).click(); if (what === 'question') await f.getByRole('button', { name: 'Send', exact: true }).click();
+      await until('the decision', () => inbox(from).some((x) => c.sent.test(x)));
+      assert.ok(!inbox(from).some((x) => x.startsWith(MARKER)), 'no reminder'); console.log('   seen:', name, '→', inbox(from).at(-1));
+      await idle(sid);
+    }
+  });
+
+  await step('a worker that calls a tool is refused, and the surface does not change', async () => {
+    const boss = await session('boss-demo', [turn('', ['ok'])], { first: { items: { a: text('mine') } } });
+    const spawned = await (await fetch(`${cc.url}/mcp/${boss}/tools/spawn_instance`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: 'code-surface', playbook: 'freeform', stage: 'freeform' }) })).json();
+    const worker = await until('the worker', async () => (await cc.api('GET', '/api/instances')).find((r) => r.conducted && r.sessionId), 8000).catch(() => { throw new Error(JSON.stringify(spawned)); });
+    for (const [tool, input] of [['update_surface', { surface: 'boss-demo', items: { a: text('theirs') } }], ['read_surface', { surface: 'boss-demo' }], ['search_library', {}], ['propose_save', { type: 'component', name: 'X', description: 'x' }]]) await assert.rejects(cc.tool(worker.sessionId, tool, input), (e) => { if (tool === 'update_surface') console.log('   seen:', e.message); return /conductor-only tool/.test(e.message); });
+    assert.match(JSON.stringify(await cc.tool(boss, 'read_surface', { items: ['a'] })), /mine/);
+  });
+
+  await step('a component that throws, one that loops and one that fails only on file data: the user goes on, and the conductor hears where', async () => {
+    fs.mkdirSync(path.join(cc.root, 'data'), { recursive: true }); execFileSync('git', ['init', '-q', path.join(cc.root, 'data')]); await cc.api('POST', '/api/projects/external', { name: 'data', path: path.join(cc.root, 'data') });
+    const file = path.join(cc.root, 'data/rows.json'); fs.writeFileSync(file, '[{"n":"one"}]');
+    const sid = await session('fail-demo', []); const f = await open('fail-demo');
+    const body = (effect, draw = '') => `import { useEffect } from 'react';\nexport default function Rows({ data }) {\n  useEffect(() => { ${effect} }, [data]);\n  return <p>rows: {data.rows.map((r) => r.n${draw}).join()}</p>;\n}`;
+    const send = (source) => update(sid, { components: { Rows: source } });
+    const problems = (v) => (v.structured ?? v).problems.join('\n');
+    assert.equal(problems(await update(sid, { items: { r: { kind: 'rows', files: { rows: { project: 'data', path: 'rows.json' } } }, q: store }, components: { Rows: body('') } })), '');
+    await f.getByText('rows: one').waitFor();
+    const thrown = problems(await send(body("throw new Error('broken on purpose');"))); assert.match(thrown, /Rows\.tsx:3.*broken on purpose/); console.log('   seen, throws:', thrown); await f.getByText('rows: one').waitFor();
+    const told = async (words) => until('the conductor to hear of it', async () => { const p = problems(await update(sid, QUIET)); return words.test(p) && p; });
+    // Data that the drawing cannot take: the workshop finds it, and the page keeps the content that worked.
+    await send(body('', '.toUpperCase()')); await f.getByText('rows: ONE').waitFor();
+    fs.writeFileSync(file, '[{"n":5}]'); console.log('   seen, bad file data:', await told(/toUpperCase/)); await f.getByText('rows: ONE').waitFor();
+    fs.writeFileSync(file, '[{"n":"two"}]'); await f.getByText('rows: TWO').waitFor();
+    // Data that only an effect cannot take: nothing but the page can find it.
+    await send(body("if (data.rows[0].n === 'bad') throw new Error('effect on data');")); await f.getByText('rows: two').waitFor();
+    fs.writeFileSync(file, '[{"n":"bad"}]'); console.log('   seen, bad data in an effect:', await told(/effect on data/)); await f.getByText('This part is not ready yet').waitFor();
+    fs.writeFileSync(file, '[{"n":"good"}]'); await f.getByText('rows: good').waitFor();
+    await f.getByLabel('Files').click(); assert.ok(await f.getByLabel('Files').isChecked(), 'the neighbour works');
+    const hung = problems(await send(body('for (;;) {}'))); console.log('   seen, loops:', hung); assert.match(hung, /did not finish drawing/); // this page is frozen now, as the user's would be
+    const again = await open('fail-demo'); await again.getByText('rows: good').waitFor();
+    await assert.rejects(send(body('for (;;) {}')), /gets another try/);
+  });
+
+  await step('a choice is made, changed, noted and sent with the keyboard alone', async () => {
+    const sid = await session('keys-demo', [slow('My answer', ['Noted.'])], { does: { 'My answer': QUIET }, first: { items: { q: store, m: { kind: 'choice', data: { prompt: 'Which tests?', multi: true, options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } } } } });
+    const f = await open('keys-demo'); const focused = () => f.evaluate(() => { const e = document.activeElement; return e.closest('label')?.innerText.split('\n')[0] || e.getAttribute('aria-label') || e.innerText; });
+    await f.getByRole('button', { name: 'Comment on q' }).focus();
+    const seen = []; const key = async (k) => { await page.keyboard.press(k); seen.push(`${k}: ${await focused()}`); };
+    await key('Tab'); await key('Space'); assert.ok(await f.getByLabel('SQLite').isChecked());
+    await key('ArrowDown'); assert.ok(await f.getByLabel('Files').isChecked() && !(await f.getByLabel('SQLite').isChecked()), 'an arrow moves the pick'); 
+    await key('Tab'); await key('Tab'); assert.equal(await focused(), 'Note on Which store?'); await page.keyboard.type('for now');
+    await f.getByLabel('Unit').focus(); await key('Space'); await key('Tab'); await key('Space'); await key('Space'); assert.ok(await f.getByLabel('Unit').isChecked() && !(await f.getByLabel('End to end').isChecked()));
+    const from = mark(); await f.getByLabel('Message to the conductor').focus(); await page.keyboard.press('Control+Enter');
+    await until('the answers', () => inbox(from).length); console.log('   seen:', seen.join(' | '), '→', inbox(from)[0]);
+    assert.match(inbox(from)[0], /\(q\): Files\. Note: for now[^]*\(m\): Unit$/);
+    assert.ok(sid);
   });
 
   await step("a worker's wake-up that ends without an update leaves a shown plan and a shown question pending, and both can be decided", async () => {
@@ -313,6 +394,7 @@ try {
     }
   });
 
+  part = 4;
   await step('a plain-text question is shown only by a choice of its own turn, whether or not the turn said that nothing changes', async () => {
     const tests = { ...store, data: { ...store.data, prompt: 'Which tests?' } };
     const sid = await session('text-demo', [slow('OPEN', ['Look there.']), turn('NOTE', ['I checked it, the reader is slow. Want me to rewrite it?']), slow('LINE', ['Which store do you prefer, SQLite or files?']),

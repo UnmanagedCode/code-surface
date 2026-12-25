@@ -80,11 +80,10 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
   };
   await before({ root, cc, iso });
   const logFile = path.join(root, 'cc.log');
-  const fd = fs.openSync(logFile, 'a');
   // env, bash and run-isolated.sh each exec the next, so child.pid is cc itself.
-  const child = spawn('env', ['-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'bash', path.join(cc, 'scripts/run-isolated.sh')],
-    { cwd: cc, env: {}, stdio: ['ignore', fd, fd] });
-  fs.closeSync(fd);
+  const launch = () => { const fd = fs.openSync(logFile, 'a'); try { return spawn('env', ['-i', ...Object.entries(env).map(([k, v]) => `${k}=${v}`), 'bash', path.join(cc, 'scripts/run-isolated.sh')],
+    { cwd: cc, env: {}, stdio: ['ignore', fd, fd] }); } finally { fs.closeSync(fd); } };
+  let child = launch();
   const url = `http://127.0.0.1:${port}${basePath}`;
 
   const api = async (method, p, body) => {
@@ -120,9 +119,20 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
     throw new Error(`${e.message}\n--- cc log ---\n${tail}`);
   }
 
+  /** Shuts cc down as its power menu does and boots it again on the same data: it brings its sessions back itself. */
+  async function restart() {
+    const old = child; const tree = descendants(old.pid);
+    await (await fetch(`${url}/api/admin/shutdown`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).text();
+    await until('cc to exit', () => old.exitCode !== null || old.signalCode !== null, 30000);
+    for (const p of tree) { try { process.kill(p, 'SIGKILL'); } catch { /* gone */ } }
+    child = launch();
+    await until('cc to answer again', async () => (await fetch(`${url}/`)).status === 200, 60000);
+    await api('POST', '/api/plugins/code-surface/start', {});
+  }
+
   const plugins = (action) => api('POST', `/api/plugins/code-surface/${action}`, {});
   return {
-    url, root, api, close, logFile, plugins,
+    url, root, api, close, restart, logFile, plugins,
     projects: path.join(iso, 'projects'),
     /** Where cc keeps the plugin's data. */
     dataDir: path.join(iso, 'projects/.code-conductor/plugins/data/code-surface'),

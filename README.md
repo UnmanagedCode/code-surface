@@ -4,7 +4,7 @@ A **surface** is one full-screen page shaped to a single job, on which the user 
 
 It is a cc plugin: a page (React), a backend (Node), four tools for conductor sessions, and a convention with a skill that tells a conductor how to use them.
 
-- This file: using it, installing it, moving a surface into it, testing it.
+- This file: using it, installing it, testing it.
 - [docs/architecture.md](docs/architecture.md): how it works, the rules it keeps, storage, limits.
 - [conventions/use-a-surface.md](conventions/use-a-surface.md): what a conductor reads, with examples of a plan block, a component and a library from the web.
 
@@ -56,24 +56,6 @@ Needs Node as in `engines` of [package.json](package.json), and network access f
 
 - A conductor session reads its tools, convention and skill when it is launched or resumed. One that is already running can call the tools from `run_code` meanwhile.
 - After updating: `npm install`, then restart the plugin in Settings → Plugins. Open pages reload themselves once no text field has the focus.
-
-## Move a surface kept as loose files
-
-`scripts/move-surface.mjs` copies a surface that is a directory with `surface.json` and one JSON file per item, with its order, answers, open plan and sent drafts.
-
-1. Enable the plugin once, so that its data directory exists.
-2. Stop the app that serves the surface now: two would each send reminders.
-3. ```sh
-   node scripts/move-surface.mjs --from <directory of the surface> --state <that app's state file for it> \
-     --data <projects root>/.code-conductor/plugins/data/code-surface
-   ```
-4. Open the surface from the list in cc.
-
-- It draws every item first. If one fails, or the plugin has a surface of that name, it says why and writes nothing.
-- It never changes the source. Pictures and files elsewhere are read from where they are, so keep the source directory while the surface shows them.
-- An answer or plan whose item was changed afterwards is not carried over; the output names it.
-- A field that its kind does not show is kept in the item; the output names it.
-- An item with an id that is not one word of letters, digits and `. _ : -` is refused; the output names it.
 
 ## Test
 

@@ -50,10 +50,10 @@ export function useLibrary<T = any>(url: string, options: Options = {}): { lib: 
     if (e?.state === 'ready') return undefined;
     if (!e || e.state === 'failed') { e = start(key, url, options, attempt); draw(); }
     const wait = gate?.wait();
-    e.done.then(async () => { await wait?.go(); if (on) draw(); wait?.done(); }, (err) => {
-      gate?.note(`${url} could not be loaded in the user's browser: ${err instanceof Error ? err.message : err}`);
-      if (on) draw();
-      wait?.done();
+    const arrived = async () => { await wait?.go(); if (on) draw(); wait?.done(); };
+    e.done.then(arrived, (err) => {
+      gate?.note(`${url} could not be loaded: ${err instanceof Error ? err.message : err}`);
+      return arrived(); // without the library it is still a drawing that works
     });
     return () => { on = false; };
   }, [key, attempt]);

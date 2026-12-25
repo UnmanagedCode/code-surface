@@ -1,3 +1,4 @@
+import { MessageSquare } from 'lucide-react';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ItemView } from '@/components/Item';
 import { Tag } from '@/components/Tag';
@@ -55,7 +56,7 @@ function Dialog({ session, close }: { session: string; close: () => void }) {
     <iframe className="w-full flex-1 border-0" title="Session" src={`../../?focus=${encodeURIComponent(session)}&in=surface`} /></aside>;
 }
 
-const promptOf = (ref: string) => document.querySelector(`[data-ref="${CSS.escape(ref)}"] legend`)?.textContent ?? ref;
+const promptOf = (ref: string) => document.querySelector(`[data-ref="${CSS.escape(ref)}"] [data-prompt]`)?.textContent ?? ref;
 function Composer({ point, setPoint, error, setError }: { point: boolean; setPoint: (v: boolean) => void; error: string | null; setError: (v: string | null) => void }) {
   const p = usePending();
   const s = useSurface((x) => ({ sent: x.sent, finished: x.finished }));
@@ -75,7 +76,7 @@ function Composer({ point, setPoint, error, setError }: { point: boolean; setPoi
     <div className="flex flex-wrap items-end gap-2 md:flex-nowrap">
       <Textarea rows={1} id="prompt" className="max-h-[30vh] min-h-9 min-w-0 basis-full bg-background md:order-1 md:flex-1 md:basis-auto" aria-label="Message to the conductor" placeholder="Message the conductor" value={p.text} onChange={(e) => drafts.setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void send(); } }} />
-      <Button type="button" variant={point ? 'secondary' : 'outline'} aria-pressed={point} title="Tap anything to comment on it" onClick={() => setPoint(!point)}>{point ? 'Tap something…' : '💬 Point'}</Button>
+      <Button type="button" variant={point ? 'secondary' : 'outline'} aria-pressed={point} title="Tap anything to comment on it" onClick={() => setPoint(!point)}><MessageSquare aria-hidden />{point ? 'Tap something…' : 'Point'}</Button>
       {extras.length > 0 && <Button type="button" variant="outline" className="md:order-2" aria-expanded={open} onClick={() => setOpen(!open)}>{extras.length} to send</Button>}
       <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={empty || busy || s.finished} onClick={send}>{busy ? 'Sending…' : 'Send'}</Button>
     </div></div></footer>;

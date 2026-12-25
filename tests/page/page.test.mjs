@@ -312,7 +312,7 @@ test('positioned free HTML takes no tap from a comment button, and the page\'s o
     }));
     assert.deepEqual(missed, [], `${width} px`);
     // The box that point mode opens and the session panel, laid over the buttons.
-    await page.getByRole('button', { name: '💬 Point' }).click();
+    await page.getByRole('button', { name: 'Point' }).click();
     await page.getByText('Filler').last().click();
     await page.getByRole('button', { name: 'Session', exact: true }).click();
     for (const layer of ['.pointed', '.dialog']) {
@@ -325,5 +325,28 @@ test('positioned free HTML takes no tap from a comment button, and the page\'s o
     }
     const bars = await page.evaluate(() => { document.querySelectorAll('.pointed, .dialog').forEach((e) => { e.style.display = 'none'; }); const m = document.querySelector('main'); let wrong = 0; for (let y = 0; y <= m.scrollHeight; y += 7) { m.scrollTop = y; for (const b of document.querySelectorAll('.comment-btn')) { const q = b.getBoundingClientRect(); for (const s of ['.top', '.composer']) { const c = document.querySelector(s).getBoundingClientRect(); const py = Math.max(q.top, c.top) + 2; if (py < Math.min(q.bottom, c.bottom) - 2 && b.contains(document.elementFromPoint(q.left + q.width / 2, py))) wrong++; } } } return wrong; });
     assert.equal(bars, 0, `the bars at ${width} px`);
+  }
+});
+
+test('layout: a narrow tick column, header and cells on the same side, options over the full width, no button over a control', async (t) => {
+  const r = await rig(t, { items: { q: choice(), tab: { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Risk' }, { id: 'days', label: 'Days' }], rows: [{ id: 'a', name: 'Lock-in', days: 3 }, { id: 'b', name: 'Loss', days: 12 }] } } } });
+  for (const width of [1100, 390]) {
+    const page = await openPage(t, r, { width });
+    const box = (l) => l.first().boundingBox();
+    const table = page.locator('table');
+    const heads = table.locator('th'); const cells = table.locator('tbody tr').first().locator('td');
+    assert.ok((await box(heads.nth(0))).width < 45, 'the tick column is as wide as its box');
+    for (const n of [1, 2]) assert.equal(await heads.nth(n).evaluate((e) => getComputedStyle(e).textAlign), await cells.nth(n).evaluate((e) => getComputedStyle(e).textAlign));
+    const item = page.locator('.part[data-ref="q"]'); const card = await box(item);
+    const inner = await item.evaluate((e) => { const s = getComputedStyle(e); return e.getBoundingClientRect().right - parseFloat(s.paddingRight) - parseFloat(s.borderRightWidth); });
+    const button = await box(item.locator('.comment-btn'));
+    for (const l of [item.locator('.option'), item.getByPlaceholder('Something else…')]) {
+      const b = await box(l);
+      assert.ok(Math.abs(b.x + b.width - inner) < 2, `ends at ${b.x + b.width}, the card at ${inner} of ${card.width}`);
+      assert.ok(b.y >= button.y + button.height, 'the button is above it');
+    }
+    await item.getByText('Files').click();
+    await page.getByRole('button', { name: '1 to send' }).click();
+    await page.getByText('Answer: Which store?').waitFor();
   }
 });

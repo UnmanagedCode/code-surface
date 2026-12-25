@@ -113,7 +113,7 @@ export async function startServer({ port, host = '127.0.0.1', ccUrl, dataDir, gr
   post('finish', (s) => surfaces.setFinished(s, true));
   post('reopen', (s) => surfaces.setFinished(s, false));
   post('submit', (s, b) => surfaces.submit(s, b));
-  post('page', (s, b) => { for (const c of clientOf(b)) { if (typeof b.visible === 'boolean') c.visible = b.visible; if (b.leaving) c.clean = true; } });
+  post('page', (s, b) => { for (const c of clientOf(b)) { if (typeof b.visible === 'boolean') c.visible = b.visible; if (b.leaving) { c.clean = true; c.visible = false; } } if (b.leaving) confirm.left(s, b.page, true); }); // its stream may have ended first
   post('drawing', (s, b) => confirm.drawing(s, b));
   post('drawn', (s, b) => confirm.drawn(s, b));
   post('note', (s, b) => confirm.note(s, b));

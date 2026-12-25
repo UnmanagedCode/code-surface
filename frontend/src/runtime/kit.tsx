@@ -2,6 +2,7 @@
 import { memo, useContext, useRef, useSyncExternalStore, type ElementType, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { MessageSquare } from 'lucide-react';
 import * as drafts from '@/state/drafts';
 import type { Section } from '@/state/drafts';
 import { useLibrary } from '@/runtime/library';
@@ -50,7 +51,7 @@ export function Part({ id, label, as: As = 'div', className, children, ...rest }
   };
   // The button is the first child and floats, so whatever the part holds flows around it.
   return <Address.Provider value={ref}><As {...rest} className={cn('part', className)} data-ref={ref} data-label={name}>
-    <button type="button" className={cn('comment-btn float-right -mt-1.5 mb-1.5 ml-1', draft && 'on')} data-ui aria-label={`Comment on ${name}`} title="Comment" onClick={toggle}>💬</button>
+    <button type="button" className={cn('comment-btn float-right -mt-1.5 mb-1.5 ml-1', draft && 'on')} data-ui aria-label={`Comment on ${name}`} title="Comment" onClick={toggle}><MessageSquare aria-hidden /></button>
     {children}
     {draft && <div className="clear-both mt-2" data-ui>
       <Textarea ref={box} rows={2} aria-label={`Your comment on ${name}`} placeholder={`Comment on ${name}`} value={draft.text} onChange={(e) => setDraft({ ...draft, label: name, text: e.target.value })} />

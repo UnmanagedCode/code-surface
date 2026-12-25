@@ -24,6 +24,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/view.js` | The state sent to the page |
 | `src/message.js`, `src/blocks.js` | The text of a submit; reading `surface` blocks |
 | `src/files.js` | Files that items name, local and on other Systems |
+| `src/follower.js` | Following those files while a surface is in use: when changed content is shown, and when the conductor hears of it |
 | `src/library.js` | Lookup, proposals, saving |
 | `src/store.js`, `src/items.js` | Storage; what an item is, what can be read from one, and its content keys |
 | `src/background.js` | Work that nobody waits for: its errors go to the log |
@@ -138,7 +139,7 @@ Entries of the library that come with the plugin: one directory each in `library
 
 ## Files
 
-- An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js`.
+- An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js` and `src/follower.js`.
 - Local files are looked at on every poll while a page is open or the session is followed. Files on another System are read through cc's `POST /api/exec`, only while a page is open, and less often while they do not change. An unreachable System is said on the item, which keeps what was read.
 - A kind that a file names and the surface does not have yet is taken from the library (`lacks`, `src/updates.js`). The item keeps the time it was sent, so this is no update by the conductor.
 - Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.

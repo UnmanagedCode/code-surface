@@ -49,6 +49,7 @@ export default function Stops({ data }) {
   </div>;
 }
 // Part gives its content a comment button and an address. A `fields` draft goes out with the user's next message.
+// Sending clears it: put the value in `data` if the page should keep showing it.
 function Remark({ label }) {
   const ref = useAddress();
   const [draft, setDraft] = useDraft('fields', ref);
@@ -56,8 +57,8 @@ function Remark({ label }) {
 }
 ```
 
-- Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or the components your own file exports. Its default export draws the kind.
-- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`. To change one, send your version in `components` and import that.
+- Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
+- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`. To change one, send and import your own version.
 - Draw an icon as an inline `<svg>`.
 - Use `window`, `document` and `fetch` in effects and handlers only: they are missing while the component is tried out.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.

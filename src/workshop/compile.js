@@ -50,7 +50,7 @@ export function compile(name, source, known) {
   } };
 }
 const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
-/** The names that a source exports. */
-export const exportsOf = (source) => parseSync('source.tsx', source).module.staticExports.flatMap((e) => e.entries.map((x) => x.exportName.name));
+/** The names that a source exports, with "default" for its default export. */
+export const exportsOf = (source) => parseSync('source.tsx', source).module.staticExports.flatMap((e) => e.entries.map((x) => x.exportName.name ?? 'default'));
 /** The components that a source imports. */
 export const usesOf = (source) => [...new Set(parseSync('source.tsx', source).module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean))];

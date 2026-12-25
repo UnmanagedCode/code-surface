@@ -20,7 +20,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
-| **Save** / **Not now** on a proposal, which shows an example and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
+| **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |

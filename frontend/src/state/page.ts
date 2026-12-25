@@ -15,7 +15,7 @@ export type ItemState = {
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
 export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; problem: string | null };
-export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; drawn: ItemState };
+export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
 export type PageState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
   /** The question's address → what the user answered here, and to which version of it. */

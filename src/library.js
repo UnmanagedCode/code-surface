@@ -44,7 +44,7 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
   const names = (type, project) => new Set([...(project ? dirs(path.join(scopeDir(project), PLURAL[type])) : []), ...dirs(path.join(scopeDir(null), PLURAL[type])), ...(type === 'component' ? BUILT_IN.filter((n) => abouts[n]) : dirs(builtInDir))]);
 
   function inFull(e) {
-    if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: JSON.stringify(e.example, null, 2), guide: '', source: e.components[e.name] ?? '' };
+    if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
     if (e.type !== 'template') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
     return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: JSON.stringify({ order: e.order, items: e.example }, null, 2), guide: e.guide, source: '' };
   }
@@ -66,7 +66,9 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
       if (name) {
         const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope), ...imported.filter((e) => e.name === kindOf(name) || e.names.includes(name))].filter(Boolean).map(inFull);
         if (!hits.length) throw refusal('INVALID', `There is no template or component "${name}".`);
-        const text = hits.map((h) => (imported.some((e) => e.type === h.type) ? [`${h.type} ${h.name} (${h.scope}): ${h.description}`, `Import from '@surface/${h.type}'. Source:`, h.source] : [`${h.type} ${h.name} (${h.scope}): ${h.description}`, h.type === 'component' ? `An item: {"kind": "${h.name}", "data": …} with data like:` : 'Laid out like:', h.format, ...(h.guide ? ['', h.guide] : []), ...(h.source ? ['', 'Source:', h.source] : [])]).join('\n')).join('\n\n');
+        const from = (h) => (h.type === 'component' ? `components/${componentOf(h.name)}` : h.type);
+        const text = hits.map((h) => [`${h.type} ${h.name} (${h.scope}): ${h.description}`, ...(!h.format ? [`Import from '@surface/${from(h)}'. Source:`, h.source]
+          : [h.type === 'component' ? `An item: {"kind": "${h.name}", "data": …} with data like:` : 'Laid out like:', h.format, ...(h.guide ? ['', h.guide] : []), ...(h.source ? ['', 'Source:', h.source] : [])])].join('\n')).join('\n\n');
         return { structured: { matches: hits }, text };
       }
       const wanted = String(query ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 2);
@@ -76,13 +78,13 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
       return { structured: { matches: hits }, text: hits.map((h) => `${h.type} ${h.name} (${h.scope}): ${h.description}`).join('\n') || 'Nothing matches. Leave out the query to see everything.' };
     },
 
-    /** Puts a proposal on the surface, once its example has been drawn. */
+    /** Puts a proposal on the surface, once its example has been drawn, if it has one. */
     async propose(s, a) {
       const problems = []; const bad = (at, message) => problems.push({ at, message });
       const meta = store.meta(s);
       if (a.project !== undefined) await library.checkProject(a.project);
       if (!a.description?.trim()) bad('description', 'Say what it is for: that is how it is found again.');
-      let example; let sources = {}; let order; let name = a.name;
+      let example = null; let parts; let sources = {}; let order; let name = a.name;
       const take = (n) => { if (sources[n] || !meta.components[n]) return; sources[n] = store.componentSource(s, n, meta.components[n]); usesOf(sources[n]).forEach(take); };
       if (a.type === 'component') {
         if (!/^[A-Z]/.test(name)) name = componentOf(name);
@@ -102,17 +104,19 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
       const versions = Object.fromEntries(Object.keys(sources).map((n) => [n, meta.components[n]]));
       const build = Object.fromEntries(Object.entries(sources).map(([n, source]) => [n, { hash: versions[n], source }]));
       const known = Object.keys(meta.components);
-      if (a.type === 'component') {
+      // A file without a default export draws no kind: it gives its parts to other components, and there is nothing to show of it.
+      if (a.type === 'component' && !exportsOf(sources[name]).includes('default')) parts = exportsOf(sources[name]);
+      else if (a.type === 'component') {
         example = a.example;
         if (!example) example = (await workshop.tryOut({ components: build, known })).abouts[name]?.example;
         if (!isObject(example)) { bad('example', `Give example data, here or as "about.example" in ${name}.tsx.`); throw fail(); }
         example = { kind: kindOf(name), data: example };
       } else example = a.example;
-      const items = a.type === 'component' ? [{ address: name, spec: example, versions }] : Object.entries(example).map(([address, spec]) => ({ address, spec, versions }));
+      const items = parts ? [] : a.type === 'component' ? [{ address: name, spec: example, versions }] : Object.entries(example).map(([address, spec]) => ({ address, spec, versions }));
       problems.push(...(await workshop.tryOut({ components: build, known, items })).problems);
       if (problems.length) throw fail();
 
-      const content = { type: a.type, name, description: a.description.trim(), project: a.project ?? null, example, components: versions, ...(order ? { order, guide: a.guide } : {}) };
+      const content = { type: a.type, name, description: a.description.trim(), project: a.project ?? null, example, ...(parts ? { parts } : {}), components: versions, ...(order ? { order, guide: a.guide } : {}) };
       for (const p of store.proposals(s)) if (p.type === a.type && p.name === name) store.removeProposal(s, p.id);
       const id = crypto.randomUUID().slice(0, 8);
       store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
@@ -128,7 +132,7 @@ export function createLibrary({ dataDir, builtInDir, srcDir, abouts, store, surf
       const names_ = Object.keys(p.components);
       const tmp = path.join(dir, `.${n}.${process.pid}`);
       for (const c of names_) writeAtomic(path.join(tmp, `${c}.tsx`), store.componentSource(s, c, p.components[c]));
-      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ savedAt: Date.now(), description: p.description, example: p.type === 'component' ? p.example.data : p.example, components: names_, ...(p.type === 'template' ? { order: p.order, guide: p.guide } : {}) }, null, 2));
+      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ savedAt: Date.now(), description: p.description, example: p.type === 'component' ? p.example?.data ?? null : p.example, components: names_, ...(p.type === 'template' ? { order: p.order, guide: p.guide } : {}) }, null, 2));
       fs.renameSync(tmp, path.join(dir, `${n}`));
       store.removeProposal(s, p.id);
       outcome(s, `the user saved the ${p.type} ${p.name} for ${p.project ? `the project ${p.project}` : 'all projects'}.`);

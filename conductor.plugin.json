@@ -415,7 +415,7 @@
             },
             "example": {
               "type": "object",
-              "description": "Component: example `data`; default its `about.example`. Template: item name → example item."
+              "description": "Component that draws a kind: example `data`; default its `about.example`. Template: item name → example item."
             },
             "guide": {
               "type": "string",

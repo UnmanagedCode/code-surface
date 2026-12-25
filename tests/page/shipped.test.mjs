@@ -38,6 +38,19 @@ const faults = (page) => page.locator('.item[data-ref=x]').evaluate(async (root)
   return out;
 });
 
+/** The controls that can be used and do nothing for it: using one must change what is drawn beside it, in the item. */
+async function idle(page) {
+  const item = page.locator('.item[data-ref=x]'); const root = await item.elementHandle(); const out = [];
+  const beside = (control) => root.evaluate((e, c) => { const n = [...e.querySelectorAll('*')].indexOf(c); const copy = e.cloneNode(true); copy.querySelectorAll('*')[n]?.remove(); return copy.innerHTML; }, control);
+  for (const control of await item.locator(':is(input, select, textarea, button, summary):visible:enabled').elementHandles()) {
+    const before = await beside(control); const uses = [() => control.click(), ...['ArrowRight', 'ArrowDown', '1', 'Enter'].map((key) => () => page.keyboard.press(key))]; let does = false;
+    for (const use of uses) { await use(); does = await beside(control) !== before; if (does) break; }
+    if (!does) out.push(await control.evaluate((e) => e.outerHTML));
+  }
+  return out;
+}
+const finish = async (page) => { await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); };
+
 describe('each component', { concurrency: 4 }, () => {
   for (const c of drawn) {
     test(`${c.kind}: on a phone and a desktop, in light and dark, all of it is in its card and can be read`, async (t) => {
@@ -69,15 +82,22 @@ describe('each component', { concurrency: 4 }, () => {
       await page.getByText('My own version').waitFor(); await page.getByRole('heading', { name: 'What we show' }).waitFor();
     });
 
-    test(`${c.kind}: on a finished surface nothing in it puts anything in the queue`, async (t) => {
+    test(`${c.kind}: on a finished surface a control is off or chooses what to look at, and none puts anything in the queue`, async (t) => {
       const r = await rig(t); await r.put({ x: item(c) }); const page = await openPage(t, r);
-      await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
-      // A control that only chooses what to look at may go on working, so each one is used.
-      const controls = page.locator('main :is(input, select, textarea, button, summary, [tabindex]):visible:enabled');
-      for (let i = 0; i < await controls.count(); i++) { await controls.nth(i).click(); for (const key of ['ArrowRight', 'ArrowDown', '1', 'Enter']) await page.keyboard.press(key); }
+      await finish(page); assert.deepEqual(await idle(page), [], 'these can be used and do nothing: disable them');
       const queue = await page.evaluate(() => Object.keys(localStorage).filter((k) => /^code-surface:demo:(text|comments|answers|ticks|fields):/.test(k))); assert.deepEqual(queue, []);
     });
   }
+});
+
+test('that check tells a control that chooses what to look at from one that is only not disabled', async (t) => {
+  const Own = `import { useState } from 'react';
+import { useAddress, useValues } from '@surface/kit';
+export default function Own() { const at = useAddress(); const { valueOf, enter } = useValues(); const [n, look] = useState(0); return <div>
+  <input type="range" aria-label="Look" min="0" max="3" value={n} onChange={(e) => look(e.target.value)} /><p>Point {n}</p>
+  <input aria-label="Owner" value={valueOf(at)} onChange={(e) => enter(at, 'Owner', e.target.value)} /><input aria-label="Off" disabled /></div>; }`;
+  const r = await rig(t); await r.put({ x: { kind: 'own' } }, { components: { Own } }); const page = await openPage(t, r); await finish(page);
+  const found = await idle(page); assert.equal(found.length, 1); assert.match(found[0], /"Owner"/);
 });
 
 test('in a part, a Card that repeats the part draws no frame, and one with a title of its own stays a card', async (t) => {

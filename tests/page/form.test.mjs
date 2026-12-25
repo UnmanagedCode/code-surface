@@ -87,6 +87,27 @@ describe('a value that is put back while its send is on its way is the last word
   });
 });
 
+// Rule: whoever reads a value that was sent leaves it as it is, for the readers that know better.
+test('a tab that still draws an older state leaves what another tab sent, and shows it once it is up to date', async (t) => {
+  const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r);
+  const behind = await openPage(t, r, { context: page.context(), init: (p) => p.addInitScript(() => { const add = EventSource.prototype.addEventListener; EventSource.prototype.addEventListener = function (type, fn) { return add.call(this, type, (e) => { if (type !== 'state' || !window.held) fn(e); }); }; }) });
+  await at(behind, 'Owner').waitFor(); await behind.evaluate(() => { window.held = true; });
+  await r.put({ x: form({ seats: { value: 7 } }) }); await until('the update', async () => await at(page, 'Seats').inputValue() === '7');
+  const shows = (p, v) => until(`"${v}"`, async () => await at(p, 'Owner').inputValue() === v);
+  await at(page, 'Owner').fill('Ada'); await shows(behind, 'Ada'); await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor();
+  await shows(behind, 'Kim'); assert.equal(await at(behind, 'Seats').inputValue(), '25', 'it is behind');
+  await behind.evaluate(() => { window.held = false; }); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await behind.getByText('beside').waitFor();
+  await shows(behind, 'Ada'); await shows(page, 'Ada');
+});
+
+test('a read without a start, before or after one that has it, does not change what the others show', async (t) => {
+  const Lane = `import { useAddress, useValues } from '@surface/kit';
+export default function Lane({ data }) { const at = useAddress(); const { valueOf, enter } = useValues(); return <div><i>{valueOf(at)}</i><b>{valueOf(at, data.lane)}</b><i>{valueOf(at)}</i><button onClick={() => enter(at, 'Login', 'Busy', data.lane)}>Move</button></div>; }`;
+  const r = await rig(t); await r.put({ x: { kind: 'lane', data: { lane: 'To do' } } }, { components: { Lane } }); const page = await openPage(t, r); const lane = page.locator('main b'); const is = (v) => until(v, async () => await lane.innerText() === v);
+  await is('To do'); await page.getByRole('button', { name: 'Move' }).click(); await is('Busy'); await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0);
+  assert.equal(await lane.innerText(), 'Busy'); await page.reload(); await lane.waitFor(); assert.equal(await lane.innerText(), 'Busy');
+});
+
 test('of a value only spaces are nothing: they are not shown as one, and in place of a preset it goes out as emptied', async (t) => {
   const r = await rig(t, { items: { x: form({ owner: { value: undefined } }) } }); const page = await openPage(t, r);
   await at(page, 'Owner').pressSequentially('  '); assert.equal(await at(page, 'Owner').inputValue(), ''); await queued(page, 0);
@@ -105,18 +126,17 @@ describe('what was sent ends', { concurrency: 4 }, () => {
     r.file('page.json', both('two')); await page.getByText('two', { exact: true }).waitFor(); await shows('Ada');
     const { source } = (await r.tool('search_library', { name: 'form' })).matches[0];
     await r.put(undefined, { components: { Form: source.replace('Choose…', 'Pick one…') } }); await page.locator('option', { hasText: 'Pick one…' }).first().waitFor({ state: 'attached' }); await shows('Ada');
-    r.file('page.json', both('two', 'Bo')); await shows('Bo'); r.file('page.json', both('two')); await shows('Kim');
+    r.file('page.json', both('two', 'Bo')); await shows('Bo');
   });
   test('not when the preset had changed before it was sent', async (t) => {
     const r = await rig(t); await r.put({ x: r.file('form.json', form()) }); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada');
     r.file('form.json', form({ owner: { value: 'Bo' }, seats: { value: 7 } })); await until('the change', async () => await at(page, 'Seats').inputValue() === '7');
     await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
   });
-  test('with a changed file, for good; not when the plugin starts again', async (t) => {
+  test('with a changed file; not when the plugin starts again', async (t) => {
     const { r, page, shows } = await change(t, (x) => ({ x: x.file('form.json', form()) }));
     await r.stop(); await r.boot(r.app.port); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor({ timeout: 15000 }); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
     r.file('form.json', form({ owner: { value: 'Ada L.' } })); await shows('Ada L.');
-    r.file('form.json', form()); await shows('Kim');
   });
 });
 
@@ -149,6 +169,7 @@ test('what a field cannot show or offer is refused, with the field and what to s
 
 test('a field is refused what its type does not show, with the types that do', async (t) => {
   const r = await rig(t); const why = async (f) => (await r.tool('update_surface', { items: { x: form({}, [{ id: 'f', label: 'F', ...f }]) } })).error ?? '';
+  for (const type of ['text', 'date']) assert.equal(await why({ type, unit: 'ms' }), '');
   for (const [f, types] of [[{ type: 'pick', options: ['A'], unit: 'ms' }, /"unit".*"number", "slider"/], [{ type: 'text', min: 1 }, /"min".*"number", "slider", "date"/], [{ type: 'number', options: ['A'] }, /"options".*"pick"/], [{ type: 'date', step: 2 }, /"step".*"number", "slider"/]]) assert.match(await why(f), types);
 });
 

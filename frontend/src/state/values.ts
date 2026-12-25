@@ -1,13 +1,14 @@
 // Values that a component shows and the user changes, such as a slider or the column of a card. A draft ends with its send, but
 // the page must go on showing what was sent until the conductor answers it: that is kept as a `ui` draft, `sent:<address>`.
-import { useContext, useEffect } from 'react';
+import { useContext } from 'react';
 import { Address } from '@/runtime/host';
 import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { enter as enterDraft, useKeys } from './entries';
 import { getState, useStable, useSurface } from './page';
 
-/** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer. */
+/** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer.
+ *  Then it is ignored, but no reader deletes it: a tab that is behind cannot tell an answered one from one that is newer than what it draws. */
 type Sent = { value: string; start: string; at?: number };
 const PREFIX = 'sent:';
 /** A draft without words is not sent, so an emptied field goes out in these. */
@@ -43,16 +44,13 @@ export function sentValues(fields: { key: string; rev: string; [k: string]: any 
 
 /** For components: see `@surface/kit`. */
 export function useValues() {
-  const own = useContext(Address); const keys = useKeys(own); const over = new Map<string, Sent>();
+  const own = useContext(Address); const keys = useKeys(own);
   useStable(drafts.subscribe, () => { const mine = (section: 'fields' | 'ui') => Object.entries(drafts.all(section)).filter(([id]) => itemOf(id.replace(PREFIX, '')) === itemOf(own)); return [mine('fields'), mine('ui')]; });
-  const { online } = useSurface((s) => ({ online: s.online, at: s.sentAt[itemOf(own)] }));
-  // What was answered ends for good: data that is put back later does not bring it back. A page that is behind cannot tell.
-  useEffect(() => { for (const [id, s] of over) if (drafts.get('ui', PREFIX + id) === s) drafts.set('ui', PREFIX + id, null); });
+  useSurface((s) => s.sentAt[itemOf(own)]);
   return {
-    valueOf: (id: string, start?: unknown): string => {
-      const from = text(start); const d = drafts.get('fields', id); const s: Sent | undefined = drafts.get('ui', PREFIX + id);
-      starts.set(here(id), from);
-      if (online && s && !holds(s, id, from)) over.set(id, s);
+    valueOf: (id: string, ...given: [start?: unknown]): string => {
+      const from = text(given[0]); const d = drafts.get('fields', id);
+      if (given.length) starts.set(here(id), from); // a read without it says nothing about the data
       return d && drafts.filled(d.value) ? shown(String(d.value)) : without(id, from);
     },
     enter: (id: string, label: string, value: unknown, start?: unknown) => {

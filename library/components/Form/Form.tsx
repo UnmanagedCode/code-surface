@@ -11,7 +11,7 @@ const isDate = (v) => { const d = new Date(`${v}T00:00Z`); return /^\d{4}-\d\d-\
 const isStep = (v, min = 0, step) => { const n = (v - min) / step; return Math.abs(n - Math.round(n)) < 1e-6; };
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 /** What only some types show. */
-const TAKES = { min: ['number', 'slider', 'date'], max: ['number', 'slider', 'date'], step: ['number', 'slider'], unit: ['number', 'slider'], options: ['pick'] };
+const TAKES = { min: ['number', 'slider', 'date'], max: ['number', 'slider', 'date'], step: ['number', 'slider'], unit: ['text', 'number', 'slider', 'date'], options: ['pick'] };
 const list = (words) => words.map((w) => JSON.stringify(w)).join(', ');
 
 /** What is wrong with one field, or null. */

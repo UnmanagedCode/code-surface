@@ -76,7 +76,7 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
 /** `{ valueOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
  *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. It is text, '' for none; only spaces are none.
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
- *  Give both the same `start`. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
+ *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
 export { useValues } from '@/state/values';
 
 const kept = new Map<string, unknown>();

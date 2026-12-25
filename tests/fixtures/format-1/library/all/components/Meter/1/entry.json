@@ -1,0 +1,17 @@
+{
+  "api": 1,
+  "savedAt": 1798202956751,
+  "description": "Measures",
+  "example": {
+    "value": 3,
+    "marks": [
+      {
+        "id": "a",
+        "label": "Low"
+      }
+    ]
+  },
+  "components": [
+    "Meter"
+  ]
+}

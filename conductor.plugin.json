@@ -455,5 +455,14 @@
         }
       }
     ]
-  }
+  },
+  "conventions": [
+    {
+      "slug": "use-a-surface",
+      "name": "Use a surface (opt-in)",
+      "description": "Only when the user asks for a surface: do the job on a full-screen page they answer on, from a template that fits, and offer what is worth keeping for the library.",
+      "scope": "conductor",
+      "file": "conventions/use-a-surface.md"
+    }
+  ]
 }

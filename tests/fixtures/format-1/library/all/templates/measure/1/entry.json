@@ -1,0 +1,21 @@
+{
+  "api": 1,
+  "savedAt": 1798202956768,
+  "description": "Measures",
+  "example": {
+    "m": {
+      "kind": "meter",
+      "data": {
+        "value": 1,
+        "marks": []
+      }
+    }
+  },
+  "components": [
+    "Meter"
+  ],
+  "order": [
+    "m"
+  ],
+  "guide": "Ask what to measure."
+}

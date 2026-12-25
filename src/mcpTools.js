@@ -14,6 +14,7 @@ export function createTools({ store, surfaces, updates, confirm, library, files,
   }
   function named(name) {
     if (!NAME_RE.test(name)) throw refusal('INVALID', `"${name}" is no surface name: use lower-case letters, digits and dashes.`);
+    if (store.has(name) && !store.exists(name)) throw refusal('INVALID', `The surface "${name}" cannot be read: it was written by a newer version of this plugin, or its files are damaged. Choose another name.`);
     return store.exists(name);
   }
   const report = (s, notes = []) => {

@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "title": "From format 1",
+  "session": "sess1",
+  "project": null,
+  "template": null,
+  "order": [
+    "a",
+    "q",
+    "m"
+  ],
+  "components": {
+    "Meter": "717f4bb83899"
+  },
+  "at": 1798202956674,
+  "removed": {}
+}

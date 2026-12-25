@@ -186,6 +186,41 @@ try {
     }
   });
 
+  await step('after a restart of cc, the plan approved before it is not taken for the plan of the next turn', async () => {
+    const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],
+      ['user', [{ type: 'tool_result', tool_use_id: 'tu_plan', content: 'Delivered.' }]], ['user', 'I approve the plan. Please proceed with the implementation.'], ['assistant', [{ type: 'text', text: 'Started.' }]]],
+    [turn('WRITE', ['Done.']), turn('QUIET', ['Done.']), turn(MARKER, ['[surface: no change]'])]);
+    const sid = await sidOf(row); const f = await open('restart-demo', sid);
+    const { events } = await cc.api('GET', `/api/instances/${row.id}/events`);
+    assert.ok(events.some((e) => e.kind === 'plan_request') && events.some((e) => e.subtype === 'history_replayed') && !events.some((e) => e.kind === 'turn_end'), 'the replayed history has the plan, the mark and no turn end');
+    const from = mark();
+    fs.writeFileSync(path.join(cc.surfaces, 'restart-demo', 'q.json'), JSON.stringify(store));
+    await f.say('WRITE'); await until('the turn', () => inbox(from).length); await idle(sid);
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.deepEqual(inbox(from), ['WRITE']);
+    await f.say('QUIET');
+    await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER)));
+    assert.match(inbox(from).at(-1), /ended without updating/);
+  });
+
+  await step("a worker's wake-up that ends without an update leaves a shown plan and a shown question pending, and both can be decided", async () => {
+    const wake = '[[cc:wake-callback]] A worker finished its turn.';
+    for (const [name, kind, parts] of [['wake-plan', 'plan', [{ plan: block({ items: { plan: planItem('Add the schema') } }) }]], ['wake-question', 'question', [block({ items: { q: store } }), { ask: ASK }]]]) {
+      const sid = await sidOf(await cc.conductor([turn('START', parts), turn('wake-callback', ['Noted.']), turn('I approve the plan', ['[surface: no change]']), turn('Answer to', ['[surface: no change]'])]));
+      const f = await open(name, sid);
+      await f.say('START'); await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor(); await idle(sid);
+      const from = mark();
+      await chat(sid, wake); await until('the wake-up', () => inbox(from).length); await idle(sid);
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.deepEqual(inbox(from), [wake]);
+      assert.equal((await rowOf(sid)).awaitingUser, kind);
+      if (kind === 'plan') await f.getByRole('button', { name: 'Approve', exact: true }).click();
+      else { await f.getByText('Files').first().click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); }
+      await until('the decision', () => inbox(from).length > 1);
+      assert.equal(inbox(from).at(-1), kind === 'plan' ? 'I approve the plan. Please proceed with the implementation.' : 'Answer to "Which store?": "Files"');
+    }
+  });
+
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
     const sid = await sidOf(await cc.conductor([turn('START', ['All done.']), turn(MARKER, ['Hm.']), turn('from the dialog', [`Hi.\n${block({ items: { c: compare, q: store } })}`])]));
     const f = await open('quiet-demo', sid, { width: 390, height: 844 });

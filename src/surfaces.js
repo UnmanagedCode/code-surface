@@ -1,17 +1,18 @@
 // The core: follows each open surface's session, applies its blocks, reminds it, and sends the user's submits.
 import { EventEmitter } from 'node:events';
 import { NAME_RE, parseMarkdown } from './blocks.js';
-import { askFor, askState, matters, pendingAsk } from './asks.js';
+import { askFor, askState, matters, pendingAsk, pendingPlan } from './asks.js';
 import { approveText, ccAnswer, plainParts, rejectText } from './message.js';
 import { hash, plansOf, questionsOf } from './store.js';
-import { isEcho, isPlan, isQuestion, isTurnEnd, MARKER, messageText, readTurn, startsTurn, whyStale } from './turns.js';
+import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, MARKER, messageText, readTurn, startsTurn, whyStale } from './turns.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const questionHash = (d) => hash(JSON.stringify([d.prompt, !!d.multi, d.options.map((o) => [o.id, o.label])]));
 export const refusal = (code, message) => Object.assign(new Error(message), { code });
 const itemOf = (ref) => ref.split('/')[0];
 const LOOK_BACK_PAGES = 20;
-const latest = (events, test) => events.findLast(test) ?? null;
+/** When a turn ended that is known only to be long over, in ms: before any file was written. */
+const LONG_AGO = 1;
 
 export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400, guide = 'docs/authoring.md' }) {
   const bus = new EventEmitter();
@@ -52,7 +53,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       if (!t) { t = { name, sid, row: null, instId: null, events: [], lastSeq: -1, from: 0, history: null, live: false, base: store.ownStamps(name), touched: false, blockError: null, timer: null, seenStamps: store.ownStamps(name) }; tracked.set(name, t); }
       t.row = row;
       if (row && !row.conducted && (row.id !== t.instId || t.resubscribe)) {
-        if (row.id !== t.instId) Object.assign(t, { instId: row.id, events: [], lastSeq: -1, live: false });
+        if (row.id !== t.instId) Object.assign(t, { instId: row.id, events: [], lastSeq: -1, from: 0, live: false });
         t.resubscribe = false;
         link.post({ t: 'subscribe', id: row.id });
       }
@@ -75,7 +76,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
     if (f.t === 'status' && t.row) { t.row = { ...t.row, status: f.status, mode: f.mode }; changed(t.name); }
-    else if (f.t === 'reset_snapshot') Object.assign(t, { events: [], lastSeq: -1, live: false });
+    else if (f.t === 'reset_snapshot') Object.assign(t, { events: [], lastSeq: -1, from: 0, live: false });
     else if (f.t === 'snapshot') {
       const wasLive = t.live;
       const evs = (f.events ?? []).filter((e) => typeof e._seq === 'number');
@@ -99,6 +100,8 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     t.lastSeq = Math.max(t.lastSeq, ev._seq);
     const endedAt = () => {
       if (!late) return null;
+      // Replayed history has no turn ends. Only the plan cc still waits on is known to be current.
+      if (t.events.some((e) => isReplayMark(e) && e._seq > ev._seq)) return pendingPlan(t.row, t.events) === ev ? null : LONG_AGO;
       const end = t.events.find((e) => isTurnEnd(e) && e._seq > ev._seq);
       return end ? end.endedAt ?? 0 : null;
     };
@@ -173,7 +176,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     if (!p || p.toolUseId !== toolUseId) return 'This plan was replaced by a newer one.';
     if (!p.items[item] || surface.items[itemOf(item)]?.stamp !== p.items[item]) return 'What the surface shows is no longer the plan the conductor submitted.';
     if (!row) return 'The conductor session is not running.';
-    if (latest(events, isPlan)?.toolUseId === toolUseId && row.awaitingUser === 'plan' && row.awaitingUserSource === 'tool') return null;
+    if (pendingPlan(row, events)?.toolUseId === toolUseId) return null;
     return whyStale(events, toolUseId, 'plan') ?? 'The conductor is no longer waiting for a decision on this plan: a new turn started.';
   }
 
@@ -192,6 +195,16 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
   const openQuestions = (t, st, surface) => allQuestions(surface)
     .filter(([ref]) => !questionProblem(st, surface, t, t.row, t.events, ref));
 
+  /** Whether cc waits on a plan or question that the surface shows. Any message from the app would settle it. */
+  function shownAskWaits(t, row) {
+    const st = store.state(t.name); const surface = store.read(t.name);
+    if (row?.awaitingUser === 'plan') return Object.keys(st.plan?.items ?? {}).some((item) => !planProblem(st, surface, row, t.events, { toolUseId: st.plan.toolUseId, item }));
+    if (row?.awaitingUser !== 'question') return false;
+    const open = openQuestions(t, st, surface);
+    const ask = pendingAsk(row, t.events);
+    return ask ? open.some(([, d]) => askFor(t.events, d.prompt) === ask) : open.length > 0;
+  }
+
   // ── The end of a turn ──
   function turnEnded(t, end) {
     const endStamps = store.ownStamps(t.name);
@@ -205,16 +218,19 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     await t.history?.catch(() => {});
     const started = () => t.events.some((e) => e._seq > end._seq && startsTurn(e));
     const stamps = started() ? endStamps : store.ownStamps(t.name);
-    const turn = readTurn(t.events, end);
+    const turn = readTurn(t.events, end, t.from);
     const updated = t.touched || !same(t.base, stamps);
     const st = store.state(t.name);
     if (updated || turn.noChange) conductorSpoke(st);
     const surface = store.read(t.name);
+    // cc says whether an ask still waits; one that was settled within its own turn needs no reminder.
+    const asks = (row) => ({ plan: turn.plan && pendingPlan(row, t.events) === turn.plan, question: turn.question && pendingAsk(row, t.events) === turn.question, textAsk: turn.textAsk && !!row?.awaitingUser });
+    const waiting = asks(t.row);
     const askShown = turn.question && openQuestions(t, st, surface).some(([, d]) => askFor(t.events, d.prompt) === turn.question);
     const planShown = turn.plan && st.plan?.toolUseId === turn.plan.toolUseId;
-    const unshown = turn.plan && !planShown ? 'plan'
-      : turn.question && !askShown ? 'question'
-      : turn.textAsk && !openQuestions(t, st, surface).length ? 'question' : null;
+    const unshown = waiting.plan && !planShown ? 'plan'
+      : waiting.question && !askShown ? 'question'
+      : waiting.textAsk && !openQuestions(t, st, surface).length ? 'question' : null;
     const problem = unshown ?? (!updated && !turn.noChange ? 'nothing' : null);
     const { blockError } = t;
     Object.assign(t, { base: stamps, touched: false, blockError: null });
@@ -223,6 +239,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
     const giveUp = (why) => update(t.name, (s) => { s.notice = { at: Date.now(), message: why }; });
     const what = problem === 'nothing' ? 'The last turn ended without an update here.' : `The conductor asked a ${problem} that is not shown here.`;
     if (turn.failed) return void giveUp('The last turn failed or was interrupted.');
+    if (shownAskWaits(t, t.row)) return;
     if (turn.reminded) return void giveUp(what);
 
     await locked(t.sid, async () => {
@@ -230,6 +247,7 @@ export function createSurfaces({ store, link, ccUrl, graceMs = 800, pollMs = 400
       const row = rowOf(t.sid);
       if (tracked.get(t.name) !== t || store.state(t.name).closedFor === t.sid) return;
       if (!row || row.status !== 'idle' || started()) return;
+      if (shownAskWaits(t, row) || (unshown && !Object.values(asks(row)).some(Boolean))) return;
       if (row.overageStoppedUnarmed || row.overageActive) return void giveUp(what);
       const text = [
         MARKER,

@@ -272,3 +272,53 @@ test('a free-HTML field goes back to what its HTML says once sent, and a refused
   assert.equal(await page.locator('[data-field=ok]').isChecked(), false);
   assert.equal(await page.locator('select').inputValue(), 'red');
 });
+
+// Invariant: a comment button covers no text, no control and no other button, in any layout.
+test('no comment button covers anything, in every layout, at both widths, for short and long content', async (t) => {
+  const r = await rig(t);
+  const words = 'interoperability and reasonably long words that fill the line up to its right edge '.repeat(5);
+  const names = [];
+  for (const [size, w] of [['short', 'Hi'], ['long', words]]) for (const title of [undefined, w]) {
+    const t1 = title && { title };
+    const md = { text: w }; const ask = { prompt: w, options: [{ id: 'a', label: w }, { id: 'b', label: 'B' }] };
+    const rows = { tick: true, columns: [{ id: 'name', label: w.slice(0, 40) }, { id: 'days', label: 'Days' }], rows: [{ id: 'x', name: w, days: 3 }] };
+    const options = [{ id: 'a', title: w, summary: w, recommended: true, pros: [w] }, { id: 'b', title: w }];
+    const steps = [{ id: 'a', title: w, detail: w, verified: true, basis: w }, { id: 'b', title: w }];
+    const leaves = [['text', md], ['choice', ask], ['table', rows], ['comment', { prompt: w }], ['html', { html: `<p>${w}</p>` }], ['session-dialog', { label: 'Open' }], ['image', { src: `data:image/png;base64,${PNG.toString('base64')}`, caption: w }], ['diagram', { mermaid: 'graph LR; A-->B', caption: w }]];
+    const parts = leaves.map(([kind, data]) => ({ id: `p-${kind}`, kind, ...t1, data }));
+    const layouts = [['idea', { pitch: w, sections: [{ id: 's', title: w, text: w, status: 'open' }], parts }], ['compare', { options, parts }], ['plan', { summary: w, items: steps, parts }], ['page', { parts }]];
+    const nested = ['page', { parts: layouts.map(([kind, data]) => ({ id: `n-${kind}`, kind, ...t1, data })) }];
+    for (const [kind, data] of [...leaves, ...layouts, nested]) {
+      const name = `${size}-${title ? 'titled' : 'untitled'}-${kind}${data === nested[1] ? '-nested' : ''}`;
+      names.push(name); r.write(`${name}.json`, { kind, version: 1, ...t1, data });
+    }
+  }
+  for (const width of [1280, 390]) {
+    const page = await openPage(t, r, { width });
+    await until('everything to be drawn', async () => await page.locator('.diagram svg').count() === 4 * 9 && !(await page.getByText('Loading…').count()), 15000);
+    const { bad, buttons } = await page.evaluate(() => {
+      // What a scrolling box or the item cuts off is not on screen.
+      const seen = (el, q) => { let { left, right, top, bottom } = q; for (let p = el; p && p.tagName !== 'MAIN'; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') { const c = p.getBoundingClientRect(); left = Math.max(left, c.left); right = Math.min(right, c.right); top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); } return { left, right, top, bottom }; };
+      const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+      const bad = []; let buttons = 0;
+      for (const item of document.querySelectorAll('.item')) {
+        const bs = [...item.querySelectorAll('.comment-btn')]; const rects = bs.map((b) => b.getBoundingClientRect());
+        buttons += bs.length;
+        const report = (what, el, q) => rects.forEach((b, i) => { if (bs[i] !== el && hit(b, q)) bad.push(`${item.dataset.ref}: ${bs[i].parentElement.dataset.ref ?? 'row'} covers ${what}`); });
+        const walk = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) {
+          const n = walk.currentNode; const el = n.parentElement;
+          if (!n.data.trim() || el.closest('.comment-btn, style')) continue;
+          const range = document.createRange(); range.selectNodeContents(n);
+          for (const q of range.getClientRects()) report(`text "${n.data.slice(0, 15)}"`, null, seen(el, q));
+        }
+        for (const c of item.querySelectorAll('button, input, textarea, img')) report(c.className || c.tagName, c, seen(c.parentElement, c.getBoundingClientRect()));
+        const box = item.getBoundingClientRect();
+        rects.forEach((b, i) => { if (!bs[i].closest('.scroll') && (b.right > box.right || b.left < box.left || b.top < box.top || b.bottom > box.bottom)) bad.push(`${item.dataset.ref}: a button is outside its item`); if (b.width < 30 || b.height < 35) bad.push(`${item.dataset.ref}: a button is small`); });
+      }
+      return { bad: [...new Set(bad)], buttons };
+    });
+    assert.ok(buttons > names.length, 'the buttons are there');
+    assert.deepEqual(bad, [], `${width} px: ${bad.length}`);
+  }
+});

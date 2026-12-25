@@ -51,8 +51,8 @@ export function Part({ id, label, as = 'div', class: cls = 'bare', children, ...
     setTimeout(() => box.current?.focus(), 30);
   };
   return html`<${Path.Provider} value=${ref}><${as} class=${`part ${cls}`} data-ref=${ref} data-label=${label ?? id} ...${rest}>
-    ${children}
     <button type="button" class="comment-btn ${draft ? 'on' : ''}" data-ui aria-label=${`Comment on ${label ?? id}`} title="Comment" onClick=${toggle}>💬</button>
+    ${children}
     ${draft && html`<div class="comment-box" data-ui><textarea ref=${box} rows="2" aria-label=${`Your comment on ${label ?? id}`} placeholder=${`Comment on ${label ?? id}`} value=${draft.text}
       onInput=${(e) => setDraft({ ...draft, label: label ?? id, text: e.target.value })}></textarea>
       <button type="button" class="quiet" onClick=${() => setDraft(null)}>Remove</button></div>`}

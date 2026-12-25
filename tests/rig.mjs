@@ -58,10 +58,16 @@ export async function startCc() {
   /** What a restart of cc leaves: history replayed from disk, which holds no turn ends. */
   cc.renew = () => { cc.renewed = cc.events.map((e, i) => ({ ...e, _seq: i })); cc.events = [{ kind: 'system', subtype: 'init', _seq: 0 }]; };
   cc.replay = () => { cc.events = [...cc.events.filter((e) => e.kind !== 'turn_end'), { kind: 'system', subtype: 'history_replayed' }].map((e, i) => ({ ...e, _seq: i })); };
+  /** A turn a worker's wake-up starts: cc writes the message itself, so what the session waits for stays. */
+  cc.wake = (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'user_echo', text: 'A worker finished its turn.' }); return cc.turn(...parts); };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
   cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };
-  cc.end = (extra = {}) => { const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e; };
+  cc.end = (extra = {}) => {
+    const last = cc.events.findLast((e) => e.kind === 'assistant_message' || e.kind === 'turn_end' || e.kind === 'user_echo');
+    if (!row.awaitingUser && last?.message?.content[0].text.endsWith('?')) Object.assign(row, { awaitingUser: 'question', awaitingUserSource: 'text' });
+    const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e;
+  };
   /** One whole turn: strings are said, functions act. */
   cc.turn = (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') p(); else cc.say(p); return cc.end(); };
   cc.prompts = () => cc.frames.filter((f) => f.t === 'prompt').map((f) => f.text);

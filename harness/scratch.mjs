@@ -1,6 +1,7 @@
 // Boots a throwaway code-conductor with the fake CLI and a clone of code-artifact inside it.
 // Everything lives in one temp directory with its own HOME, port and projects root; nothing of the caller's
 // environment except PATH reaches it. Only processes started here are stopped, by PID.
+import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -127,6 +128,15 @@ export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
       }, 180000);
     },
     stopApp: (id) => artifactApi('POST', `apps/${id}/stop`, {}),
+    /** A conductor resumed from a transcript on disk, given as `[role, content]` lines. */
+    async resumed(lines) {
+      fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns: [] }));
+      const resume = randomUUID();
+      const folder = path.join(iso, 'claude-config/projects', path.join(iso, 'projects/.conduct').replace(/[^a-zA-Z0-9-]/g, '-'));
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, `${resume}.jsonl`), lines.map(([role, content], i) => `${JSON.stringify({ type: role, uuid: `u${i}`, parentUuid: i ? `u${i - 1}` : null, isSidechain: false, sessionId: resume, message: { role, content, ...(role === 'assistant' ? { id: `msg_r${i}`, model: 'claude-sonnet-4-6', stop_reason: 'end_turn' } : {}) } })}\n`).join(''));
+      return api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume });
+    },
     /** A conductor session whose fake CLI plays `turns`; `on.text` picks a turn by the prompt's text. */
     async conductor(turns, { mode = 'bypassPermissions' } = {}) {
       fs.writeFileSync(scenario, JSON.stringify({

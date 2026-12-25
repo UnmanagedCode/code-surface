@@ -42,9 +42,9 @@ Nothing is sent, the reason is shown and the drafts stay, if any answer or the p
 
 ### Answers
 
-An answer to a pending AskUserQuestion goes out in cc's own answer format, so cc pairs them. A choice belongs to it only if its `prompt` is the question's text (letter case and spacing aside). Any other answer is plain text that names its own question.
+An answer to a pending AskUserQuestion goes out in cc's own answer format, so cc pairs them. A choice belongs to it only if its `prompt` has the question's words; letter case, spacing and sentence punctuation do not count (`questionIndex`, `src/message.js`). Any other answer is plain text that names its own question.
 
-To cc any message settles the pending AskUserQuestion. A choice the message did not answer stays open on the surface, and its answer then goes as plain text.
+To cc any message settles the pending AskUserQuestion. A choice the message did not answer, or that cc's format marks "(no answer)", stays open on the surface, and its answer then goes as plain text.
 
 ## Reminders
 
@@ -68,6 +68,7 @@ user ── page ── POST api/submit ─► app server ─ checks against cc 
 | `server.js` | Routes, the event stream, static files, local images |
 | `src/surfaces.js` | Following sessions, applying blocks, the end-of-turn check, reminders, submits, the state sent to the page |
 | `src/store.js` | Reading and writing surfaces; the app's own state per surface, in `DATA_DIR/state/` |
+| `src/asks.js` | Where a choice stands with its AskUserQuestion |
 | `src/blocks.js` | Finding `surface` blocks and the no-change line in markdown |
 | `src/turns.js` | What a turn contained; why an ask is no longer pending |
 | `src/message.js` | The text of a submit, including the plan and answer wordings copied from cc's `shared/planApproval.ts` and `shared/userQuestionAnswers.ts` |
@@ -78,7 +79,8 @@ user ── page ── POST api/submit ─► app server ─ checks against cc 
 
 - **Every route ends in the same files.** A block is written into the surface's directory, so a reload shows the same thing. A block the app sees late never replaces a file written after its turn.
 - **A plan can be approved** only while the item shown is the one that came in that plan's own block and cc still reports it as pending. cc checks neither, so the server reads cc afresh right before sending, and again between leaving plan mode and sending the approval. If the second look or the send fails, it restores plan mode.
-- **A question answered in chat is closed** however late the app sees the turn: it replays cc's snapshot and, for an open choice with no matching question there, reads further back (`lookBack`, `src/surfaces.js`).
+- **Whether a choice was answered in chat is worked out, never recorded**: `askState` (`src/asks.js`) derives it from cc's events and the item as it is now, so it does not depend on what reached the app first or whether it was running. For a choice whose question is not in cc's snapshot, `lookBack` (`src/surfaces.js`) reads older history.
+- **A choice put up again** in a later turn than the answer is a new question. The conductor's block or Write/Edit call shows that; for any other write, the file's time against the turn ends.
 - **No draft goes out twice.** Each draft has its own `localStorage` entry with the id of its last edit; the server records the ids it sent and leaves them out of any later message.
 - **Updates are found by polling** the files, and each one streams the surface's whole state. The page redraws only the items that changed.
 - **Nothing is sandboxed.** Free HTML and agent-made components run in the page with cc's origin. Agents here already have full access.
@@ -91,6 +93,8 @@ user ── page ── POST api/submit ─► app server ─ checks against cc 
 ## Known limits
 
 - cc has no "send only if idle" or "approve only if pending". A turn that starts in the moment between the last check and the send can still receive a reminder or an approval, and a plan that goes stale in the middle of an approval leaves plan mode off for an instant.
+- cc keeps no turn times on disk. After a cc restart, an identical choice put up again by a shell command, in a turn from before that restart, still reads as answered; a block, or the Write or Edit tool, avoids it.
+- History is read back a bounded number of pages (`LOOK_BACK_PAGES`, `src/surfaces.js`). A question older than that counts as never asked.
 - Only a top-level conductor, one surface per session (the most recently opened one is followed), and only on cc's own machine.
 - Drafts live in one browser. A second device does not see them.
 - Each open surface tab holds a connection, and a browser allows about six to cc.

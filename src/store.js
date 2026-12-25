@@ -75,7 +75,7 @@ export function createStore({ root, dataDir, projectsRoot }) {
     const hit = cache.get(file);
     if (hit?.key === key) return hit.item;
     let item;
-    try { const raw = fs.readFileSync(file, 'utf8'); item = { ...parseItem(raw), stamp: `${hash(raw)}-${st.mtimeMs}`, mtime: st.mtimeMs }; } catch (e) { item = { error: `Cannot read ${file}: ${e.message}`, raw: '', stamp: key, mtime: st.mtimeMs }; }
+    try { const raw = fs.readFileSync(file, 'utf8'); item = { ...parseItem(raw), file, stamp: `${hash(raw)}-${st.mtimeMs}`, mtime: st.mtimeMs }; } catch (e) { item = { error: `Cannot read ${file}: ${e.message}`, raw: '', stamp: key, mtime: st.mtimeMs }; }
     cache.set(file, { key, item });
     return item;
   }

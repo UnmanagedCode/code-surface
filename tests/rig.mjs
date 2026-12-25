@@ -12,7 +12,7 @@ export async function until(what, fn, ms = 5000) {
   const end = Date.now() + ms;
   for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out waiting for ${what}`); await sleep(15); }
 }
-const GRACE = 60;
+export const GRACE = 60;
 /** Longer than the app waits before it judges a finished turn. */
 export const settle = () => sleep(GRACE + 180);
 
@@ -24,10 +24,21 @@ export async function startCc() {
     await cc.hooks.read?.(req.url);
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/instances') return res.end(JSON.stringify([row]));
+    if (req.url.startsWith(`/api/instances/${row.id}/lineage-events`)) {
+      if (cc.hooks.page?.() === 'fail') { res.statusCode = 500; return res.end('{}'); }
+      // Disk holds no turn ends. `cc.renewed` is the transcript before a context renewal, with its own numbering.
+      const u = new URL(req.url, 'http://x').searchParams;
+      const old = u.get('segment') === 'old';
+      const all = old ? cc.renewed : cc.events;
+      const before = Number(u.get('before') ?? all.length); const from = Math.max(0, before - cc.page);
+      const events = all.slice(from, before).filter((e) => e.kind !== 'turn_end' || (!old && e._seq >= all.length - cc.ring));
+      const more = from > 0 ? { hasMore: true, segment: old ? 'old' : null, nextBefore: from } : !old && cc.renewed ? { hasMore: true, segment: 'old', nextBefore: null } : { hasMore: false, segment: null, nextBefore: 0 };
+      return res.end(JSON.stringify({ events, ...more }));
+    }
     if (req.url.startsWith(`/api/instances/${row.id}/events`)) {
       const before = Number(new URL(req.url, 'http://x').searchParams.get('before') ?? cc.events.length);
       const from = Math.max(0, before - cc.page);
-      return res.end(JSON.stringify({ events: cc.events.slice(from, before), hasMore: from > 0, nextBefore: from }));
+      return res.end(JSON.stringify({ events: cc.events.slice(from, before).filter((e) => e.kind !== 'turn_end' || e._seq >= cc.events.length - cc.ring), hasMore: from > 0, nextBefore: from }));
     }
     res.statusCode = 404; return res.end('{}');
   });
@@ -36,7 +47,17 @@ export async function startCc() {
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
   /** A user message, whoever typed it: as cc does, it clears what the session was waiting for. */
-  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', awaitingUser: null, awaitingUserSource: null }); return cc.emit({ kind: 'user_echo', text, ...extra }); };
+  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', awaitingUser: null, awaitingUserSource: null }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
+  // As cc's correlator: the first message that opens like an answer to the latest question is stamped with it.
+  const pairing = (text) => {
+    const ask = cc.events.findLast((e) => e.kind === 'user_question');
+    if (!ask || cc.events.some((e) => e.questionAnswer?.toolUseId === ask.toolUseId)) return {};
+    const opens = ask.questions.length === 1 ? text.startsWith(`Answer to ${JSON.stringify(ask.questions[0].question)}: `) : text.startsWith('My answers:\n');
+    return opens ? { questionAnswer: { toolUseId: ask.toolUseId, questions: ask.questions } } : {};
+  };
+  /** What a restart of cc leaves: history replayed from disk, which holds no turn ends. */
+  cc.renew = () => { cc.renewed = cc.events.map((e, i) => ({ ...e, _seq: i })); cc.events = [{ kind: 'system', subtype: 'init', _seq: 0 }]; };
+  cc.replay = () => { cc.events = [...cc.events.filter((e) => e.kind !== 'turn_end'), { kind: 'system', subtype: 'history_replayed' }].map((e, i) => ({ ...e, _seq: i })); };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
   cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };

@@ -39,6 +39,22 @@ try {
     return frame;
   }
   const shot = async (n) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${n}.png`) }); } };
+  // Types a message in cc's own chat, as its page does.
+  const chat = async (sid, text) => {
+    const { id } = await rowOf(sid);
+    const w = new WebSocket(`${cc.url.replace('http', 'ws')}/ws`);
+    await new Promise((done, fail) => { w.onerror = fail; w.onopen = () => w.send(JSON.stringify({ t: 'prompt', id, text, reqId: 'chat' })); w.onmessage = (m) => { const v = JSON.parse(m.data); if (v.t === 'ack') (v.ok ? done : fail)(v.error); }; });
+    w.close();
+  };
+  const idle = (sid) => until('the turn to end', async () => (await rowOf(sid)).status === 'idle');
+  const refused = async (f, from) => {
+    await f.getByText('Answered in chat.').waitFor();
+    assert.ok(await f.getByLabel('SQLite').isDisabled());
+    const name = new URL(f.url()).searchParams.get('s');
+    const res = await f.evaluate(async (s) => (await fetch('api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ surface: s, submitId: `late-${s}`, answers: [{ ref: 'q', picks: ['b'] }] }) })).json(), name);
+    assert.equal(res.code, 'STALE'); assert.match(res.error, /already answered/);
+    assert.deepEqual(inbox(from), []);
+  };
   const step = async (name, fn) => { await fn(); passed.push(name); console.log('ok -', name); };
 
   await step('a plan-mode conductor: link creates the surface, the plan is drawn, sent back, re-planned and approved', async () => {
@@ -137,6 +153,37 @@ try {
     await f.getByRole('button', { name: 'Approve', exact: true }).click();
     await f.getByText('already approved').waitFor();
     assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
+  });
+
+  await step('a question asked before its choice is written, and answered in chat, is closed: before the first open and within the grace', async () => {
+    const turns = [turn('START', [{ ask: ASK }, block({ items: { q: store } })]), turn('Answer to', ['Good.\n\n[surface: no change]'])];
+    const early = await sidOf(await cc.conductor(turns));
+    await chat(early, 'START'); await idle(early); await chat(early, 'Answer to "Which store?": "SQLite"'); await idle(early);
+    await refused(await open('early-demo', early), mark());
+    const live = await sidOf(await cc.conductor(turns));
+    const f = await open('grace-demo', live);
+    await chat(live, 'START'); await idle(live); await chat(live, 'Answer to "Which store?": "SQLite"'); await idle(live);
+    await refused(f, mark());
+  });
+
+  await step('an answer that left cc\'s snapshot, in a history read from disk, still counts; a skipped question stays open', async () => {
+    const say = (t) => ['assistant', [{ type: 'text', text: t }]];
+    const history = (answer) => [['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_old', name: 'AskUserQuestion', input: { questions: ASK } }]],
+      ['user', [{ type: 'tool_result', tool_use_id: 'tu_old', content: 'Delivered.' }]], say(block({ items: { q: store } })), ['user', `Answer to "Which store?": ${answer}`], say('[surface: no change]'),
+      ...Array.from({ length: 1200 }, (_, i) => [['user', `more ${i}`], say('[surface: no change]')]).flat()];
+    const surface = (name, session) => { fs.mkdirSync(path.join(cc.surfaces, name), { recursive: true }); fs.writeFileSync(path.join(cc.surfaces, name, 'surface.json'), JSON.stringify({ title: name, session })); fs.writeFileSync(path.join(cc.surfaces, name, 'q.json'), JSON.stringify(store)); };
+    for (const [name, answer] of [['old-answered', '"SQLite"'], ['old-skipped', '(no answer)']]) {
+      const row = await cc.resumed(history(answer)); const sid = await sidOf(row);
+      const newest = await cc.api('GET', `/api/instances/${row.id}/events?limit=1`);
+      assert.ok(newest.trimmedBefore > 100, `the question left the snapshot (${newest.trimmedBefore})`);
+      surface(name, sid);
+      const f = await open(name, sid); const from = mark();
+      if (name === 'old-answered') { await refused(f, from); continue; }
+      await f.getByText('Files').first().click();
+      await f.getByRole('button', { name: 'Send', exact: true }).click();
+      await until('the answer', () => inbox(from).length);
+      assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']);
+    }
   });
 
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {

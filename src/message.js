@@ -3,7 +3,27 @@
 // shared/userQuestionAnswers.ts): it recognises its own wording and pairs it with the pending card.
 const squash = (s, fallback) => (typeof s === 'string' ? s : fallback).replace(/\s+/g, ' ').trim();
 const q = (s) => JSON.stringify(s);
-export const sameQuestion = (a, b) => squash(a, '').toLowerCase() === squash(b, '').toLowerCase();
+
+// The words of a question. Only sentence punctuation is dropped, and only at the edge of a word, so "C" and "C++",
+// ".env" and "env", or "1.5" and "15" stay different; a hyphen or dash between letters reads as a space.
+const words = (s) => squash(s, '').normalize('NFC').toLowerCase().replace(/[\u2018\u2019]/g, "'")
+  .replace(/(?<=\p{L})[-\u2010-\u2015](?=\p{L})/gu, ' ').split(' ')
+  .map((w) => w.replace(/^[("'\u201c\u201d\u00ab\u00bf\u00a1`[{]+/, '').replace(/[)"'\u201c\u201d\u00bb`\]}.,;:!?\u2026]+$/, ''))
+  .filter((w) => w && !/^[-\u2010-\u2015]+$/.test(w)).join(' ');
+/** Which of an AskUserQuestion's questions `prompt` asks, or -1: the same text, else the same words. */
+export function questionIndex(questions, prompt) {
+  const exact = questions.findIndex((x) => squash(x?.question, '') === squash(prompt, ''));
+  if (exact >= 0) return exact;
+  const w = words(prompt);
+  return w ? questions.findIndex((x) => words(x?.question) === w) : -1;
+}
+/** Whether a message in cc's answer format answers the question `prompt` asks, rather than skipping it. */
+export function answersQuestion(questions, text, prompt) {
+  const i = questionIndex(questions, prompt);
+  const head = questions.length === 1 ? `Answer to ${q(squash(questions[0]?.question, 'Question'))}: ` : `${i + 1}. ${q(squash(questions[i]?.question, `Question ${i + 1}`))}: `;
+  const line = String(text ?? '').split('\n').find((l) => l.startsWith(head));
+  return !!line && line.slice(head.length) !== NO_ANSWER;
+}
 
 export function approveText(notes) {
   const n = (notes ?? '').trim();
@@ -14,8 +34,9 @@ export function rejectText(notes) {
   return n ? `I'd like to revise the plan. Refinement notes:\n${n}` : "I'd like to revise the plan. Please refine it.";
 }
 
+const NO_ANSWER = '(no answer)';
 function ccBody(ccQuestion, a) {
-  if (!a) return '(no answer)';
+  if (!a) return NO_ANSWER;
   const offered = new Set((ccQuestion.options ?? []).map((o) => o?.label));
   const known = a.labels.filter((l) => offered.has(l));
   const own = [...a.labels.filter((l) => !offered.has(l)), ...(a.other ? [a.other] : [])];
@@ -24,17 +45,17 @@ function ccBody(ccQuestion, a) {
     return known.map(q).join(', ') + (note ? ` (note: ${q(note)})` : '');
   }
   const text = [...known, ...own].join(', ') + (a.note ? ` (${a.note})` : '');
-  return text.trim() ? `(own answer) ${q(text.trim())}` : '(no answer)';
+  return text.trim() ? `(own answer) ${q(text.trim())}` : NO_ANSWER;
 }
 
 /**
  * The answers in code-conductor's format, plus those that match none of its questions. Only the question's own
- * text makes an answer belong to it (`sameQuestion`). `text` is null when nothing matches.
+ * words make an answer belong to it (`questionIndex`). `text` is null when nothing matches.
  */
 export function ccAnswer(questions, answers) {
   const left = [...answers];
-  const take = (question) => {
-    const i = left.findIndex((a) => sameQuestion(a.prompt, question?.question));
+  const take = (_, n) => {
+    const i = left.findIndex((a) => questionIndex(questions, a.prompt) === n);
     return i >= 0 ? left.splice(i, 1)[0] : null;
   };
   const picked = questions.map(take);

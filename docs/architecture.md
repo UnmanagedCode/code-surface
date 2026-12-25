@@ -166,7 +166,7 @@ for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/component
 
 - **A rig is one surface**, `demo`, with its own data directory, stub cc and backend. The workshop is shared by the tests of a file: what it knows is keyed by content.
 - **The scratch cc** is a clone in a temp directory, with its own HOME, port and projects root. It is removed afterwards. The fake CLI plays turns that the test writes (`harness/fake.mjs`), and cannot call a tool: the harness makes the call as the session.
-- **`e2e` has parts**, each on a cc of its own, so they can run side by side: `E2E_PART=2` runs one. `E2E_ONLY=words` runs the steps with those words in their name. `CC_BASE_PATH=/x` serves cc under a path. A step may use what an earlier step of its part made.
+- **`e2e` has parts**, each on a cc of its own, so they can run side by side: `E2E_PART=2` runs one. `E2E_ONLY=words` runs the steps with those words in their name. `CC_BASE_PATH=/x` serves cc under a path. A step may use what an earlier step of its part made. One that fails does not stop those after it.
 - **`tests/fixtures/format-1`** is a store as this version writes it. Never edit it: it shows that later versions migrate it.
 
 ### Looking at a change of the page

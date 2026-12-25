@@ -114,3 +114,22 @@ test('a Refresh that fails says so', async (t) => {
   await r.put({ n: { kind: 'text', files: { text: { project: 'far', path: 'n.md' } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
   await page.route('**/api/refresh', (route) => route.abort()); await page.getByRole('button', { name: 'Refresh' }).click(); await page.getByRole('alert').getByText('The plugin could not be reached').waitFor();
 });
+
+const NEVER = 'https://lib.example/never.js';
+const LEFT = {
+  'a part that fails': ['**/api/failed', { components: { Clock: effect } }, /Clock\.tsx:3/],
+  'a library that does not come': [NEVER, { components: { Clock: `import { useLibrary } from '@surface/kit';\nexport default function Clock() { const { status } = useLibrary('${NEVER}'); return <p>Clock {status}</p>; }` } }, /never\.js could not be loaded/],
+  'a stylesheet that does not come': ['**/c/page-*.css', { components: { Clock: good() } }, /stylesheet .*could not be loaded/],
+};
+for (const [what, [url, more, says]] of Object.entries(LEFT)) test(`${what}: told to the conductor of its surface, also when the user has gone to another one by then`, async (t) => {
+  const r = await rig(t); r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null });
+  await r.tool('update_surface', { surface: 'other', title: 'Other one', items: { a: text('the other surface') } }, { sessionId: 'sess2' });
+  const page = await openPage(t, r); let left = false; const held = [];
+  await page.route(url, (route) => { if (!left) held.push(route); else if (url.endsWith('failed')) route.continue(); else route.abort(); });
+  await r.put(item, more); await until('the request', () => held.length);
+  await page.evaluate(() => { history.pushState(null, '', '.'); dispatchEvent(new PopStateEvent('popstate')); });
+  await page.getByText('Other one').click(); await page.getByText('the other surface').waitFor();
+  left = true; for (const route of held) await route.abort();
+  const heard = { sess1: '', sess2: '' }; const listen = async () => { for (const [sessionId, surface] of [['sess1', 'demo'], ['sess2', 'other']]) heard[sessionId] += (await r.tool('read_surface', { surface }, { sessionId })).problems.join('\n'); return heard.sess1 || heard.sess2; };
+  await until('the problem', listen); assert.match(heard.sess1, says); assert.equal(heard.sess2, '');
+});

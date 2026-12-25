@@ -1,6 +1,7 @@
 // Live content: items that name files in projects, on this machine or on another system, and the files behind them.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { background } from './background.js';
 import { eachPart, formProblems, hash } from './items.js';
 import { toBuild } from './workshop/index.js';
 
@@ -223,6 +224,8 @@ export function createFollower({ store, files, updates, workshop, surfaces, page
       }
     } finally { busy.delete(s); }
   }
-  const tick = () => Promise.all(store.list().filter((s) => pages.isOpen(s) || surfaces.tracked.has(s)).map((s) => check(s).catch((e) => console.error(`files of ${s}:`, e.message))));
-  return { check, tick, start() { timer = setInterval(tick, pollMs); }, stop() { clearInterval(timer); } };
+  /** `check`, when nobody waits for it. */
+  const look = (s) => background(`files of ${s}`, () => check(s));
+  const tick = () => background('files of the surfaces', () => Promise.all(store.list().filter((s) => pages.isOpen(s) || surfaces.tracked.has(s)).map(look)));
+  return { check, look, tick, start() { timer = setInterval(tick, pollMs); }, stop() { clearInterval(timer); } };
 }

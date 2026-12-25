@@ -1,5 +1,6 @@
 // The core: follows each open surface's session, applies its plan blocks, and holds what submits, reminders and the page's state share.
 import { EventEmitter } from 'node:events';
+import { background } from './background.js';
 import { readBlocks } from './blocks.js';
 import { createOpen, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
@@ -27,8 +28,14 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
   const open = createOpen({ store, tracked, finished });
   const { allKeys, questions, needs } = open;
   const view = createView({ store, updates, link, tracked, finished, open });
-  /** What the conductor should hear and has not: it goes with the next tool answer. */
-  const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50); });
+  /** What the conductor should hear and has not: it goes with the next tool answer. A problem of a component's `version` is told once. */
+  const tell = (s, all) => {
+    const { toldVersions = [] } = store.state(s); const problems = all.filter((p) => !toldVersions.includes(p.version));
+    if (problems.length) update(s, (st) => {
+      st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50);
+      st.toldVersions = [...toldVersions, ...problems.flatMap((p) => p.version ?? [])].slice(-50);
+    });
+  };
   /** The conductor called the tool or presented a block, `at` this place in cc's events, `{id, seq}`: the one fact that the check at a turn's end looks at. */
   const spoke = (s, at) => update(s, (st) => { st.spoke = at; st.sent = null; st.notice = null; });
 
@@ -64,14 +71,15 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
   let refreshing = null; let again = false;
   const refreshSoon = () => {
     if (refreshing) { again = true; return refreshing; }
-    refreshing = refresh().catch((e) => console.error('refresh failed:', e.message)).finally(() => { refreshing = null; if (again) { again = false; refreshSoon(); } });
+    refreshing = background('following the sessions', refresh).finally(() => { refreshing = null; if (again) { again = false; refreshSoon(); } });
     return refreshing;
   };
 
   // ── Events in ──
   link.on('open', () => { for (const t of tracked.values()) t.resubscribe = true; refreshSoon(); });
   link.on('close', () => { for (const s of tracked.keys()) changed(s); });
-  link.on('frame', (f) => {
+  link.on('frame', (f) => void background('an event of code-conductor', () => heard(f)));
+  function heard(f) {
     if (f.t === 'instances') return void refreshSoon();
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
@@ -93,7 +101,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
       if (!isAsk(f.ev)) return;
     } else return;
     changed(t.name);
-  });
+  }
   /** Keeps what counts of an event. False when it was seen before. */
   function note(t, ev) {
     if (typeof ev?._seq !== 'number' || ev._seq <= t.lastSeq) return false;
@@ -109,7 +117,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
     const s = t.name; const blocks = readBlocks(ev.plan);
     if (!blocks.length || store.state(s).applied === ev.toolUseId) return;
     spoke(s, { id: t.instId, seq: ev._seq });
-    t.applying = locked(`surface:${s}`, async () => {
+    t.applying = background(`a plan for ${s}`, () => locked(`surface:${s}`, async () => {
       if (store.state(s).applied === ev.toolUseId) return;
       const plans = []; const problems = []; const refused = [];
       for (const b of blocks) {
@@ -117,7 +125,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
         try {
           if (error) throw new Error(error);
           const r = await updates.apply(s, b.value);
-          plans.push(...r.plans); problems.push(...r.notes);
+          plans.push(...r.plans); problems.push(...r.notes, ...r.broken);
         } catch (e) { refused.push({ at: 'plan', message: e.message, due: true }); }
       }
       if (problems.length || refused.length) tell(s, [...problems, ...refused]);
@@ -129,7 +137,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
         const items = Object.fromEntries(plans.map((ref) => [ref, keys[ref]])); const text = ev.plan ?? '';
         st.plan = { toolUseId: ev.toolUseId, items, text, onlyText: !!st.plan && st.plan.text !== text && plans.every((ref) => st.plan.items[ref] === keys[ref]) };
       });
-    }).catch((e) => console.error('a plan could not be applied:', e));
+    }));
   }
 
   /** The row of a live session, read afresh. */

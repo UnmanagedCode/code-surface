@@ -214,7 +214,7 @@ describe('what waits on the user', { concurrency: 8 }, () => {
   });
 
   test('is a plan while it can be decided', async (t) => {
-    const { r } = await planned(t); assert.deepEqual(r.view().needs, ['p']); assert.equal(await waits(r), true);
+    const { r } = await planned(t); await until('cc to say that it waits', () => r.view().needs.length); assert.deepEqual(r.view().needs, ['p']); assert.equal(await waits(r), true);
     await r.submit({ comments: [{ ref: 'p/two', label: 'Step two', text: 'why?' }] }); await until('cc to stop waiting, as after any message', () => !r.view().needs.length);
     const next = await planned(t); await next.decide('approve'); await until('the decision', () => !next.r.view().needs.length);
   });

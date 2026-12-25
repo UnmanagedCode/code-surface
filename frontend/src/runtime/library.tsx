@@ -51,7 +51,7 @@ export function useLibrary<T = any>(url: string, options: Options = {}): { lib: 
     if (e?.state === 'ready') return undefined;
     if (!e || e.state === 'failed') { e = start(key, url, options, attempt); draw(); }
     const arrived = () => { if (on) draw(); };
-    e.done.then(arrived, (err) => { void post('note', { at: item?.name, message: `${url} could not be loaded: ${err instanceof Error ? err.message : err}` }).catch(() => {}); arrived(); });
+    e.done.then(arrived, (err) => { void post('note', { surface: item?.surface, at: item?.name, message: `${url} could not be loaded: ${err instanceof Error ? err.message : err}` }).catch(() => {}); arrived(); });
     return () => { on = false; };
   }, [key, attempt]);
   const e = entries.get(key);

@@ -26,6 +26,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/files.js` | Files that items name, local and on other Systems |
 | `src/library.js` | Lookup, proposals, saving |
 | `src/store.js`, `src/items.js` | Storage; what an item is, what can be read from one, and its content keys |
+| `src/background.js` | Work that nobody waits for: its errors go to the log |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
@@ -116,7 +117,8 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **What a component gives others** is the components it exports, default or by name; a default export is needed only to draw a kind. A file without one can be saved too, with no example and no trial draw. In the compiled importer they are stand-ins (`live`, `runtime/host.tsx`) that draw the version which the item asks for, so a new version needs no other component to be compiled again.
 - **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([in step with cc](#in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
 - **A page loads `@surface/ui` or `radix-ui` only for a component that imports it.** So a built-in kind imports the single file, `@/components/ui/<file>`, and never `@surface/ui`. `tests/page/ui.test.mjs` pins it.
-- **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX.
+- **A stored component that no longer compiles**, as after an update of the plugin, is told once per version (`toldVersions` in `state.json`), when a page opens or the surface changes. One that compiles is drawn, and the page tells if that fails.
+- **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX. It is told for the surface it happened on, also when the page shows another one by the time it is sent.
 - **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
 - **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
 - **What a component uses** is what it imports from `@surface/components/<Name>` (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
@@ -178,6 +180,14 @@ for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/component
 - **A ready-made component** needs nothing: its example is on the surface `components`, with a picture.
 - `e2e` takes pictures too when it is given a directory, at the moments its steps name.
 
+## Errors
+
+- **A request or tool call** answers with its error; what has no code is logged too.
+- **Work that nobody waits for** runs in `background` (`src/background.js`): what a timer, an event of cc or an opened page starts. Its errors go to the log, a repeated one once, and the backend goes on.
+- **A read from the disk** takes only a missing file or directory for an empty one (`ifThere`, `src/store.js`). Any other error is thrown.
+
+`tests/server/storage.test.mjs` pins these.
+
 ## Storage
 
 In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
@@ -188,7 +198,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                 items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, the ask last reminded about, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped

@@ -4,14 +4,14 @@ import { post } from '@/state/api';
 
 let css = 'styles.css';
 /** Loads the new sheet beside the old one and only then drops the old one, so nothing is ever unstyled. */
-export async function useSheet(next: string | null) {
+export async function useSheet(surface: string, next: string | null) {
   const href = next ? `c/${next}` : 'styles.css';
   if (href === css) return;
   const old = document.querySelectorAll('link[data-surface]');
   const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href });
   link.dataset.surface = '';
   const ok = await new Promise((r) => { link.onload = () => r(true); link.onerror = () => r(false); old[old.length - 1].after(link); });
-  if (!ok) { link.remove(); void post('note', { message: `The stylesheet ${href} could not be loaded, so the page keeps the one before it.` }).catch(() => {}); return; }
+  if (!ok) { link.remove(); void post('note', { surface, message: `The stylesheet ${href} could not be loaded, so the page keeps the one before it.` }).catch(() => {}); return; }
   css = href;
   old.forEach((l) => l.remove());
 }

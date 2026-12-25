@@ -71,7 +71,7 @@ export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollM
     if (!store.exists(s)) return res.status(404).json({ code: 'NO_SURFACE', error: `There is no surface called "${s}".` });
     res.set({ 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' }).flushHeaders();
     pages.add(res, { surface: s, page: String(req.query.page ?? '') });
-    follower.check(s).catch((e) => console.error(`files of ${s}:`, e.message));
+    void follower.look(s);
     return undefined;
   });
 

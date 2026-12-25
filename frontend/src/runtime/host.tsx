@@ -29,8 +29,8 @@ export const useMarked = () => useContext(Marked) === true;
 function BuiltIn({ children }: { children: ReactNode }) { return <Marked.Provider value={useMarked()}>{children}</Marked.Provider>; }
 /** Component name → version hash, for the item being drawn. */
 export const Versions = createContext<Record<string, string>>({});
-/** The item around a component, in the version that is on screen: its name and content keys. */
-export const OnScreen = createContext<{ name: string; keys: Record<string, string> } | null>(null);
+/** The item around a component, in the version that is on screen: its surface, name and content keys. */
+export const OnScreen = createContext<{ surface: string; name: string; keys: Record<string, string> } | null>(null);
 /** In the workshop, nested parts are queued here and drawn one by one, so each problem has its own address. */
 export const Queue = createContext<((spec: Spec, address: string) => void) | null>(null);
 
@@ -60,7 +60,7 @@ const Broken = () => <p role="note" className="stand-in rounded-lg border border
 export const Loading = () => <p className="stand-in text-sm text-muted-foreground">Loading…</p>;
 
 /** Tells the conductor, as `Broken` says: while the plugin cannot be reached, it is tried again. */
-async function report(what: object) {
+async function report(what: { surface: string; at: string; key: string; message: string; stack?: string }) {
   for (let wait = 1000; ; wait = Math.min(wait * 2, 30_000)) {
     try { await post('failed', what); return; } catch (e: any) { if (['NO_SURFACE', 'INVALID', 'ERROR'].includes(e.code)) return; }
     await new Promise((r) => setTimeout(r, wait));
@@ -75,7 +75,7 @@ class Boundary extends Component<{ of: unknown; at: string; children: ReactNode 
   static getDerivedStateFromProps(p: { of: unknown }, s: { of: unknown }) { return p.of === s.of ? null : { failed: false, of: p.of }; }
   componentDidCatch(error: unknown) {
     const e = error instanceof Error ? error : new Error(String(error));
-    if (this.context) void report({ at: this.props.at, key: this.context.keys[this.context.name], message: e.message, stack: e.stack });
+    if (this.context) void report({ surface: this.context.surface, at: this.props.at, key: this.context.keys[this.context.name], message: e.message, stack: e.stack });
   }
   render() { return this.state.failed ? <Broken /> : this.props.children; }
 }

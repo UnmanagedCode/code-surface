@@ -1,5 +1,6 @@
 // What the conductor must hear without asking: that its turn left the surface as it was, and what does not work on the page.
 import { itemOf } from '../shared/names.js';
+import { background } from './background.js';
 import { str } from './message.js';
 import { isPlan, pending } from './open.js';
 import { problemLine } from './updates.js';
@@ -24,7 +25,7 @@ export function createReminders({ store, link, cc, cacheDir, graceMs = 800, trac
   async function remind(t, { silent = false, failed = false, reminded = false } = {}) {
     const { lastEnd } = t; const s = t.name;
     await t.applying;
-    await locked(t.sid, async () => {
+    await background(`a reminder for ${s}`, () => locked(t.sid, async () => {
       if (!link.isOpen()) return;
       const row = await session(t.sid);
       if (tracked.get(s) !== t || t.lastEnd !== lastEnd || row?.status !== 'idle' || t.row?.status !== 'idle') return;
@@ -51,9 +52,10 @@ export function createReminders({ store, link, cc, cacheDir, graceMs = 800, trac
         if (e.code !== 'UNSURE') { t.reminded = false; return; } // it starts no turn
       }
       if (ask) update(s, (st) => { st.remindedAsk = ask.toolUseId; });
-    }).catch((e) => console.error('a reminder failed:', e.message));
+    }));
   }
-  const placeOf = (s, stack) => placeIn(cacheDir, (n, v) => store.componentSource(s, n, v), stack);
+  /** Where in a component's source it went wrong. What failed is told without that when the source cannot be read. */
+  const placeOf = (s, stack) => { try { return placeIn(cacheDir, (n, v) => store.componentSource(s, n, v), stack); } catch (e) { console.error(`the place of an error in ${s}:`, e.message); return {}; } };
   const problemOf = (s, { at, message, stack }) => ({ at: str(at).slice(0, 200) || 'page', message: `In the user's browser: ${str(message).slice(0, 1000)}`, ...placeOf(s, stack) });
   /** A part of the item failed on a page, in the version `key`. The session hears of each version once. */
   function failed(s, body) {

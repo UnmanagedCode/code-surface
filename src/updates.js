@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { COMPONENT_RE, isBuiltIn, NAME_RE, taken } from '../shared/names.js';
+import { background } from './background.js';
 import { componentsIn, formProblems, hash, plansOf } from './items.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
@@ -20,7 +21,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   /**
    * `change`: `{title, items, order, components, template}`, as in the tool; `remove` lists items as in a plan block.
    * `at`: when the conductor sent it.
-   * Resolves to `{plans, notes}`: the addresses of the plans in it, and problems that did not stop it.
+   * Resolves to `{plans, notes, broken}`: the addresses of the plans in it, problems that did not stop it, and those of `prepare`.
    */
   async function apply(s, change, { at = Date.now() } = {}) {
     const problems = []; const notes = [];
@@ -106,10 +107,10 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const patch = { components, order: [...new Set([...first, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])] };
     for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
     store.patchMeta(s, patch);
-    store.dropUnused(s);
-    notes.push(...await prepare(s));
+    void background(`clearing old components of ${s}`, () => store.dropUnused(s)); // the update holds without it
+    const broken = await prepare(s);
     const shown = store.read(s).items;
-    return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes };
+    return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes, broken };
   }
 
   /** Whether the spec names a kind that the library has and the surface does not have yet. */
@@ -123,16 +124,19 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const inUse = store.versionsInUse(s).map((e) => e.join('.')).sort();
     return inUse.length ? `page-${hash(inUse)}.css` : null;
   }
-  /** Makes what the page needs of this surface, if the cache does not hold it. Resolves to the problems of components that the page cannot draw. */
+  /** Makes what the page needs of this surface, if the cache does not hold it. Resolves to the problems of components that the page cannot draw, each with its `version`. */
   async function prepare(s) {
     const problems = [];
     const missing = store.versionsInUse(s).filter(([n, v]) => !cached(n, v, 'js'));
     while (missing.length) {
       const now = new Map();
       for (const e of [...missing]) if (!now.has(e[0])) { now.set(e[0], e[1]); missing.splice(missing.indexOf(e), 1); }
+      const versionOf = (n) => `${n}.${now.get(n)}`;
       const components = toBuild(Object.fromEntries(now), (n, v) => store.componentSource(s, n, v) ?? '');
-      problems.push(...Object.entries(components).filter(([, c]) => !c.source).map(([n]) => ({ at: `${n}.tsx`, message: 'Its source cannot be found.' })));
-      problems.push(...(await workshop.tryOut({ components, known: store.versionsInUse(s).map(([n]) => n) })).problems);
+      problems.push(...Object.entries(components).filter(([, c]) => !c.source).map(([n]) => ({ at: `${n}.tsx`, message: 'Its source cannot be found.', version: versionOf(n) })));
+      const tried = await workshop.tryOut({ components, known: store.versionsInUse(s).map(([n]) => n) });
+      // One that was compiled is drawn by the page, which tells by itself if that fails.
+      for (const p of tried.problems) { const name = p.at.replace(/\.tsx$/, ''); if (!cached(name, now.get(name), 'js')) problems.push({ ...p, version: versionOf(name) }); }
     }
     for (const p of problems) console.error(`preparing ${s}: ${problemLine(p)}`);
     const sheet = sheetOf(s);

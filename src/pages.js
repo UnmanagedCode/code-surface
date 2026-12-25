@@ -1,4 +1,6 @@
 // The pages that are open: each gets the state of its surface when it changes, and what it draws with is made in time.
+import { background } from './background.js';
+
 const KEEPALIVE_MS = 25000;
 /** cc's proxy keeps a stream open after the browser has gone, so a page counts as open only while it is heard from.
  *  Longer than a browser holds back the timer of a page in the background. */
@@ -18,7 +20,12 @@ export function createPages({ build, store, surfaces, updates, goneMs = GONE_MS 
   const prepare = (s) => {
     if (preparing.has(s)) return;
     preparing.add(s);
-    updates.prepare(s).then((problems) => { if (problems.length) surfaces.tell(s, problems); preparing.delete(s); surfaces.changed(s); }, (e) => { preparing.delete(s); console.error(`preparing ${s}:`, e.message); });
+    void background(`preparing ${s}`, async () => {
+      let problems;
+      try { problems = await updates.prepare(s); } finally { preparing.delete(s); }
+      surfaces.changed(s); // the page can draw now, also if the rest fails
+      if (problems.length) surfaces.tell(s, problems);
+    });
   };
   surfaces.bus.on('change', (s) => {
     if (!store.exists(s)) return;

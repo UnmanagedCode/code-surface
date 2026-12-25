@@ -46,8 +46,8 @@ export async function startCc() {
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
-  /** A user message, whoever typed it: as cc does, it clears what the session was waiting for. */
-  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', awaitingUser: null, awaitingUserSource: null }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
+  /** A user message, whoever typed it: as cc does, it clears what the session was waiting for, unless cc wrote it itself. */
+  cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', ...(/^(\[\[cc:|✅ CodeConductor has restarted)/.test(text) ? {} : { awaitingUser: null, awaitingUserSource: null }) }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
   // As cc's correlator: the first message that opens like an answer to the latest question is stamped with it.
   const pairing = (text) => {
     const ask = cc.events.findLast((e) => e.kind === 'user_question');
@@ -58,10 +58,40 @@ export async function startCc() {
   /** What a restart of cc leaves: history replayed from disk, which holds no turn ends. */
   cc.renew = () => { cc.renewed = cc.events.map((e, i) => ({ ...e, _seq: i })); cc.events = [{ kind: 'system', subtype: 'init', _seq: 0 }]; };
   cc.replay = () => { cc.events = [...cc.events.filter((e) => e.kind !== 'turn_end'), { kind: 'system', subtype: 'history_replayed' }].map((e, i) => ({ ...e, _seq: i })); };
+  /** A turn a worker's wake-up starts. */
+  cc.wake = (...parts) => { cc.echo('[[cc:wake-callback]] A worker finished its turn.'); return cc.turn(...parts); };
+  // What a replay puts in the ring: numbered from 0, with no turn ends, and texts in a shape that is no assistant_message.
+  const replayed = (events) => events.filter((e) => !['turn_end', 'assistant_message', 'message_start'].includes(e.kind) && e.subtype !== 'history_replayed').map((e, i) => ({ ...e, _seq: i }));
+  const mark = () => cc.emit({ kind: 'system', subtype: 'history_replayed' });
+  /** Ends the session and resumes it in a new process. `subscribed`: whether the app subscribes before cc replays the history, or after. */
+  cc.resume = async (subscribed) => {
+    const old = cc.events; const first = row.id;
+    Object.assign(row, { status: 'exited' }); all({ t: 'instances' });
+    cc.events = [];
+    const load = () => { cc.events = replayed(old); if (old.length) mark(); };
+    const id = `${first}-again`;
+    if (subscribed === 'after') { row.id = id; load(); }
+    Object.assign(row, { id, status: 'idle' }); all({ t: 'instances' });
+    await until('the new subscription', () => cc.frames.some((f) => f.t === 'subscribe' && f.id === id) && [...cc.sockets].every((s) => s.answered === id));
+    if (subscribed === 'before') load();
+  };
+  /** Rewinds the session to its first `keep` events, as cc does: a reset, then the replay. With nothing left cc sends no mark. */
+  cc.rewind = (keep) => {
+    const old = cc.events.slice(0, keep);
+    cc.events = []; all({ t: 'reset_snapshot', id: row.id, events: [] });
+    cc.events = replayed(old); if (cc.events.length) mark();
+  };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
   cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };
-  cc.end = (extra = {}) => { const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e; };
+  cc.end = (extra = {}) => {
+    // As cc's awaitingUser.ts: the last text of the turn as it stands, no-change line included, and never over a pending ask.
+    const from = cc.events.findLastIndex((e) => e.kind === 'turn_end');
+    const last = cc.events.slice(from + 1).findLast((e) => e.kind === 'assistant_message')?.message.content[0].text.replace(/[\s*_`)"']+$/, '') ?? '';
+    const asks = last.endsWith('?') || /\b(should i|shall i|want me to|would you like|do you want|let me know)\b/i.test(last.split(/\n[ \t]*\n/).at(-1));
+    if (!row.awaitingUser && !extra.isError && asks) Object.assign(row, { awaitingUser: 'question', awaitingUserSource: 'text' });
+    const e = cc.emit({ kind: 'turn_end', subtype: 'success', isError: false, endedAt: Date.now(), ...extra }); cc.set({ status: 'idle' }); return e;
+  };
   /** One whole turn: strings are said, functions act. */
   cc.turn = (...parts) => { cc.set({ status: 'turn' }); cc.emit({ kind: 'message_start', msgId: `s${++cc.n}` }); for (const p of parts) if (typeof p === 'function') p(); else cc.say(p); return cc.end(); };
   cc.prompts = () => cc.frames.filter((f) => f.t === 'prompt').map((f) => f.text);
@@ -75,7 +105,7 @@ export async function startCc() {
       const f = JSON.parse(raw);
       cc.frames.push(f);
       const ack = (ok, error) => s.send(JSON.stringify({ t: 'ack', reqId: f.reqId, ok, error }));
-      if (f.t === 'subscribe') { s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events.slice(-cc.ring) })); return; }
+      if (f.t === 'subscribe') { await cc.hooks.subscribe?.(f); s.subscribed = true; s.send(JSON.stringify({ t: 'snapshot', id: row.id, events: cc.events.slice(-cc.ring) })); s.answered = f.id; return; }
       if (f.t === 'mode') { row.mode = f.mode; await cc.hooks.mode?.(f); ack(true); }
       if (f.t === 'prompt') {
         const how = await cc.hooks.prompt?.(f);
@@ -123,3 +153,13 @@ export const text = (s) => ({ kind: 'text', version: 1, data: { text: s } });
 export const choice = (prompt = 'Which store?', labels = ['SQLite', 'Files'], extra = {}) => ({ kind: 'choice', version: 1, data: { prompt, options: labels.map((l) => ({ id: l.toLowerCase(), label: l })), ...extra } });
 export const plan = (title = 'Step one') => ({ kind: 'plan', version: 1, title: 'The plan', data: { items: [{ id: 'one', title, verified: true }, { id: 'two', title: 'Step two' }] } });
 export const block = (v) => `\n\`\`\`surface\n${JSON.stringify(v)}\n\`\`\`\n`;
+/** A plan put up and approved in an earlier turn. */
+export const approvedLongAgo = (r) => {
+  r.cc.turn(() => r.cc.plan('# An old plan')); r.cc.echo('I approve the plan.'); r.cc.say('Working.'); r.cc.end();
+};
+/** cc restarts: the app follows the replayed history from its start. */
+export async function restart(r) {
+  await r.app.close();
+  r.cc.replay();
+  await r.boot(); await settle();
+}

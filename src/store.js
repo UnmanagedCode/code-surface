@@ -105,10 +105,10 @@ export function createStore({ root, dataDir, projectsRoot }) {
       const order = [...new Set([...listed, ...Object.keys(items).sort()])];
       return { name: s, title: typeof meta.title === 'string' ? meta.title : s, session: typeof meta.session === 'string' ? meta.session : null, error, order, items };
     },
-    /** The state of the conductor's own files, by name; a rewrite with the same content still counts. */
+    /** The state of the conductor's own files, by name; a rewrite with the same content still counts. Of files elsewhere, only that they are named. */
     ownStamps(s) {
       const out = {};
-      for (const [n, i] of Object.entries(store.read(s).items)) if (i.own) out[n] = i.stamp;
+      for (const [n, i] of Object.entries(store.read(s).items)) out[n] = i.own ? i.stamp : 'elsewhere';
       try { out['surface.json'] = `${fs.statSync(metaFile(s)).mtimeMs}`; } catch { /* none yet */ }
       return out;
     },

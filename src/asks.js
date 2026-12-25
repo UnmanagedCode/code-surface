@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { parseMarkdown } from './blocks.js';
 import { answersQuestion, questionIndex } from './message.js';
-import { isEcho, isPlan, isQuestion, isTurnEnd, messageText, whyStale } from './turns.js';
+import { isEcho, isPlan, isQuestion, isReplayMark, isTurnEnd, messageText, whyStale } from './turns.js';
 
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit']);
 const blocks = new WeakMap(); // event → the values of its surface blocks
@@ -17,10 +17,11 @@ function blocksOf(ev) {
 const writtenBy = (ev) => (ev.kind === 'tool_use' && WRITES.has(ev.name) && typeof ev.input?.file_path === 'string' ? path.resolve(ev.input.file_path) : null);
 /** Whether this file must keep an event to answer later: everything else may be forgotten. */
 export const matters = (ev) => isQuestion(ev) || isPlan(ev) || isEcho(ev) || isTurnEnd(ev) || isReplayMark(ev) || !!writtenBy(ev) || blocksOf(ev).length > 0;
-const isReplayMark = (ev) => ev.kind === 'system' && ev.subtype === 'history_replayed';
 
 /** The question cc is waiting on. */
 export const pendingAsk = (row, events) => (row?.awaitingUser === 'question' && row.awaitingUserSource === 'tool' ? events.findLast(isQuestion) ?? null : null);
+/** The plan cc is waiting on. */
+export const pendingPlan = (row, events) => (row?.awaitingUser === 'plan' && row.awaitingUserSource === 'tool' ? events.findLast(isPlan) ?? null : null);
 /** The latest AskUserQuestion that asks this. */
 export const askFor = (events, prompt) => events.findLast((ev) => isQuestion(ev) && questionIndex(ev.questions, prompt) >= 0) ?? null;
 
@@ -58,12 +59,16 @@ export function askState(choice, { events, from = 0, row, letGo, slack }) {
   return over ? open(ask) : { ask, answered: false, problem: why };
 }
 
-/** Whether the item was written after event `seq`. The conductor's own events tell; for other writes, the file's time. */
-function putUpAfter({ surface, name, item }, events, seq, slack) {
+/** Whether the conductor's own events show that it wrote the item after event `seq`. */
+export function writtenAfter({ surface, name, item }, events, seq) {
   let block = -Infinity;
   for (const ev of events) for (const v of blocksOf(ev)) if (v.items?.[name] && (v.surface ?? surface) === surface) block = ev._seq;
-  if (block > seq || events.some((ev) => ev._seq > seq && writtenBy(ev) === item.file)) return true;
+  return block > seq || events.some((ev) => ev._seq > seq && writtenBy(ev) === item.file);
+}
+/** Whether the item was written after event `seq`. The conductor's own events tell; for other writes, the file's time. */
+function putUpAfter(choice, events, seq, slack) {
+  if (writtenAfter(choice, events, seq)) return true;
   const ends = events.filter((ev) => isTurnEnd(ev) && ev.endedAt);
   const before = ends.findLast((ev) => ev._seq <= seq) ?? ends.find((ev) => ev._seq > seq);
-  return !!before && item.mtime > before.endedAt + slack;
+  return !!before && choice.item.mtime > before.endedAt + slack;
 }

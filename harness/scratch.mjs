@@ -128,9 +128,9 @@ export async function bootScratch({ ccSrc, artifactSrc, log = () => {} }) {
       }, 180000);
     },
     stopApp: (id) => artifactApi('POST', `apps/${id}/stop`, {}),
-    /** A conductor resumed from a transcript on disk, given as `[role, content]` lines. */
-    async resumed(lines) {
-      fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns: [] }));
+    /** A conductor resumed from a transcript on disk, given as `[role, content]` lines; it then plays `turns`. */
+    async resumed(lines, turns = []) {
+      fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns }));
       const resume = randomUUID();
       const folder = path.join(iso, 'claude-config/projects', path.join(iso, 'projects/.conduct').replace(/[^a-zA-Z0-9-]/g, '-'));
       fs.mkdirSync(folder, { recursive: true });

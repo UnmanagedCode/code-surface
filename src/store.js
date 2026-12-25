@@ -26,6 +26,7 @@ export function createStore({ dataDir, live }) {
   if (!fs.existsSync(versionFile)) writeJson(versionFile, { format: FORMAT });
   const { format } = readJson(versionFile);
   if (format > FORMAT) throw new Error(`The data in ${dataDir} was written by a newer version of this plugin (format ${format}).`);
+  if (format !== FORMAT) throw new Error(`The data in ${dataDir} has a format that this plugin does not know (${JSON.stringify(format)} in store.json).`);
   const loaded = new Map(); // surface → {meta, records, state, proposals}
   const file = (s, ...p) => path.join(root, s, ...p);
 

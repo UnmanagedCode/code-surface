@@ -37,10 +37,10 @@ test('its library entries are found and draw on another surface', async (t) => {
   assert.equal((await r.tool('search_library', { name: 'measure' })).matches[0].guide, 'Ask what to measure.');
 });
 
-test('a store of a newer format: the backend says so and writes nothing', async (t) => {
+for (const [which, version, says] of [['a newer', '{"format":99}', /newer version of this plugin/], ['no', '{}', /format that this plugin does not know/]]) test(`a store of ${which} format: the backend says so and writes nothing`, async (t) => {
   const r = await rig(t); await r.stop();
-  const dir = path.join(r.dir, 'newer'); fs.cpSync(FORMAT_1, dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'store.json'), '{"format":99}');
+  const dir = path.join(r.dir, 'other'); fs.cpSync(FORMAT_1, dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'store.json'), version);
   const before = all(path.join(dir, 'surfaces'));
-  await assert.rejects(startServer({ port: 0, ccUrl: r.cc.url, dataDir: dir }), /newer version of this plugin/);
+  await assert.rejects(startServer({ port: 0, ccUrl: r.cc.url, dataDir: dir }), says);
   assert.deepEqual(all(path.join(dir, 'surfaces')), before);
 });

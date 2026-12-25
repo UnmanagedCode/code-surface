@@ -14,8 +14,9 @@ reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
 | `src/mcpTools.js` | The four tools and who may call them |
 | `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
-| `src/surfaces.js` | Following sessions, plan blocks, the end-of-turn check, reminders |
+| `src/surfaces.js` | Following sessions, plan blocks, and what the parts below share |
 | `src/open.js` | What is open: questions, plans to decide, what waits on the user |
+| `src/reminders.js` | The end-of-turn check, reminders, parts that failed on a page |
 | `src/submit.js` | Checking and sending what the user entered |
 | `src/view.js` | The state sent to the page |
 | `src/message.js`, `src/blocks.js` | The text of a submit; reading `surface` blocks |
@@ -90,7 +91,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 `tests/page/marks.test.mjs` pins these.
 
 ### Reminders
-At the end of a turn the server sends the conductor one message at most (`remind`, `src/surfaces.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
+At the end of a turn the server sends the conductor one message at most (`remind`, `src/reminders.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
 
 | When | It says |
 |---|---|

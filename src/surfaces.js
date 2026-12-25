@@ -1,18 +1,14 @@
-// The core: follows each open surface's session, applies its plan blocks, reminds it, and sends the user's submits.
+// The core: follows each open surface's session, applies its plan blocks, and holds what submits, reminders and the page's state share.
 import { EventEmitter } from 'node:events';
-import { itemOf } from '../shared/names.js';
 import { readBlocks } from './blocks.js';
-import { str } from './message.js';
 import { createOpen, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
+import { createReminders } from './reminders.js';
 import { createSubmit } from './submit.js';
-import { problemLine } from './updates.js';
 import { createView } from './view.js';
-import { placeIn } from './workshop/positions.js';
 
-export const MARKER = '[Surface app: automatic message, not from the user]';
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
-export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 800 }) {
+export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) {
   const bus = new EventEmitter();
   /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
   const tracked = new Map();
@@ -29,7 +25,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
   const open = createOpen({ store, tracked, finished });
-  const { allKeys, questions, needs, isShown } = open;
+  const { allKeys, questions, needs } = open;
   const view = createView({ store, updates, link, tracked, finished, open });
   /** What the conductor should hear and has not: it goes with the next tool answer. */
   const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50); });
@@ -136,67 +132,9 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs = 8
     }).catch((e) => console.error('a plan could not be applied:', e));
   }
 
-  // ── Reminders ──
-  function turnEnded(t, before) {
-    const end = t.lastEnd; const { spoke: spoken } = store.state(t.name);
-    const about = { silent: !!before && !(spoken?.id === t.instId && spoken.seq >= before._seq), failed: end.isError === true || (end.subtype ?? 'success') !== 'success' || t.interrupted > (before?._seq ?? -1), reminded: t.reminded };
-    t.reminded = false;
-    setTimeout(() => remind(t, about), graceMs).unref();
-  }
-  /**
-   * Sends the session what it must hear, if there is something and it is idle: that its last turn was silent, that it waits on
-   * something the surface does not show, or that a part failed on the page or a plan's block was refused. Nothing while an ask that is shown
-   * waits: the next step is the user's. A reminder leaves cc waiting on the ask it is about, so each ask is reminded about once. A turn that was itself a reminder is followed by a notice instead.
-   */
-  async function remind(t, { silent = false, failed = false, reminded = false } = {}) {
-    const { lastEnd } = t; const s = t.name;
-    await t.applying;
-    await locked(t.sid, async () => {
-      if (!link.isOpen()) return;
-      rows = await cc.sessions();
-      const row = rowOf(t.sid);
-      if (tracked.get(s) !== t || t.lastEnd !== lastEnd || row?.status !== 'idle' || t.row?.status !== 'idle') return;
-      const open = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
-      if (open && isShown(s, row, open)) return;
-      const ask = open?.toolUseId === store.state(s).remindedAsk ? null : open;
-      if (!ask && !silent && !broken.length) return;
-      const what = ask && (isPlan(ask) ? 'plan' : 'question');
-      const why = what ? `The conductor ${what === 'plan' ? 'presented' : 'asked'} a ${what} that is not shown here.` : silent ? 'The last turn ended without an update here.' : 'A part of this surface does not work.';
-      const giveUp = (message) => update(s, (st) => { st.notice = { message }; });
-      if (failed) return void giveUp('The last turn failed or was interrupted.');
-      if ((reminded && !broken.length) || row.overageStoppedUnarmed || row.overageActive) return void giveUp(why);
-      const faults = broken.length ? [`Something you sent to the surface "${s}" does not work:`, ...broken.map(problemLine)] : [];
-      const lines = what ? [
-        `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`, ...faults,
-        what === 'plan' ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
-          : 'Present the question again on the surface as a "choice" with the same question text, then end your turn and wait.',
-      ] : broken.length ? [...faults, 'Correct it with update_surface now.']
-        : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
-      t.reminded = true;
-      if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
-      try { await cc.sendAsPlugin(t.sid, [MARKER, ...lines, 'Do nothing else for this message.'].join('\n')); } catch (e) {
-        giveUp(`${why} ${e.code === 'UNSURE' ? 'The reminder may not have arrived' : 'The reminder could not be sent'}: ${e.message}`);
-        if (e.code !== 'UNSURE') { t.reminded = false; return; } // it starts no turn
-      }
-      if (ask) update(s, (st) => { st.remindedAsk = ask.toolUseId; });
-    }).catch((e) => console.error('a reminder failed:', e.message));
-  }
-  const placeOf = (s, stack) => placeIn(cacheDir, (n, v) => store.componentSource(s, n, v), stack);
-  const problemOf = (s, { at, message, stack }) => ({ at: str(at).slice(0, 200) || 'page', message: `In the user's browser: ${str(message).slice(0, 1000)}`, ...placeOf(s, stack) });
-  /** A part of the item failed on a page, in the version `key`. The session hears of each version once. */
-  function failed(s, body) {
-    const name = itemOf(body.at); const r = store.record(s, name);
-    if (!r) return tell(s, [problemOf(s, body)]); // the example of a proposal
-    if (r.failed === body.key || allKeys(s)[name] !== body.key) return;
-    store.putRecord(s, name, { ...r, failed: body.key });
-    tell(s, [{ ...problemOf(s, body), due: true }]);
-    if (tracked.has(s)) void remind(tracked.get(s));
-  }
-  /** Something went wrong that leaves the page as it is: an error in a handler, or a download that failed. */
-  function noted(s, body) { const p = problemOf(s, body); if (!body.stack || p.where) tell(s, [p]); }
-
   /** The row of a live session, read afresh. */
   const session = async (sid) => { rows = await cc.sessions(); return rowOf(sid); };
+  const { remind, turnEnded, failed, noted } = createReminders({ store, link, cc, cacheDir, graceMs, tracked, update, tell, locked, open, session });
   const submit = createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh: refreshSoon });
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };

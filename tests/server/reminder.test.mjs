@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { REMIND_TIMEOUT_MS } from '../../src/cc.js';
-import { MARKER } from '../../src/surfaces.js';
+import { MARKER } from '../../src/reminders.js';
 import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };

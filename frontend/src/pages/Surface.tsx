@@ -4,10 +4,10 @@ import { ItemView } from '@/components/Item';
 import { Tag } from '@/components/Tag';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
-import { Part } from '@/runtime/kit';
+import { Md, Part } from '@/runtime/kit';
 import { actions } from '@/state/actions';
 import { goodbye, pageId, post, setSurface } from '@/state/api';
-import { useSheet } from '@/state/assets';
+import { loadAll, useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
 import { enter, isOld, useEntry, usePending } from '@/state/entries';
 import { getState, setState, useSurface, type ItemState, type PageState, type Proposal } from '@/state/page';
@@ -37,14 +37,15 @@ const Item = memo(function Item({ name }: { name: string }) {
 
 function ProposalCard({ p, say }: { p: Proposal; say: (error: string | null, done?: string) => void }) {
   const css = useSurface((s) => !!s.css);
-  const [busy, setBusy] = useState(false); const [shown, setShown] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false); const [drawn, setDrawn] = useState(false);
   const act = (route: string) => { setBusy(true); post(route, { id: p.id, hash: p.hash }).then(() => say(null, route === 'save' ? `Saved “${p.name}” for ${p.scope}.` : undefined), (e) => say(e.message)).finally(() => setBusy(false)); };
   return <Part id={`proposal-${p.name.toLowerCase()}`} label={`Proposal: ${p.name}`} as="section" className={`item proposal ${WIDTH} mb-4 rounded-xl border border-primary bg-card p-3 md:p-4`}>
     <h2 className="mb-1 text-lg font-semibold">Save “{p.name}” to use again?</h2>
     <p className="text-sm">{p.description}</p>
     <p className="mt-1 mb-3 text-sm text-muted-foreground">A {p.type} for {p.scope}. This is an example of it:</p>
-    <div inert className="rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Part id="example" label="Example"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} onShown={setShown} /></Part></div>
-    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || !shown} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
+    <div inert className="rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Part id="example" label="Example"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} onDrawn={() => setDrawn(true)} /></Part></div>
+    {p.guide && <><p className="mt-3 mb-1 text-sm text-muted-foreground">Its guide, which is saved with it:</p><Md text={p.guide} className="rounded-lg border border-dashed p-3 text-sm" /></>}
+    <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || !drawn} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>
   </Part>;
 }
 
@@ -144,7 +145,10 @@ export function Surface({ name, toList }: { name: string; toList: () => void }) 
       build = next.build;
       // Without a sheet while components are in use, theirs is still being made: the one that is there stays.
       const keep = !next.css && Object.values(next.items).some((i) => Object.keys(i.components).length > 0);
-      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
+      if (keep && getState().build) return; // what is on screen stays until then
+      // What it draws with is there first, so that nothing on screen gives way to "Loading". An item whose download fails tries again by itself.
+      const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.map((p) => p.drawn)].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
+      last = last.then(() => (keep ? undefined : useSheet(next.css))).then(load).then(() => { if (!on) return; document.title = next.title; setState(next); setReady(true); });
     };
     const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: setOnline }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });

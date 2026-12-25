@@ -42,12 +42,14 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
   /** What the conductor should hear and has not: it goes with the next tool answer. */
   const tell = (s, problems) => update(s, (st) => { st.problems = [...(st.problems ?? []).filter((p) => !problems.some((n) => n.at === p.at && n.message === p.message)), ...problems].slice(-50); });
-  /** The conductor called the tool or presented a block: the one fact that the check at a turn's end looks at. */
-  const spoke = (s) => update(s, (st) => { st.spokeAt = Date.now(); st.sent = null; st.notice = null; });
+  /** The conductor called the tool or presented a block, `at` this place in cc's events, `{id, seq}`: the one fact that the check at a turn's end looks at. */
+  const spoke = (s, at) => update(s, (st) => { st.spoke = at; st.sent = null; st.notice = null; });
 
   // ── Which surfaces to follow ──
   /** Another process, or a history that cc numbers from 0 again. */
-  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, lastEnd: null, interrupted: false, reminded: false });
+  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, lastEnd: null, interrupted: -1, reminded: false });
+  /** Where the conductor spoke says nothing in events that are numbered anew. */
+  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
   async function refresh() {
     rows = await get('/api/instances');
     const bySession = new Map();
@@ -87,10 +89,10 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
     if (f.t === 'status' && t.row) t.row = { ...t.row, status: f.status, mode: f.mode };
-    else if (f.t === 'reset_snapshot') startOver(t, true); // a rewind; the subscription stands
+    else if (f.t === 'reset_snapshot') renumbered(t, true); // a rewind; the subscription stands
     else if (f.t === 'event' && f.ev?.kind === 'system' && f.ev.subtype === 'history_replayed') {
       // cc sends replayed events to nobody. This mark says that they are there to be read, with a new subscription.
-      startOver(t, false); t.resubscribe = true; refreshSoon();
+      renumbered(t, false); t.resubscribe = true; refreshSoon();
     } else if (f.t === 'snapshot') {
       for (const ev of f.events ?? []) note(t, ev);
       t.live = true;
@@ -111,7 +113,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     t.lastSeq = ev._seq;
     if (isAsk(ev)) t.ask = ev;
     if (isTurnEnd(ev)) t.lastEnd = ev;
-    if (ev.kind === 'system' && ev.subtype === 'soft_interrupted') t.interrupted = true;
+    if (ev.kind === 'system' && ev.subtype === 'soft_interrupted') t.interrupted = ev._seq;
     return true;
   }
 
@@ -119,19 +121,20 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   function applyPlan(t, ev) {
     const s = t.name; const blocks = readBlocks(ev.plan);
     if (!blocks.length || store.state(s).applied === ev.toolUseId) return;
-    spoke(s);
+    spoke(s, { id: t.instId, seq: ev._seq });
     t.applying = locked(`surface:${s}`, async () => {
       if (store.state(s).applied === ev.toolUseId) return;
-      const plans = []; const problems = [];
+      const plans = []; const problems = []; const refused = [];
       for (const b of blocks) {
         const error = b.error ?? (b.value.surface && b.value.surface !== s ? `it names the surface "${b.value.surface}", but this session's surface is "${s}"` : null);
         try {
           if (error) throw new Error(error);
           const r = await updates.apply(s, b.value);
           plans.push(...r.plans); problems.push(...r.notes);
-        } catch (e) { problems.push({ at: 'plan', message: e.message }); }
+        } catch (e) { refused.push({ at: 'plan', message: e.message, due: true }); }
       }
-      if (problems.length) tell(s, problems);
+      if (problems.length || refused.length) tell(s, [...problems, ...refused]);
+      if (refused.length) void remind(t); // for a plan that was missed, no turn end follows
       const keys = allKeys(s);
       update(s, (st) => {
         st.applied = ev.toolUseId;
@@ -164,14 +167,14 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
 
   // ── Reminders ──
   function turnEnded(t, before) {
-    const end = t.lastEnd;
-    const about = { silent: (store.state(t.name).spokeAt ?? 0) <= (before?.endedAt ?? 0), failed: end.isError === true || (end.subtype ?? 'success') !== 'success' || t.interrupted, reminded: t.reminded };
-    t.interrupted = false; t.reminded = false;
+    const end = t.lastEnd; const { spoke: spoken } = store.state(t.name);
+    const about = { silent: !!before && !(spoken?.id === t.instId && spoken.seq >= before._seq), failed: end.isError === true || (end.subtype ?? 'success') !== 'success' || t.interrupted > (before?._seq ?? -1), reminded: t.reminded };
+    t.reminded = false;
     setTimeout(() => remind(t, about), graceMs).unref();
   }
   /**
    * Sends the session what it must hear, if there is something and it is idle: that its last turn was silent, that it waits on
-   * something the surface does not show, or that a part failed on the page. Nothing over an ask that is shown: to cc a
+   * something the surface does not show, or that a part failed on the page or a plan's block was refused. Nothing over an ask that is shown: to cc a
    * reminder is a user message, which settles it. A turn that was itself a reminder is followed by a notice instead.
    */
   async function remind(t, { silent = false, failed = false, reminded = false } = {}) {
@@ -185,18 +188,19 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       const ask = pending(row, t.ask); const broken = (store.state(s).problems ?? []).filter((p) => p.due);
       if (ask ? isShown(s, row, ask) : !silent && !broken.length) return;
       const what = ask && (isPlan(ask) ? 'plan' : 'question');
-      const why = what ? `The conductor asked a ${what} that is not shown here.` : silent ? 'The last turn ended without an update here.' : 'A part of this surface does not work.';
+      const why = what ? `The conductor ${what === 'plan' ? 'presented' : 'asked'} a ${what} that is not shown here.` : silent ? 'The last turn ended without an update here.' : 'A part of this surface does not work.';
       const giveUp = (message) => update(s, (st) => { st.notice = { message }; });
       if (failed) return void giveUp('The last turn failed or was interrupted.');
-      if ((reminded && (what || !broken.length)) || row.overageStoppedUnarmed || row.overageActive) return void giveUp(why);
+      if ((reminded && !broken.length) || row.overageStoppedUnarmed || row.overageActive) return void giveUp(why);
+      const faults = broken.length ? [`Something you sent to the surface "${s}" does not work:`, ...broken.map(problemLine)] : [];
       const lines = what ? [
-        `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`,
+        `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`, ...faults,
         what === 'plan' ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
           : 'Present the question again on the surface as a "choice", with the same question text if you also call AskUserQuestion, then end your turn and wait.',
-      ] : broken.length ? [`Something you sent to the surface "${s}" does not work, and the user sees a notice in its place.`, ...broken.map(problemLine), 'Correct it with update_surface now.']
+      ] : broken.length ? [...faults, 'Correct it with update_surface now.']
         : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
       t.reminded = true;
-      if (!what && broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
+      if (broken.length) update(s, (st) => { for (const p of st.problems) delete p.due; });
       try { await link.request({ t: 'prompt', id: row.id, text: [MARKER, ...lines, 'Do nothing else for this message.'].join('\n') }); } catch (e) { giveUp(`${why} The reminder could not be sent: ${e.message}`); }
     }).catch((e) => console.error('a reminder failed:', e.message));
   }
@@ -270,7 +274,7 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
       if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;
       now.sentDrafts = [...(now.sentDrafts ?? []), ...[...picks, ...ticks, ...comments, ...fields].map((d) => d.rev), body.textRev].filter(Boolean).slice(-1000);
       // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.
-      now.sent = now.spokeAt === st.spokeAt ? { at: Date.now() } : null;
+      now.sent = now.spoke?.seq === st.spoke?.seq ? { at: Date.now() } : null;
       now.notice = null;
     });
     refreshSoon();
@@ -296,13 +300,13 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
   }
   /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
   function shown(s, name, item) {
-    const { kind, title, data, waiting, sources } = item;
-    return { kind, title, data, keys: keysNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting } : {}), ...(sources.length ? { sources } : {}) };
+    const { kind, title, data, waiting, absent, sources } = item;
+    return { kind, title, data, keys: keysNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
   }
   /** A template's example items are drawn as the parts of one page. */
   function proposalView(p) {
     const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
-    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, scope: p.project ? `the project ${p.project}` : 'all projects',
+    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
       drawn: { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
   }
 
@@ -317,6 +321,8 @@ export function createSurfaces({ store, updates, link, ccUrl, cacheDir, graceMs 
     },
     /** The row of a live session, read afresh. */
     async session(sid) { rows = await get('/api/instances'); return rowOf(sid); },
+    /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
+    async place(sid) { const { id } = rowOf(sid); return { id, seq: (await get(`/api/instances/${id}/events?limit=1`)).events.at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),
     /** The surface this session works on now, or null. */
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,

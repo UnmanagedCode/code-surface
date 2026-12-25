@@ -31,6 +31,12 @@ test('the card shows the example and for whom it is; it can be commented on, dec
   assert.ok(saved(r));
 });
 
+test('the card of a template shows its guide, which Save stores with it', async (t) => {
+  const r = await rig(t); const page = await openPage(t, r);
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask **what** to measure.', example: { a: text('example') } });
+  await page.locator('.proposal').getByText('Ask what to measure.').waitFor();
+});
+
 test('an offer whose example fails in the browser shows the notice, is told, and the page goes on', async (t) => {
   const r = await rig(t, { items: { a: text('hello') } });
   await r.put(undefined, { components: { Stamp: STAMP('null.x;') } });

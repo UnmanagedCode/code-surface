@@ -77,6 +77,11 @@ test('A loop that never ends is stopped while loading and while drawing, the oth
   await fine(w);
 });
 
+test('A component that keeps a pick with useDraft is refused: only a question of the surface can be answered', async (t) => {
+  const p = only(await draw(shop(t), 'Pick', `import { useDraft } from '@surface/kit';\nexport default () => { useDraft('answers', 'x'); return null; };`));
+  assert.match(p.message, /no section "answers".*"choice"/); assert.match(p.where, /^Pick\.tsx:2/);
+});
+
 test('Using up the memory ends as an error, and the next job works', async (t) => {
   const w = shop(t, { stepMs: 15_000, jobMs: 60_000 });
   const p = only(await draw(w, 'Big', `export default () => { const a = []; for (;;) a.push(new Array(1e5).fill(a.length).map((x) => ({ x }))); };`));

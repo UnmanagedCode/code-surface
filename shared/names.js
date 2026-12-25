@@ -12,12 +12,6 @@ export const kindOf = (name) => String(name).replace(/(?!^)([A-Z])/g, '-$1').toL
 export const isBuiltIn = (name) => BUILT_IN.includes(name);
 /** The name a new component collides with: a built-in's, or one that differs only in case. */
 export const taken = (name, others) => [...BUILT_IN, ...others].find((n) => n.toLowerCase() === name.toLowerCase() && (n !== name || isBuiltIn(n))) ?? null;
-/** Components a source uses: those it imports, and those whose kind it names. */
-export function usesOf(source) {
-  const imports = [...source.matchAll(/@surface\/components\/([A-Za-z0-9]+)/g)].map((m) => m[1]);
-  const kinds = [...source.matchAll(/\bkind\s*[=:]\s*\{?\s*["']([a-z0-9][a-z0-9-]*)["']/g)].map((m) => componentOf(m[1]));
-  return [...new Set([...imports, ...kinds])];
-}
 
 /** The item that an address such as `risks/lock` lies in, or a comment on words in it, `risks#lock`. */
 export const itemOf = (ref) => String(ref).split(/[/#]/)[0];

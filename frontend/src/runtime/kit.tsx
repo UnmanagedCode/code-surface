@@ -16,8 +16,9 @@ export { Draw, useLibrary };
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 
-/** A draft kept in the browser: `[value, set]`. Sections: comments, answers, ticks, fields (all sent), ui (never sent). */
-export function useDraft<T = any>(section: Section, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
+/** A draft kept in the browser: `[value, set]`. Sections: comments, ticks, fields (all sent), ui (never sent). */
+export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void] {
+  if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
   return [(value ?? fallback) as T, set];
 }

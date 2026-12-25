@@ -64,10 +64,17 @@ export function pending(): Pending {
   };
   return current;
 }
-/** Clears what was sent, keeping anything edited since, in any tab. */
+/** What was typed on after `was` had been sent; null when the text was edited in another way, or in the middle of a word. */
+const typedOn = (now: unknown, was: string) => { const more = String(now ?? '').startsWith(was) ? String(now).slice(was.length) : ''; return /^\s/.test(more) || (more && /\s$/.test(was)) ? more.trimStart() : null; };
+/** Clears what was sent, in any tab. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole. */
 export function clearSent(sent: Pending) {
-  for (const [section, id, rev] of [['text', '', sent.textRev], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev]))] as [Section, string, string | undefined][]) {
+  for (const [section, id, rev, was] of [['text', '', sent.textRev, sent.text], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev, e.text ?? e.value]))] as [Section, string, string | undefined, string | undefined][]) {
     if (data[section][id]) try { if (localStorage.getItem(keyOf(section, id))) reread(keyOf(section, id)); } catch { /* storage is blocked */ }
-    if (data[section][id]?.rev === rev) set(section, id, null);
+    const now = data[section][id];
+    if (!now) continue;
+    if (now.rev === rev) { set(section, id, null); continue; }
+    const part = section === 'comments' ? 'text' : 'value';
+    const more = typeof was === 'string' ? typedOn(section === 'text' ? now.v : now.v[part], was) : null;
+    if (more !== null) set(section, id, !more ? null : section === 'text' ? more : { ...now.v, [part]: more });
   }
 }

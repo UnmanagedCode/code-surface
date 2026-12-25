@@ -244,6 +244,28 @@ test('a picture whose file is not there yet appears as soon as it is written', a
   await page.getByText('Waiting for a file to be written.').waitFor();
   fs.writeFileSync(late.path, PNG);
   assert.equal(await until('the image', () => page.getByAltText('Late').evaluate((i) => i.naturalWidth)), 1);
+  assert.deepEqual(page.errors.filter((e) => !e.includes('404')), [], 'it was never drawn without its content'); await settle(); assert.deepEqual((await r.quiet()).problems, []);
+});
+
+test('on a finished surface a file that has gone is said to be no longer there', async (t) => {
+  const r = await rig(t, { open: false }); const { file } = r.file('report.json', text('the report')); await r.put({ a: { file } }, { finished: true });
+  fs.rmSync(file.path); await r.stop(); await r.boot();
+  const page = await openPage(t, r, { wait: false }); await page.getByText('The file for this is no longer there.').waitFor();
+});
+
+// Rule: typed words go out once, also those typed while a send is under way.
+test('of what is typed on during a send only the new words stay; a text that was edited stays whole', async (t) => {
+  const r = await rig(t, { items: { w: { kind: 'comment', data: { prompt: 'Why?' } }, p: plan(), h: { kind: 'html', data: { html: '<select data-field="n"><option>0</option><option>1</option><option>12</option></select>' } } } }); const page = await openPage(t, r);
+  const why = page.getByRole('textbox', { name: 'Why?', exact: true }); const note = page.getByLabel('Your comment on Step two'); const size = page.locator('[data-field=n]');
+  await page.box.fill('one'); await why.fill('because'); await size.selectOption('1');
+  await page.getByRole('button', { name: 'Comment on Step two' }).click(); await note.fill('risky');
+  let release; r.cc.hooks.prompt = () => new Promise((done) => { release = done; });
+  await page.send(); await until('it to reach cc', () => release);
+  await page.box.pressSequentially(' two'); await why.pressSequentially(' of speed'); await note.fill('not risky'); await size.selectOption('12'); release();
+  await until('the sent words to go', async () => (await page.box.inputValue()) === 'two');
+  assert.deepEqual([await why.inputValue(), await note.inputValue(), await size.inputValue()], ['of speed', 'not risky', '12']);
+  r.cc.hooks.prompt = null; await page.send(); await until('the second', () => r.cc.prompts().length === 2);
+  assert.match(r.cc.prompts()[1], /^two\n/); assert.match(r.cc.prompts()[1], /: of speed/); assert.doesNotMatch(r.cc.prompts()[1], /one|because/);
 });
 
 test('a free-HTML field goes back to what its HTML says once sent, and a refused send leaves it alone', async (t) => {

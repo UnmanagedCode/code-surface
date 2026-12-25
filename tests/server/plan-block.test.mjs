@@ -43,13 +43,23 @@ test('a block that cannot be used changes nothing, and the reminder and the next
   await r.cc.turn(() => r.cc.plan(block({ items: { a: text('new'), b: { kind: 'nope' } } })));
   await until('the reminder', () => r.cc.prompts().length);
   assert.equal(r.view().items.a.data.text, 'kept', 'all of a block or none');
-  assert.match(r.cc.prompts()[0], /ended on a plan/);
+  assert.match(r.cc.prompts()[0], /ended on a plan[^]*no component called "nope"[^]*Present the plan again/);
   assert.match((await r.quiet()).problems.join(), /no component called "nope"/);
   assert.deepEqual((await r.quiet()).problems, [], 'once');
   for (const [bad, why] of [[block({ surface: 'other', items: { a: text('x') } }), /names the surface "other"/], ['```surface\n{oops}\n```', /not valid JSON/]]) {
     await r.cc.turn(() => r.cc.plan(bad));
     assert.match((await until('the problem', async () => { const p = (await r.quiet()).problems; return p.length && p; })).join(), why);
   }
+});
+
+test('a block with a mistake that came before the page was first opened is told when it opens, and each new mistake once', async (t) => {
+  const r = await rig(t, { open: false }); const wrong = (data) => r.cc.plan(block({ items: { p: { kind: 'plan', data } } }));
+  await r.cc.turn(() => wrong({ items: [{ id: 'one', title: 'One', detail: 'x' }] })); await r.open();
+  await until('the reminder', () => r.cc.prompts().length === 1); assert.match(r.cc.prompts()[0], /no field "detail"/);
+  wrong({ items: [{ id: 'one' }] }); r.cc.end();
+  await until('the second', () => r.cc.prompts().length === 2); assert.match(r.cc.prompts()[1], /has no "title"/); assert.doesNotMatch(r.cc.prompts()[1], /"detail"/);
+  r.cc.plan('# No block'); r.cc.end(); await until('the notice', () => r.view().notice); assert.match(r.view().notice.message, /presented a plan/);
+  assert.equal(r.cc.prompts().length, 2);
 });
 
 test('a plan sent again with the same steps and another text says that the text changed', async (t) => {

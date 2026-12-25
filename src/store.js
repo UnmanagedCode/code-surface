@@ -70,7 +70,7 @@ export function createStore({ dataDir, live = () => null }) {
       const items = {};
       for (const [name, r] of records) {
         const now = live(s, name, r.item); const item = now?.item ?? r.item;
-        items[name] = { ...item, data: item.data ?? {}, waiting: now?.waiting ?? null, sources: now?.sources ?? [] };
+        items[name] = { ...item, data: item.data ?? {}, waiting: now?.waiting ?? null, absent: !!now?.absent, sources: now?.sources ?? [] };
       }
       const order = [...new Set([...meta.order.filter((n) => items[n]), ...Object.keys(items).sort()])];
       return { name: s, title: meta.title, session: meta.session, order, items };

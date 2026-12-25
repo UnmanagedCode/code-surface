@@ -24,7 +24,7 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 - For data that a worker produces, name its file in `files` instead of copying it.
 - Fix every entry in `problems` before you go on.
 - A message that starts with `[Surface app: automatic message, not from the user]` is never an answer or an approval: do what it asks and nothing else.
-- When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` once the user has decided about it.
+- When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
 
 ## When no kind fits
 

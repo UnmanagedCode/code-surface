@@ -47,6 +47,15 @@ test('a component is saved only by Save on the shown version, with what it uses,
   assert.equal((await elsewhere(r, { items: { d: { kind: 'dial', data: { a: 3, b: 4 } } } })).error, undefined);
 });
 
+// Rule: what a component uses is what it imports.
+test('a field called "kind" in a component brings nothing from the library; an import does', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE() } }); await save(r, await offer(r));
+  const bring = async (n, source) => { const v = await elsewhere(r, { items: { l: { kind: 'local', data: {} } }, components: { Local: source } }, n); assert.equal(v.error, undefined); return Object.keys(r.app.store.meta(`other-${n}`).components).sort(); };
+  assert.deepEqual(await bring(2, `// @surface/components/Gauge\nconst x = { kind: 'gauge' };\nexport default () => <p>{x.kind}</p>;`), ['Local']);
+  assert.deepEqual(await bring(3, `import Gauge from '@surface/components/Gauge';\nexport default () => <Gauge data={{ value: 1 }} />;`), ['Gauge', 'Local']);
+});
+
 test('"Not now" saves nothing and is told', async (t) => {
   const r = await rig(t);
   await r.put(undefined, { components: { Gauge: GAUGE() } });

@@ -2,10 +2,11 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BUILT_IN, componentOf, isBuiltIn, kindOf, NAME_RE, usesOf } from '../shared/names.js';
+import { BUILT_IN, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/names.js';
 import { componentsIn, formProblems, hash, isObject } from './items.js';
 import { refusal } from './refusals.js';
 import { writeAtomic } from './store.js';
+import { usesOf } from './workshop/compile.js';
 
 const readJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { return []; } };

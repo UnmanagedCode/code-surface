@@ -366,6 +366,16 @@ try {
   });
 
   part = 4;
+  await step('a plan with a mistake is told when the page opens, and presented again it is approved; a silent turn after that is reminded', async () => {
+    const wrong = planItem('Do it'); wrong.data.items[1].detail = 'x';
+    const sid = await session('first-plan', [turn('START', [{ plan: block({ items: { plan: wrong } }) }]), turn(MARKER, [{ plan: block({ items: { plan: planItem('Do it well') } }) }]), turn('I approve', ['Done.']), turn(MARKER, ['Sorry.'])], { mode: 'plan' });
+    let from = mark(); await chat(sid, 'START'); await until('the plan', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
+    const f = await open('first-plan'); await until('the reason', () => inbox(from).some((x) => x.startsWith(MARKER) && /no field "detail"/.test(x))); console.log('   seen:', inbox(from).at(-1));
+    await f.getByText('Do it well').first().waitFor(); await page.close(); from = mark();
+    await (await open('first-plan')).getByRole('button', { name: 'Approve', exact: true }).click();
+    await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER))); assert.match(inbox(from).at(-1), /ended without updating/);
+  });
+
   await step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
     await session('quiet-demo', [slow('HELLO', ['Hi.']), turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { HELLO: QUIET, 'from the dialog': { items: { c: compare, q: store } } } });
     const f = await open('quiet-demo', { width: 390, height: 844 });

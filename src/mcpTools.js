@@ -44,6 +44,7 @@ export function createTools({ store, surfaces, updates, library, linkOf, pages }
       if (a.template !== undefined && !library.find('template', a.template, a.project ?? (exists ? store.meta(s).project : null))) throw refusal('INVALID', `There is no template "${a.template}".`);
       const changes = ['title', 'items', 'order', 'components', 'template', 'project'].some((k) => a[k] !== undefined);
       if (exists && session === sid && !changes && !a.no_change && !a.finished) throw refusal('INVALID', 'This call changes nothing. Send what changed, or no_change: true.');
+      const place = await surfaces.place(sid);
       return surfaces.locked(s, async () => {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
@@ -55,7 +56,7 @@ export function createTools({ store, surfaces, updates, library, linkOf, pages }
           store.patchMeta(s, { session: sid });
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor']) delete st[k]; });
         }
-        surfaces.spoke(s);
+        surfaces.spoke(s, place);
         if (a.finished) await surfaces.setFinished(s, true);
         else if (session !== sid) await surfaces.refresh();
         const r = report(s, notes);

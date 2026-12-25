@@ -49,6 +49,29 @@ describe('one fact decides: whether the conductor called the tool, or presented 
   });
 });
 
+// Rule: which turn the conductor spoke in follows from the order of cc's events, not from when the app saw them or from a clock.
+describe('a turn that spoke says nothing about the next one', { concurrency: 8 }, () => {
+  const SPOKE = { 'a plan with a block': (r) => r.cc.plan(block({ items: { p: plan() } })), 'a tool call': (r) => r.put({ a: text('x') }) };
+  for (const [what, act] of Object.entries(SPOKE)) test(`${what} before the page was first opened: the next silent turn is reminded`, async (t) => {
+    const r = await rig(t, { open: false });
+    await r.cc.turn(() => act(r)); await settle(); await r.open(); await settle();
+    if (what !== 'a tool call') { await until('the plan', () => r.view().plans.p); assert.equal((await r.submit({ plan: { action: 'approve', toolUseId: r.view().plans.p.toolUseId, item: 'p' } })).status, 200); }
+    const was = r.cc.prompts().length; await r.cc.turn('Done.'); await reminded(r, was + 1);
+    assert.match(r.cc.prompts().at(-1), /ended without updating/);
+  });
+  for (const [clock, endedAt] of [['behind', 1], ['ahead', Date.now() + 1e9]]) test(`a clock of cc that is ${clock} changes nothing`, async (t) => {
+    const r = await rig(t); r.cc.echo('go'); r.cc.end({ endedAt });
+    r.cc.echo('go'); r.cc.plan(block({ items: { p: plan() } })); r.cc.end({ endedAt }); await settle();
+    assert.deepEqual(r.cc.prompts(), []);
+    r.cc.echo('go'); r.cc.end({ endedAt }); await reminded(r);
+  });
+  test('an interrupted turn from before the first open does not excuse a silent one after it', async (t) => {
+    const r = await rig(t, { open: false });
+    r.cc.echo('go'); r.cc.emit({ kind: 'system', subtype: 'soft_interrupted' }); r.cc.end(); await r.open();
+    r.cc.echo('go'); r.cc.end(); await reminded(r); assert.equal(r.view().notice, null);
+  });
+});
+
 describe('an ask that cc waits on', { concurrency: 8 }, () => {
   const ASKS = {
     'a plan': [(r) => r.cc.plan(block({ items: { p: plan() } })), (r) => r.cc.plan('# No block')],

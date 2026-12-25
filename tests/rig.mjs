@@ -30,6 +30,7 @@ export async function startCc() {
     if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others]));
     if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
     if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events.slice(-500), hasMore: false, nextBefore: 0 }));
+    if (cc.others.some((o) => req.url.startsWith(`/api/instances/${o.id}/events`))) return res.end(JSON.stringify({ events: [], hasMore: false, nextBefore: 0 }));
     res.statusCode = 404; return res.end('{}');
   });
   const wss = new WebSocketServer({ server, path: '/ws' });

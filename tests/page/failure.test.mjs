@@ -46,7 +46,7 @@ test('an error in an event handler is told with its place and changes nothing on
   assert.ok(await page.getByRole('button', { name: 'Press' }).isVisible());
 });
 
-test('what a component keeps with useKept and useDraft survives a new version, which waits until typing in it stops', async (t) => {
+test('what a component keeps with useKept and useDraft survives a new version, which appears at once, also while the user types in it', async (t) => {
   const r = await rig(t);
   const V = (n) => `import { useAddress, useDraft, useKept } from '@surface/kit';
 import { Input } from '@surface/ui';
@@ -59,11 +59,10 @@ export default function Clock() {
   const page = await openPage(t, r);
   await page.getByRole('button', { name: 'closed' }).click();
   await page.getByLabel('Name').fill('half a na');
-  await r.put(undefined, { components: { Clock: V(2) } }); await sleep(300);
-  await page.keyboard.type('me');
-  assert.equal(await page.getByText('version 1').count(), 1, 'not while the user types in it');
-  await page.box.focus(); await page.getByText('version 2').waitFor();
-  assert.equal(await page.getByLabel('Name').inputValue(), 'half a name');
+  await page.evaluate(() => { window.gaps = 0; new MutationObserver(() => { if (document.body.textContent.includes('Loading…')) window.gaps++; }).observe(document.body, { childList: true, subtree: true }); });
+  await r.put(undefined, { components: { Clock: V(2) } }); await page.getByText('version 2').waitFor();
+  assert.equal(await page.evaluate(() => window.gaps), 0, 'one version gives way to the next, with nothing between');
+  assert.equal(await page.getByLabel('Name').inputValue(), 'half a na');
   assert.ok(await page.getByRole('button', { name: 'opened' }).isVisible());
 });
 

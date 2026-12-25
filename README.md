@@ -20,7 +20,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways |
 | **N to send** | Lists the drafts, to edit or remove |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them |
-| **Save** / **Not now** on a proposal | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
+| **Save** / **Not now** on a proposal, which shows an example and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) |
 | **Refresh** under an item from another System | Reads its files now |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** |
@@ -30,6 +30,7 @@ Say "use a surface for this" in any conductor session. The conductor picks a tem
 - A pick or tick on something that changed since is no longer shown as made; a notice names it. Make it again if it still holds, or **Discard** it.
 - What you typed always goes out. If its subject changed or was removed since, the page tells you, and the message tells the conductor.
 - A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
+- A finished surface shows files as long as they exist: once one is gone, a restart of the plugin leaves a note in its place.
 - A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, the page shows a notice with a link to the session.
 - To go on with a surface whose session is gone, ask a new conductor to continue it by name.

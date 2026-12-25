@@ -42,3 +42,5 @@ export function compile(name, source, known) {
   } };
 }
 export const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
+/** The components that a source imports. */
+export const usesOf = (source) => [...new Set(parseSync('source.tsx', source).module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean))];

@@ -1,9 +1,10 @@
 // Applies a change to a surface: all of it or none, and only after the workshop has drawn what it touches.
 import fs from 'node:fs';
 import path from 'node:path';
-import { COMPONENT_RE, componentOf, isBuiltIn, NAME_RE, taken, usesOf } from '../shared/names.js';
+import { COMPONENT_RE, isBuiltIn, NAME_RE, taken } from '../shared/names.js';
 import { componentsIn, formProblems, hash, plansOf } from './items.js';
 import { refusal } from './refusals.js';
+import { usesOf } from './workshop/compile.js';
 
 const NO_LIBRARY = { component: () => null };
 const NO_FILES = { read: async () => null, live: () => null, adopt() {} };

@@ -70,7 +70,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
           else if (st.size > limit) tooLarge();
           else take(k, await fs.readFile(place.path), version);
           k.at = st.mtimeMs;
-        } catch (e) { none(k, e.code === 'ENOENT' || e.code === 'ENOTDIR' ? { missing: `${label(r)} does not exist yet.` } : { problem: `${label(r)} cannot be read: ${e.code ?? e.message}.` }, 'missing'); }
+        } catch (e) { none(k, e.code === 'ENOENT' || e.code === 'ENOTDIR' ? { missing: `${label(r)} does not exist yet.`, absent: true } : { problem: `${label(r)} cannot be read: ${e.code ?? e.message}.` }, 'missing'); }
         return;
       }
       k.remote = true;
@@ -79,7 +79,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       try {
         const out = await cc.exec(place, ['sh', '-c', READ, 'sh', place.path, k.content?.value !== undefined || k.content?.image ? k.version : '', String(limit)], { maxOutputBytes: limit + 1000 });
         k.unreachable = false; k.readAt = now();
-        if (out.code === 3) none(k, { missing: `${label(r)} does not exist yet.` }, 'missing');
+        if (out.code === 3) none(k, { missing: `${label(r)} does not exist yet.`, absent: true }, 'missing');
         else if (out.code === 4) tooLarge();
         else if (out.code !== 0) none(k, { problem: `${label(r)} cannot be read.` }, 'unreadable');
         else {
@@ -102,7 +102,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
     return k.reading;
   }
 
-  /** The item with its files' content in place: `{item, key, at, waiting, problems, whole, sources}`; `whole`: a file holds all of it, or of a part. */
+  /** The item with its files' content in place: `{item, key, at, waiting, absent, problems, whole, sources}`; `waiting`: why there is nothing to show; `absent`: because there is no such file; `whole`: a file holds all of it, or of a part. */
   function fill(s, name, item) {
     const problems = []; const missing = []; const sources = new Map();
     let at = 0; const keys = [];
@@ -111,7 +111,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       keys.push(k.hash ?? ''); at = Math.max(at, k.at ?? 0);
       if (k.remote) { const id = `${r.project}@${k.system}`; const o = sources.get(id); sources.set(id, { project: r.project, system: k.system, at: Math.min(o?.at ?? Infinity, k.readAt ?? 0), unreachable: !!(o?.unreachable || k.unreachable) }); }
       const c = k.content ?? { missing: `${label(r)} has not been read yet.` };
-      if (c.missing) missing.push(c.missing);
+      if (c.missing) missing.push(c);
       if (c.problem) problems.push(c.problem);
       return c.image ? `file/${s}/${k.id}?v=${k.hash}` : c.value;
     };
@@ -132,7 +132,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       return out;
     };
     const filled = walk(name, item);
-    return { item: filled ?? { kind: 'text', data: { text: '' } }, key: hash(keys), at, problems, waiting: missing[0] ?? null, whole: refsOf(item).some((r) => !r.key), sources: [...sources.values()] };
+    return { item: filled ?? { kind: 'text', data: { text: '' } }, key: hash(keys), at, problems, waiting: missing[0]?.missing ?? null, absent: !!missing[0]?.absent, whole: refsOf(item).some((r) => !r.key), sources: [...sources.values()] };
   }
 
   const id = (s, name) => `${s}/${name}`;

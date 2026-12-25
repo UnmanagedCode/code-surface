@@ -1,0 +1,51 @@
+// Boots a scratch code-conductor with a filled surface to look at. Ctrl+C stops it and removes everything.
+// usage: npm run try -- <code-conductor checkout> [screenshot directory]; with a directory it takes pictures and ends.
+import fs from 'node:fs';
+import path from 'node:path';
+import { turn } from './fake.mjs';
+import { components, items, order, PLAN_TEXT } from './samples.mjs';
+import { bootScratch, until } from './scratch.mjs';
+
+const [ccSrc, shots] = process.argv.slice(2);
+const cc = await bootScratch({ ccSrc, log: console.log });
+let stopping = false;
+const stop = async (code = 0) => { if (stopping) return; stopping = true; await cc.close(); process.exit(code); };
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop());
+try {
+  const row = await cc.conductor([turn('START', [{ plan: PLAN_TEXT }]), ...['I approve', "I'd like to revise", ''].map((t) => turn(t, ['Noted.']))]);
+  const sid = row.sessionId ?? await until('the session', async () => (await cc.api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
+  await cc.tool(sid, 'update_surface', { surface: 'pick-a-store', title: 'Pick a store', items, components });
+  await cc.tool(sid, 'update_surface', { order: order.filter((n) => n !== 'plan') });
+  const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
+  const { chromium } = shots ? await import('playwright') : {};
+  if (!shots) console.log(`\nOpen ${link}\nSend START to get a plan to decide on. Ctrl+C stops it.`);
+  else {
+    fs.mkdirSync(shots, { recursive: true });
+    const browser = await chromium.launch();
+    try {
+      for (const scheme of ['light', 'dark']) for (const [size, viewport] of [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+        const page = await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
+        await page.goto(link);
+        const frame = await until('the surface', () => page.frames().find((f) => f.url().includes('?s=pick-a-store') && f !== page.mainFrame()));
+        await frame.locator('.composer').waitFor();
+        if (scheme === 'light' && size === 'desktop') {
+          await frame.getByLabel('Message to the conductor').fill('START'); await frame.getByRole('button', { name: 'Send', exact: true }).click();
+          await frame.getByRole('button', { name: 'Comment on Switch the reader' }).waitFor();
+          await cc.tool(sid, 'update_surface', { order });
+        }
+        await frame.locator('.diagram svg').waitFor(); await frame.getByText('09:00').waitFor();
+        await page.waitForTimeout(500);
+        for (const [n, item] of ['now', 'store', 'flow', 'risks'].entries()) {
+          await frame.locator(`.item[data-ref=${item}]`).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+          await page.waitForTimeout(150);
+          await page.screenshot({ path: path.join(shots, `${size}-${scheme}-${n + 1}.png`) });
+        }
+        await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/`); await page.waitForTimeout(1200);
+        await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
+        await page.context().close();
+      }
+    } finally { await browser.close(); }
+    console.log(`pictures in ${shots}`);
+    await stop();
+  }
+} catch (e) { console.error(e); console.error(fs.readFileSync(cc.logFile, 'utf8').slice(-1500)); await stop(1); }

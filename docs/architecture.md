@@ -256,6 +256,7 @@ Marks:
 - A change in a closed tab or fold counts as seen with its item.
 - Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
 - What was moved or removed gives its item the pill, and no place in it a bar.
+- In `code-diff` with `old` and `new`, a line that is newly removed from `new` is not marked: it was in `old` already. In a `diff` it is.
 - An offer in `save-offer` is not counted: nothing waits on it.
 - An id in `needs_you` that an own component or a file does not have is counted all the same, and a tap shows its item.
 - `useAttention` lists changed items, not the entries that changed in them.

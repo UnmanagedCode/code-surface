@@ -22,14 +22,14 @@ const sent = (r, n = 1) => until('the message', () => r.cc.prompts().length === 
 
 test('what git writes is read right: several files, a new, a deleted and a renamed one, lines that look like headers, no newline at the end', async (t) => {
   const r = await rig(t); const dir = path.join(r.dir, 'repo'); fs.mkdirSync(dir); const git = gitIn(dir); const write = (n, s) => fs.writeFileSync(path.join(dir, n), s);
-  git('init', '-q'); write('query.sql', `-- all users\nselect *\nfrom users;\n${OLD}-- the end\n`); write('gone.txt', 'bye\n'); write('old name.txt', OLD); write('run.sh', 'ls\n'); write('pic.bin', Buffer.from([0, 1, 2])); write('last.txt', 'a\nb'); git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
-  write('query.sql', `select id\nfrom users;\n${OLD}++ more\n`); fs.rmSync(path.join(dir, 'gone.txt')); fs.renameSync(path.join(dir, 'old name.txt'), path.join(dir, 'new name.txt')); fs.chmodSync(path.join(dir, 'run.sh'), 0o755); write('pic.bin', Buffer.from([0, 3])); write('last.txt', 'a\nb\n'); write('new.txt', 'hello\n'); write('empty.txt', '');
-  git('add', '-A'); const diff = git('diff', '--cached', '-M');
-  assert.ok(diff.includes('\n--- all users') && diff.includes('\n+++ more') && diff.includes('\\ No newline'), 'the output has what this test is about');
+  git('init', '-q'); write('query.sql', `-- all users\nselect *\nfrom users;\n${OLD}-- the end\n`); write('gone.txt', 'bye\n'); write('old name.txt', OLD); write('helpers.js', 'help\nme\n'); write('utils.js', 'a\nb\nc\n'); write('run.sh', 'ls\n'); write('pic.bin', Buffer.from([0, 1, 2])); write('last.txt', 'a\nb'); git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write('query.sql', `select id\nfrom users;\n${OLD}++ more\n`); fs.rmSync(path.join(dir, 'gone.txt')); fs.renameSync(path.join(dir, 'old name.txt'), path.join(dir, 'new name.txt')); fs.mkdirSync(path.join(dir, 'src/lib'), { recursive: true }); fs.renameSync(path.join(dir, 'helpers.js'), path.join(dir, 'src/lib/string helpers.js')); write('src/copy.js', 'a\nb\nc\n'); fs.chmodSync(path.join(dir, 'run.sh'), 0o755); write('pic.bin', Buffer.from([0, 3])); write('last.txt', 'a\nb\n'); write('new.txt', 'hello\n'); write('empty.txt', '');
+  git('add', '-A'); const diff = git('diff', '--cached', '-M', '-C', '--find-copies-harder');
+  assert.ok(diff.includes('\n--- all users') && diff.includes('\n+++ more') && diff.includes('\\ No newline') && diff.includes('\ncopy to src/copy.js\n'), 'the output has what this test is about');
   assert.deepEqual((await r.put({ x: { kind: 'code-diff', title: 'The change', files: { diff: r.file('all.diff', diff).file } } })).problems, []);
   const page = await openPage(t, r); await page.getByRole('heading', { name: 'query.sql' }).waitFor();
   assert.deepEqual(await drawn(page), linesOf(diff));
-  const heads = (await page.locator('main h3').allInnerTexts()).map((s) => s.trim()); const named = [...diff.matchAll(/^diff --git a\/.* b\/(.*)$/gm)].map((m) => m[1]);
+  const heads = (await page.locator('main h3').allInnerTexts()).map((s) => s.trim()); const named = git('diff', '--cached', '-M', '-C', '--find-copies-harder', '--name-only').trim().split('\n');
   assert.deepEqual(heads.map((h) => h.replace(/ \+\d+ −\d+$/, '')), named); assert.ok(heads.includes('query.sql +2 −3'));
   for (const words of ['new file mode 100644', 'deleted file mode 100644', 'rename from old name.txt', 'rename to new name.txt', 'new mode 100755', 'Binary files a/pic.bin and b/pic.bin differ']) assert.ok(await page.getByText(words, { exact: true }).count(), words);
   assert.equal(await page.getByText('(no newline at end of file)').count(), 1);
@@ -77,14 +77,14 @@ test('by keyboard alone: one stop for the numbers, arrows between them, and the 
   await keys.press('Shift+Tab'); await has(number(page, removed)); await keys.press('ArrowDown'); await has(number(page, added)); await keys.press('Enter'); await has(box(page, added)); await keys.press('Shift+Tab'); await keys.press('Enter');
   await box(page, added).waitFor({ state: 'detached' }); await has(number(page, added)); await keys.press('End'); await has(number(page, 'src/a.js, line 8: same();'));
   await keys.press('Tab'); await has(number(page, 'b.js, line 1: x')); await keys.press('ArrowDown'); await keys.press('Enter'); await has(box(page, y)); await keys.type('good');
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${removed}" (x/o7): why?\nOn "${y}" (x/f2:n2): good`);
+  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${removed}" (x/o7:src:a.js): why?\nOn "${y}" (x/n2:b.js): good`);
   await box(page, y).waitFor({ state: 'detached' });
 });
 
 test('a comment is kept over a refused send, a reload, in another tab and in a fold, and says what it was on once the code has changed', async (t) => {
   const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
   const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r, { context }); const line = 'a.txt, line 2: two';
-  await page.getByRole('button', { name: 'Show 5 unchanged lines' }).tap(); await number(page, line).tap(); await box(page, line).fill('rename'); await page.getByRole('button', { name: 'Hide 5 unchanged lines' }).tap(); await box(page, line).waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Show 5 unchanged lines' }).tap(); await number(page, line).tap(); await box(page, line).fill('rename');
   r.cc.hooks.prompt = () => 'refuse'; await page.send(); await page.getByRole('alert').waitFor(); r.cc.hooks.prompt = null;
   const n = r.cc.prompts().length; await page.reload(); await box(page, line).waitFor(); const other = await openPage(t, r, { context }); for (const p of [page, other]) assert.equal(await box(p, line).inputValue(), 'rename');
   await box(page, line).fill(''); await box(page, line).pressSequentially('call it 2'); // emptied on the way, it stays open
@@ -115,8 +115,38 @@ test('long lines and names wrap: nothing scrolls sideways and every control is o
 });
 
 test('on a finished surface what was written still shows, no line takes a comment, and a fold still opens', async (t) => {
-  const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r); const line = 'a.txt, line 9: NINE';
+  const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r); const line = 'a.txt, line 9: NINE'; assert.equal(await page.getByText('Tap a line number').count(), 1);
   await number(page, line).click(); await box(page, line).fill('loud'); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
   assert.equal(await box(page, line).inputValue(), 'loud'); assert.ok(await box(page, line).isDisabled()); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).click(); await number(page, 'a.txt, line 1: one').waitFor();
-  assert.equal(await page.locator('[data-line]:enabled').count(), 0);
+  assert.equal(await page.locator('[data-line]:enabled').count(), 0); assert.equal(await page.getByText('Tap a line number').count(), 0);
+});
+
+test('a comment stays with its file when the next diff has others before it, and so does what was unfolded; no two files share an address', async (t) => {
+  const file = (name, word = 'new') => `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1,9 +1,9 @@\n-old\n+${word}\n${'2345678'.split('').map((n) => ` ${n}\n`).join('')} 9\n`;
+  const r = await rig(t, { items: { x: code({ diff: file('b.js') + file('c.js') }) } }); const page = await openPage(t, r); const line = 'c.js, line 1: new';
+  await number(page, line).click(); await page.keyboard.type('fix '); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).nth(1).click(); await number(page, line).click();
+  await r.put({ x: code({ diff: file('a.js') + file('b.js') + file('c.js') }) }); await page.getByRole('heading', { name: 'a.js' }).waitFor(); await page.keyboard.type('this');
+  assert.equal(await box(page, line).inputValue(), 'fix this'); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 1); assert.equal(await page.getByText('You wrote this on').count(), 0);
+  await number(page, 'c.js, line 9: 9').waitFor(); assert.equal(await page.getByRole('button', { name: 'Show 5 unchanged lines' }).count(), 2);
+  // A path and one that would read the same with its marks left out, two paths with signs an address cannot have, and one path twice, as when a file becomes a link.
+  const names = ['a/b', 'a.b', 'a_b', 'a-b', 'a:b', 'a b', 'a+b', 'a/+b', 'a+/b', 'a/2b/b', 'é', '.a/b', 'a/b', 'a/b/2', 'a/b'];
+  await r.put({ x: code({ diff: names.map((n) => file(n)).join('') }) }); await page.getByRole('heading', { name: 'a:b' }).waitFor();
+  const refs = await page.locator('[data-ref]:has(> * > [data-line])').evaluateAll((l) => l.map((e) => e.dataset.ref)); assert.equal(refs.length, names.length * 5); assert.equal(new Set(refs).size, refs.length);
+  for (const ref of refs) assert.match(ref, /^x\/[no]\d+:[\w.:-]+$/); assert.ok(refs.includes('x/n1:a:b'));
+});
+
+test('a line that waits on the user says so, also in an unchanged stretch, until it is answered', async (t) => {
+  const old = Array.from({ length: 30 }, (_, i) => `l${i + 1}`).join('\n'); const x = { ...code({ name: 'a.txt', old, new: old.replace('l3\n', 'L3\n') }), needs_you: ['n3', 'n15'] };
+  const r = await rig(t, { items: { x } }); const page = await openPage(t, r); const row = (n) => page.locator(`[data-ref="x/n${n}"]`); const waits = (n) => row(n).getByText('Waiting on you');
+  await waits(3).waitFor(); await waits(15).waitFor(); assert.equal(await page.locator('main').getByText('Waiting on you').count(), 2); assert.equal(await row(25).count(), 0);
+  const jump = page.getByRole('button', { name: /waiting on you/ }); await jump.click(); await jump.click(); await until('the jump', () => row(15).evaluate((e) => e === document.activeElement));
+  await number(page, 'a.txt, line 15: l15').click(); await page.keyboard.type('yes'); await waits(15).waitFor({ state: 'detached' }); await page.send(); await sent(r); assert.equal(await waits(3).count(), 1);
+});
+
+test('typing goes on through an update that leaves the line unchanged, and a box that is opened moves nothing else', async (t) => {
+  const old = Array.from({ length: 60 }, (_, i) => `l${i + 1}`).join('\n'); const at = (n) => code({ name: 'a.txt', old, new: old.replace(`l${n}\n`, `L${n}\n`) });
+  const r = await rig(t, { items: { x: at(15) } }); const page = await openPage(t, r);
+  await number(page, 'a.txt, line 15: L15').click(); await page.keyboard.type('hello '); await r.put({ x: at(28) }); await number(page, 'a.txt, line 28: L28').waitFor(); await page.keyboard.type('world'); assert.equal(await box(page, 'a.txt, line 15: l15').inputValue(), 'hello world');
+  await page.getByRole('button', { name: /^Show 29 unchanged/ }).click(); await number(page, 'a.txt, line 45: l45').click(); await page.keyboard.type('x'); await page.keyboard.press('Backspace'); await page.keyboard.type('y');
+  assert.equal(await box(page, 'a.txt, line 45: l45').inputValue(), 'y'); await number(page, 'a.txt, line 60: l60').waitFor();
 });

@@ -1,5 +1,5 @@
 {
-  "description": "Changed code, line by line, to review: a code comparison, diff or patch. The user comments on a line. Send `old` and `new`, two texts (`name` is the file they are from), or in their place `diff`, the output of `git diff`, also of several files. Each can come from `files`.",
+  "description": "Changed code, line by line, to review: a code comparison, diff or patch. The user comments on a line. Send `old` and `new`, two texts (`name` is the file they are from), or in their place `diff`, the output of `git diff`, also of several files. Each can come from `files`. In `needs_you`, `n7` is line 7 of `new` and `o7` of `old`; in a diff the file comes after it, as in `n7:src:auth.js`.",
   "example": {
     "name": "src/auth.js",
     "old": "import { save } from './store.js';\n\nconst HOUR = 3600;\n\n/** Signs a user in. */\nexport function signIn(user) {\n  const until = Date.now() + HOUR;\n  save(user.id, until);\n  return until;\n}\n",

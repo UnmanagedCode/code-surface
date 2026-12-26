@@ -80,19 +80,21 @@ const Shape = ({ is, className = '', ...rest }) => <span {...rest} className={`h
 /** Under the axis, where a row has a mark; it tells the chart which. */
 function Tick({ id, p, tell }) {
   const is = useMark(`${useAddress()}/${id}`);
-  useLayoutEffect(() => tell((all) => ((all[id] ?? null) === is ? all : { ...all, [id]: is })), [is]);
+  // One that holds something unsent stays in the list if it was there, and does not join it: nothing moves while the user types.
+  useLayoutEffect(() => tell((all) => ((all[id]?.is ?? null) === is ? all : { ...all, [id]: { is, listed: is === 'unsent' ? !!all[id]?.listed : !!is } })), [is]);
   return is && <Shape is={is} data-tick={is} aria-hidden className="absolute top-0.5 -translate-x-1/2" style={{ left: `${p * 100}%` }} />;
 }
-const MOST_NEWS = 3; // so many changed rows are named, and every one that waits or holds something unsent
+const MOST_NEWS = 3; // so many changed rows are named, and every one that waits
 
 function Lines({ rows, series, x, unit }) {
   const at = useAddress(); const [saved, save] = useDraft('ui', `row:${at}`); const [own, setOwn] = useKept('row', null); const [marks, tell] = useState({});
   const points = placed(rows, x); const { steps, up } = scale(extent(rows, series));
-  const marked = (is) => points.filter((q) => marks[q.row.id] === is); const asks = [...marked('unsent'), ...marked('waiting')]; const news = [...marked('changed'), ...marked('new')];
+  const marked = (is) => points.filter((q) => marks[q.row.id]?.is === is); const unsent = marked('unsent'); const waiting = marked('waiting');
+  const asks = points.filter((q) => (unsent.includes(q) && marks[q.row.id].listed) || waiting.includes(q)); const news = [...marked('changed'), ...marked('new')];
   // What was last chosen or written in here, then in another tab or before a reload, then what asks for the user, then the last.
-  const { row, p } = [own, saved].map((id) => points.find((q) => q.row.id === id)).find(Boolean) ?? asks[0] ?? points.at(-1);
+  const { row, p } = [own, saved].map((id) => points.find((q) => q.row.id === id)).find(Boolean) ?? unsent[0] ?? waiting[0] ?? points.at(-1);
   const n = points.findIndex((q) => q.row === row); const name = nameOf(row, x); const pick = (id) => { setOwn(id); save(id); };
-  useLayoutEffect(() => { if (marks[row.id] === 'unsent') setOwn(row.id); }, [marks, row.id]); // also written with Point, which gives the row no focus
+  useLayoutEffect(() => { if (marks[row.id]?.is === 'unsent') setOwn(row.id); }, [marks, row.id]); // also written with Point, which gives the row no focus
   const tap = (e) => { const b = e.currentTarget.getBoundingClientRect(); const to = (e.clientX - b.left) / b.width; pick(points.reduce((a, q) => (Math.abs(q.p - to) < Math.abs(a.p - to) ? q : a)).row.id); };
   const short = points.every((q) => nameOf(q.row, x).length < 6);
   const path = (id, lone) => points.map((q, i) => {
@@ -117,12 +119,16 @@ function Lines({ rows, series, x, unit }) {
           className="block h-9 w-full rounded-full accent-[color-mix(in_oklab,var(--primary),black_10%)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring" />}
       </div>
     </div>
-    {asks.length + news.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-      {/* With the address of its row, which the counts in the strip go to: they give it the focus. */}
-      {[...asks, ...news.slice(0, MOST_NEWS)].map((q) => { const r = q.row; const is = marks[r.id]; const label = nameOf(r, x); const go = () => pick(r.id); return <button key={r.id} type="button" data-ref={`${at}/${r.id}`} data-label={label} data-mark={news.includes(q) ? is : undefined} aria-pressed={r === row} onClick={go} onFocus={go}
-        className="flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring aria-pressed:bg-muted"><Shape is={is} aria-hidden /><span className={WRAP}>{label}: {MARKS[is].word}</span></button>; })}
-      {news.length > MOST_NEWS && <span className="text-muted-foreground">and {news.length - MOST_NEWS} more</span>}</div>}
-    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-4 rounded-lg border bg-background p-3">
+    {asks.length + news.length > 0 && <div className="-mx-1 mt-1 flex h-14 items-start gap-2 overflow-x-auto p-1 text-sm [scrollbar-width:thin]">
+      {[...asks, ...news.slice(0, MOST_NEWS)].map((q) => {
+        const { id } = q.row; const { is } = marks[id]; const label = nameOf(q.row, x); const { word } = MARKS[is];
+        // With the address of its row, which the counts in the strip go to: they give it the focus. Tab, within the card, chooses nothing.
+        const enter = (e) => { if (!e.currentTarget.closest('section').contains(e.relatedTarget)) pick(id); };
+        return <button key={id} type="button" data-ref={`${at}/${id}`} data-label={label} data-mark={news.includes(q) ? is : undefined} aria-label={`${label}: ${word}`} aria-pressed={q.row === row} onClick={() => pick(id)} onFocus={enter}
+          className="flex h-9 max-w-full flex-none cursor-pointer items-center gap-2 rounded-md border px-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring aria-pressed:bg-muted"><Shape is={is} /><span className="truncate">{label}</span><span className="flex-none text-muted-foreground">{word}</span></button>;
+      })}
+      {news.length > MOST_NEWS && <span className="flex-none py-2 text-muted-foreground">and {news.length - MOST_NEWS} more</span>}</div>}
+    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-3 rounded-lg border bg-background p-3">
       <h3 className={`font-semibold ${WRAP}`}>{name}</h3>
       <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1">{series.map((s, i) => <li key={s.id} className="flex max-w-full items-baseline gap-2">
         <svg aria-hidden viewBox="0 0 26 8" className={`h-2 w-6.5 flex-none ${LOOKS[i].text}`}><path d="M0 4H26" stroke="currentColor" strokeWidth="2.5" strokeDasharray={LOOKS[i].dash} /></svg>

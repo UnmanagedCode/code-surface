@@ -599,3 +599,24 @@ step('an update that arrives while the page is folded into the side rail is stil
   await page.getByRole('button', { name: 'Expand plugin dock' }).click(); await f.getByText('after').waitFor(); assert.equal(await count(f, /changed\. Go/), 1);
   let x = 600; await until('it to be seen', async () => { x += 4; await page.mouse.move(x, 400); return await count(f, /changed\. Go/) === 0; }); assert.equal(await f.locator('.item[data-ref=a] > .mark').innerText(), 'Changed');
 });
+
+step('a card moved on a board and a filled form field arrive in one message; a pick whose option the conductor removed is not in it', async () => {
+  const board = { kind: 'board', data: { lanes: [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }], cards: [{ id: 'login', title: 'Fix the login', lane: 'todo' }] } };
+  const form = (options) => ({ kind: 'form', data: { fields: [{ id: 'owner', label: 'Owner', type: 'text' }, { id: 'store', label: 'Store', type: 'pick', options }] } });
+  const sid = await session('board-form', [slow('Fix the login', ['Noted.'])], { does: { 'Fix the login': QUIET }, first: { items: { board, form: form(['SQLite', 'Files']) } } });
+  const f = await open('board-form');
+  const lane = f.getByRole('combobox', { name: 'Lane of Fix the login' }); const picked = f.getByRole('combobox', { name: 'Store', exact: true });
+  const send = f.getByRole('button', { name: 'Send', exact: true });
+  await lane.selectOption('Done');
+  await f.getByRole('textbox', { name: 'Owner', exact: true }).fill('Ann');
+  await picked.selectOption('Files');
+  await f.getByRole('button', { name: '3 to send' }).waitFor();
+  await update(sid, { items: { form: form(['SQLite']) } });
+  await f.getByText('“Files” is no longer an option, so it is not sent.').waitFor(); await shot('board-form');
+  const from = mark();
+  await send.click();
+  await until('the message to reach the CLI', () => inbox(from).length); // cc confirms before that
+  await until('nothing to be left to send', async () => (await send.isDisabled()) && !(await f.getByRole('button', { name: /to send|not sent/ }).count()) && !(await f.getByText('Not sent yet').count()));
+  await idle(sid);
+  assert.deepEqual(inbox(from), ['"Fix the login" (board/login): Done\n"Owner" (form/owner): Ann']);
+});

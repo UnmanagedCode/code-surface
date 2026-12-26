@@ -123,6 +123,32 @@ test('words go out marked when what they were written about has changed or gone,
   assert.equal(r.said('q'), null, 'the new question is not answered by it');
 });
 
+test('words on an entry of a list, at any depth, are marked when that entry changed, not when another did; with no entry at their address, when anything around it did', async (t) => {
+  const Own = 'export default () => null;';
+  const own = (patch = {}) => ({ kind: 'own', data: { criteria: [{ id: 'speed', weight: patch.weight ?? 1 }], options: [{ id: 'sqlite', scores: { speed: patch.sqlite ?? 1 } }, { id: 'files', scores: { speed: patch.files ?? 1 } }], groups: [{ id: 'g', cards: [{ id: 'one', text: patch.one ?? '' }, { id: 'two', text: patch.two ?? '' }] }] } });
+  const REFS = ['x/speed', 'x/sqlite', 'x/sqlite/speed', 'x/files', 'x/g', 'x/g/one', 'x/g/two', 'x/n12', 'x'];
+  const r = await rig(t); await r.put({ x: own() }, { components: { Own } });
+  for (const [patch, changed] of [[{}, []], [{ weight: 2 }, ['x/speed']], [{ sqlite: 2 }, ['x/sqlite', 'x/sqlite/speed']], [{ one: 'new' }, ['x/g', 'x/g/one']]]) {
+    await r.put({ x: own() }); const comments = REFS.map((ref) => ({ ref, label: ref, text: 'hm', seen: r.key(ref) })); await r.put({ x: own(patch) });
+    assert.equal((await r.submit({ comments })).ok, true);
+    const marked = r.cc.prompts().at(-1).split('\n').filter((l) => l.includes(MARKED)).map((l) => l.match(/\((.+?)\)/)[1]);
+    assert.deepEqual(marked, [...changed, ...(changed.length ? ['x/n12', 'x'] : [])], JSON.stringify(patch));
+  }
+});
+
+test('a draft that carries the key of what lies around its entry holds as long as nothing in that changed', async (t) => {
+  const steps = (two) => ({ kind: 'plan', data: { items: [{ id: 'one', title: 'One' }, { id: 'two', title: two }] } });
+  const r = await rig(t, { items: { x: steps('Two') } }); const c = { ref: 'x/one', label: 'One', text: 'hm', seen: r.key('x') };
+  await r.submit({ comments: [c] }); await r.put({ x: steps('Three') }); await r.submit({ comments: [c] });
+  assert.deepEqual(r.cc.prompts(), ['On "One" (x/one): hm', `On "One" (x/one)${MARKED}: hm`]);
+});
+
+test('an answer is refused when anything in its question changed, also one option of it or in a part', async (t) => {
+  const page = (labels) => ({ kind: 'page', data: { parts: [{ id: 'q', ...choice('Which store?', ['SQLite', 'Files']) }].map((p) => ({ ...p, data: { ...p.data, options: p.data.options.map((o, i) => ({ ...o, label: labels[i] })) } })) } });
+  const r = await rig(t, { items: { x: page(['SQLite', 'Files']) } }); const seen = r.key('x/q'); await r.put({ x: page(['SQLite', 'Delete all']) });
+  assert.equal((await r.submit({ answers: [pick(['sqlite'], 'x/q', { seen })] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
+});
+
 async function planned(t) {
   const r = await rig(t);
   r.cc.row.mode = 'plan';

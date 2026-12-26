@@ -1,6 +1,6 @@
 // What an item is, and what can be read from one: its questions, plans, files and the components that draw it.
 import { createHash } from 'node:crypto';
-import { componentOf, ID_RE, isBuiltIn, NAME_RE } from '../shared/names.js';
+import { componentOf, entriesOf, ID_RE, isBuiltIn, NAME_RE } from '../shared/names.js';
 
 export const hash = (s) => createHash('sha256').update(typeof s === 'string' ? s : JSON.stringify(s)).digest('hex').slice(0, 12);
 export const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -86,11 +86,13 @@ export function eachPart(name, item, visit) {
   walk(name, item);
 }
 /**
- * Address → content key, for an item, its parts and the rows of its tables. A key changes exactly when what is shown there
- * may look different, so it tells whether something was entered on what is there now.
+ * Address → content key, for an item, its parts and every other entry with an id in its data. It tells whether something was entered on
+ * what is there now. The key of an item or part changes exactly when what is shown there may look different, and so does that of a table's row,
+ * which holds the columns too. That of any other entry changes with the entry, not with what is beside it.
  */
 export function keysOf(name, item, components = {}) {
   const out = {};
+  for (const [ref, entry] of entriesOf(name, item.data)) out[ref] = hash([out[ref], entry, components]);
   eachPart(name, item, (ref, { kind, title = null, data = {} }) => {
     out[ref] = hash([kind, title, data, components]);
     if (kind === 'table' && Array.isArray(data.rows) && Array.isArray(data.columns)) for (const row of data.rows) if (isObject(row)) out[`${ref}/${row.id}`] = hash([title, data.columns, data.columns.map((c) => row[c?.id]), components]);

@@ -140,6 +140,37 @@ test('a change beside what was ticked, answered or typed asks nothing of the use
   assert.ok(!r.cc.prompts()[0].includes('['), r.cc.prompts()[0]);
 });
 
+// Rule: what was entered on an entry belongs to that entry: another one that changes makes it no older. A value of `useValues` that still shows is said to be unsent, whatever changed.
+describe('what is entered on one entry of a list', { concurrency: 4 }, () => {
+  const LANES = `import { Part, useAddress, useValues } from '@surface/kit';
+const Lane = ({ c }) => { const at = useAddress(); const { valueOf, enter } = useValues(); return <select aria-label={'Lane of ' + c.name} value={valueOf(at, c.lane)} onChange={(e) => enter(at, c.name, e.target.value, c.lane)}><option>To do</option><option>Done</option></select>; };
+export default ({ data }) => data.cards.map((c) => <Part key={c.id} id={c.id} label={c.name} data-testid={c.id}>{c.name} {c.text}<Lane c={c} /></Part>);`;
+  const cards = (a, b) => ({ kind: 'lanes', data: { cards: [{ id: 'a', name: 'Login', text: a, lane: 'To do' }, { id: 'b', name: 'Search', text: b, lane: 'To do' }] } });
+  const begin = async (t) => {
+    const r = await rig(t); await r.put({ x: cards('one', 'one') }, { components: { Lanes: LANES } }); const page = await openPage(t, r);
+    const card = page.getByTestId('a'); const pill = card.getByText('Not sent yet'); const lane = page.getByLabel('Lane of Login'); await lane.selectOption('Done'); await pill.waitFor();
+    const comment = async () => { await page.getByRole('button', { name: 'Comment on Login' }).click(); await page.keyboard.type('first'); };
+    return { r, page, card, pill, lane, comment };
+  };
+  test('stays as it is when only another entry changes: the pill stays, nothing is called outdated, and it goes out unmarked', async (t) => {
+    const { r, page, card, pill, comment } = await begin(t); await comment();
+    await r.put({ x: cards('one', 'two') }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await pill.count(), await card.getByText('This changed since').count()], [1, 0]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'On "Login" (x/a): first\n\n"Login" (x/a): Done');
+  });
+  test('is outdated when that entry changes; its value still shows, and is still said to be unsent', async (t) => {
+    const { r, page, card, pill, lane, comment } = await begin(t); await comment();
+    await r.put({ x: cards('two', 'one') }); await page.getByText('Login two').waitFor(); await card.getByText('This changed since').waitFor();
+    assert.deepEqual([await lane.inputValue(), await pill.count()], ['Done', 1]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], `On "Login" (x/a)${MARKED}: first\n\n"Login" (x/a)${MARKED}: Done`);
+  });
+  test('says that a value is unsent also when the entry changed and waits on the user', async (t) => {
+    const { r, page, card, pill, lane } = await begin(t); await r.put({ x: { ...cards('two', 'one'), needs_you: ['a'] } }); await page.getByText('Login two').waitFor();
+    assert.deepEqual([await lane.inputValue(), await pill.count()], ['Done', 1]);
+    await page.send(); await card.getByText('Waiting on you').waitFor(); // it was entered before the conductor asked
+  });
+});
+
 // Rule: a component may do what it likes with the data it is given; what other parts get stays.
 test('a component that sorts or extends what it was given works like any other', async (t) => {
   const Rank = `export default ({ data }) => { data.title = 'changed'; return <ul>{data.rows.sort((a, b) => b.score - a.score).map((r) => <li key={r.id}>{r.name}</li>)}</ul>; };`;

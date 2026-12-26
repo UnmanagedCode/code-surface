@@ -1,5 +1,5 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
-import { itemOf, keyAt } from '../shared/names.js';
+import { isAsSeen, itemOf, keyAt } from '../shared/names.js';
 import { isObject, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
@@ -37,7 +37,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
     // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
-    const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
+    const same = (d) => !!d.seen && isAsSeen(keys, d.ref, d.seen);
     const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
     if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
     for (const d of [...comments, ...fields]) d.changed = !!d.seen && !same(d);

@@ -2,7 +2,7 @@
 // A pick or tick counts only for that version. What was typed stays and always goes out, marked if its element has changed.
 import { useContext } from 'react';
 import { OnScreen } from '@/runtime/host';
-import { itemOf, keyAt } from '../../../shared/names.js';
+import { isAsSeen, itemOf, keyAt } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import type { Section } from './drafts';
 import { getState, useStable, useSurface, type Keys } from './page';
@@ -11,7 +11,7 @@ import { getState, useStable, useSurface, type Keys } from './page';
 export type Draft = { ref: string; seen?: string; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
 /** Whether the element is no longer as it was when this was entered. */
-export const isOld = (d: Draft | undefined, keys: Keys) => !!d?.seen && d.seen !== keyAt(keys, d.ref);
+export const isOld = (d: Draft | undefined, keys: Keys) => !!d?.seen && !isAsSeen(keys, d.ref, d.seen);
 /** Whether it was made on what the conductor sent last. What a file changed since does not count, except for a pick or tick, which is on exact content. */
 export const isForNow = (section: Section, d: Draft): boolean => {
   const { items, sentAt } = getState(); const name = itemOf(d.ref);

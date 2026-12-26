@@ -20,3 +20,20 @@ export function keyAt(keys, ref) {
   for (let at = String(ref); at; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) if (Object.hasOwn(keys ?? {}, at)) return keys[at];
   return undefined;
 }
+/** Whether what was entered at an address, with the content key `seen`, was entered on what is there now. The key of anything around it does
+ *  as well: while that is the same, so is all that lies in it. */
+export function isAsSeen(keys, ref, seen) {
+  if (seen === keyAt(keys, ref)) return true;
+  const up = String(ref).lastIndexOf('/');
+  return up > 0 && isAsSeen(keys, String(ref).slice(0, up), seen);
+}
+/** `[address, entry]` of each entry with an id in a list of the data, at any depth: its address is that of the entry around it, or `ref`, plus its id.
+ *  Two lists may use the same id: then an address comes twice. The order of the keys in an object makes no difference. */
+export function entriesOf(ref, data) {
+  if (!data || typeof data !== 'object') return [];
+  if (!Array.isArray(data)) return Object.keys(data).sort().flatMap((k) => entriesOf(ref, data[k]));
+  return data.flatMap((e) => {
+    if (typeof e?.id !== 'string' || !ID_RE.test(e.id)) return entriesOf(ref, e);
+    return [[`${ref}/${e.id}`, e], ...entriesOf(`${ref}/${e.id}`, e)];
+  });
+}

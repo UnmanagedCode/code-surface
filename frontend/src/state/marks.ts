@@ -5,7 +5,7 @@
 // as a change was looked at, while its mark stays for the reader until `settle`, which goes item by item.
 import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
-import { componentOf, ID_RE, itemOf } from '../../../shared/names.js';
+import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { isForNow } from './entries';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
@@ -46,19 +46,14 @@ function hash(s: string): string {
 /** White space and the order of keys make no difference. */
 function printOf(name: string, { kind, title, data, components }: ItemState, at: number): Print {
   const of: Print['of'] = {}; const lines = new Set<string>();
-  const walk = (v: any, ref: string): string => {
+  const textOf = (v: any): string => {
     if (typeof v === 'string') { for (const l of v.split('\n')) if (tidy(l)) lines.add(hash(tidy(l))); return JSON.stringify(tidy(v)); }
-    if (Array.isArray(v)) return `[${v.map((e) => {
-      if (typeof e?.id !== 'string' || !ID_RE.test(e.id)) return walk(e, ref);
-      const own = `${ref}/${e.id}`; const text = walk(e, own);
-      of[own] = hash((of[own] ?? '') + text); // two lists of an item may use the same id
-      return text;
-    }).join()}]`;
-    if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${walk(v[k], ref)}`).join()}}`;
+    if (Array.isArray(v)) return `[${v.map(textOf).join()}]`;
+    if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${textOf(v[k])}`).join()}}`;
     return String(v);
   };
-  const text = walk(data, name);
-  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + text);
+  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + textOf(data));
+  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) of[ref] = hash((of[ref] ?? '') + textOf(entry));
   return { at, of, lines: lines.size > MOST_LINES ? [] : [...lines] };
 }
 const hashOf = (s: Snapshot | null, name: string) => s?.[name]?.of[name];
@@ -118,10 +113,11 @@ function newsOf(ref: string): News | null {
   if (was?.[ref] !== undefined) return 'changed';
   return ref === name || was?.[parent(ref)] !== undefined ? 'new' : null;
 }
-/** Whether something on this element or in it was entered, on what is there now, and not sent. What lies there from an earlier version answers nothing. */
+/** Whether something on this element or in it was entered and not sent. What lies there from an earlier version answers nothing, so it does not
+ *  count; but a value of `useValues`, which has a `start`, still shows in place of the data. */
 function isUnsent(ref: string): boolean {
   const all = drafts.pending();
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && isForNow(section, d as any)));
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && (d.start !== undefined || isForNow(section, d as any))));
 }
 /** A plan waits until it is decided, whatever was noted on it. */
 function markOf(ref: string): Mark | null {

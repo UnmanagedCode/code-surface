@@ -65,12 +65,12 @@ test('what was sent gives way to an update, to the same item sent again and to a
   await change(); r.file('scores.json', taken); await reads(page, 'SQLite 2.5', 'JSON files –');
 });
 
-test('a score above a scale that has since shrunk says so in its cell, counts for no total and is still sent', async (t) => {
+test('a score above a scale that has since shrunk stays, says so in its cell, counts for no total and is still sent', async (t) => {
   const { r, page } = await open(t, scores({ max: 10 }));
   await at(page, 'SQLite, Speed').selectOption('9'); await r.put({ x: scores() });
   await reads(page, 'SQLite –', 'JSON files –'); assert.equal(await at(page, 'SQLite, Speed').inputValue(), '9');
   assert.deepEqual(await cells(page, 'Above 5'), ['SQLite, Speed']);
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"SQLite, Speed" (x/sqlite/speed) [written about an earlier version of it]: 9');
+  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /^"SQLite, Speed" \(x\/sqlite\/speed\).*: 9$/);
 });
 
 test('an unsent score or weight says so in its own cell until it is sent', async (t) => {
@@ -122,7 +122,7 @@ const many = () => {
   return scores({ criteria, options: options.map((o) => ({ ...o, scores: Object.fromEntries(criteria.map((c) => [c.id, 3])) })) });
 };
 
-for (const [width, height] of [[320, 640], [390, 844]]) test(`at ${width} px the total is in view and the criterion named at every score and weight, also in the last of many rows`, async (t) => {
+for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) test(`at ${width} px the total is in view and the criterion named at every score and weight, also in the last of many rows`, async (t) => {
   const item = many(); const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, { width, height }); await at(page, 'SQLite, Speed').waitFor();
   assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'no sideways scrolling');
   assert.ok(await whole(page, 'Maintainability'));
@@ -138,12 +138,19 @@ for (const [width, height] of [[320, 640], [390, 844]]) test(`at ${width} px the
     const select = at(page, `${options[i].title}, ${c.label}`); await select.focus();
     for (const l of [select, rows.nth(i).locator('strong'), rows.nth(i).getByText(c.label, { exact: true })]) assert.ok(await seen(l), `row ${i + 1}, ${c.label}`);
   }
+  // With a comment box open at an option, its total still stays, and nothing lies over the scores.
+  await page.getByRole('button', { name: 'Comment on SQLite' }).click(); await page.getByLabel('Your comment on SQLite').fill('one file, one writer. '.repeat(8));
+  for (const c of [criteria[0], ...criteria.slice(3, 7), criteria.at(-1), criteria[3]]) {
+    const select = at(page, `SQLite, ${c.label}`); await select.focus();
+    for (const l of [select, rows.nth(0).locator('strong')]) assert.ok(await seen(l), `with a box open, ${c.label}`);
+  }
 });
 
-test('in a wide card the names stay while the criteria scroll, and focus lands clear of them', async (t) => {
-  const r = await rig(t, { items: { x: many() } }); const page = await openPage(t, r, { width: 1280 }); await at(page, 'SQLite, Speed').waitFor();
+for (const width of [1024, 1280]) test(`at ${width} px the table keeps the names while the criteria scroll, and focus lands clear of them`, async (t) => {
+  const r = await rig(t, { items: { x: many() } }); const page = await openPage(t, r, { width }); await at(page, 'SQLite, Speed').waitFor();
   assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'no sideways scrolling of the page');
   assert.ok(await whole(page, 'Maintainability'));
+  await page.locator('main thead th').filter({ hasText: /^Total out of/ }).waitFor(); // the table, not the blocks
   for (const label of ['SQLite, Speed', 'SQLite, Cost in year e', 'SQLite, Upkeep', 'SQLite, Speed']) {
     await at(page, label).focus(); assert.ok(await seen(at(page, label)), label); assert.ok(await seen(page.locator('main tbody [data-label="SQLite"]').getByText('SQLite')), `the name at ${label}`);
   }

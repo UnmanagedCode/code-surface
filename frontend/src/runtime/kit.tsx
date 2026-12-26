@@ -66,6 +66,7 @@ export const useAddress = () => useContext(Address);
  *  `send()` sends this entry at once and alone, also right after `set`. Without it, the entry waits for a send of what is queued.
  *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
  *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
+ *  On a finished surface you get no draft, except of "ui": it shows how things ended. After Reopen it is there again.
  *  Once sent it is gone: to stay on the page, a value must come back in the item's data, or be entered with `useValues`. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
   if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
@@ -74,7 +75,7 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
 }
 
 /** `{ valueOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
- *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. It is text, '' for none; only spaces are none.
+ *  `valueOf(id, start)` is what to show at an address: what the user entered (not on a finished surface), else what they sent, else `start`, what your data says. It is text, '' for none; only spaces are none.
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
 export { useValues } from '@/state/values';

@@ -110,19 +110,6 @@ test('a pick or tick on a version that is not the one open now is refused by nam
   assert.equal((await r.submit({ answers, ticks })).ok, true);
 });
 
-// Rule: what the user typed or entered in a field always goes out, marked when what it is about has changed or gone.
-test('words go out marked when what they were written about has changed or gone, also along with a decision', async (t) => {
-  const page = (one, two) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: one } }, ...(two ? [{ id: 'two', kind: 'text', data: { text: two } }] : [])] } });
-  const { r, decide } = await planned(t); await r.put({ d: page('Back it up', 'Then migrate'), f: { kind: 'comment', data: { prompt: 'Why?' } }, q: choice(), tbl: TABLE() });
-  const at = (d) => ({ ...d, seen: r.key(d.ref) });
-  const typed = { comments: [['d/one', 'one', 'yes'], ['d/two', 'two', 'good'], ['tbl/l', 'Lock-in', 'hm'], ['tbl/m', 'Other', 'fine']].map(([ref, label, x]) => at({ ref, label, text: x })), fields: [at(words('because', 'f', 'Why?')), at(words('Redis'))] };
-  await r.put({ d: page('Drop it'), f: { kind: 'comment', data: { prompt: 'Why not?' } }, q: choice('Which cache?'), tbl: TABLE('Delete all') });
-  assert.equal((await decide('reject', typed)).ok, true);
-  const m = r.cc.prompts()[0]; assert.match(m, /^I'd like to revise the plan/);
-  for (const line of [`On "one" (d/one)${MARKED}: yes`, `On "two" (d/two)${MARKED}: good`, `On "Lock-in" (tbl/l)${MARKED}: hm`, 'On "Other" (tbl/m): fine', `"Why?" (f)${MARKED}: because`, `"Which store?" (q)${MARKED}: Redis`]) assert.ok(m.includes(line), `${line}\n— in —\n${m}`);
-  assert.equal(r.said('q'), null, 'the new question is not answered by it');
-});
-
 const OWN = { components: { Own: 'export default () => null;' } };
 test('words are marked when an entry that their address names changed, not when another did; with no entry there, when anything around it did', async (t) => {
   const own = (patch = {}) => ({ kind: 'own', data: { max: patch.max ?? 5, criteria: [{ id: 'speed', label: patch.speed ?? 'Speed' }, { id: 'cost', label: 'Cost' }], options: [{ id: 'sqlite', scores: { speed: patch.sqlite ?? 1 } }, { id: 'files', scores: {} }], groups: [{ id: 'g', cards: [{ id: 'one', text: patch.one ?? '' }, { id: 'two', text: '' }] }] } });
@@ -167,6 +154,19 @@ test('an answer is refused when anything in its question changed, also one optio
   const page = (labels) => ({ kind: 'page', data: { parts: [{ id: 'q', ...choice('Which store?', ['SQLite', 'Files']) }].map((p) => ({ ...p, data: { ...p.data, options: p.data.options.map((o, i) => ({ ...o, label: labels[i] })) } })) } });
   const r = await rig(t, { items: { x: page(['SQLite', 'Files']) } }); const seen = r.key('x/q'); await r.put({ x: page(['SQLite', 'Delete all']) });
   assert.equal((await r.submit({ answers: [pick(['sqlite'], 'x/q', { seen })] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
+});
+
+// Rule: what the user typed or entered in a field always goes out, marked when what it is about has changed or gone.
+test('words go out marked when what they were written about has changed or gone, also along with a decision', async (t) => {
+  const page = (one, two) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: one } }, ...(two ? [{ id: 'two', kind: 'text', data: { text: two } }] : [])] } });
+  const { r, decide } = await planned(t); await r.put({ d: page('Back it up', 'Then migrate'), f: { kind: 'comment', data: { prompt: 'Why?' } }, q: choice(), tbl: TABLE() });
+  const at = (d) => ({ ...d, seen: r.key(d.ref) });
+  const typed = { comments: [['d/one', 'one', 'yes'], ['d/two', 'two', 'good'], ['tbl/l', 'Lock-in', 'hm'], ['tbl/m', 'Other', 'fine']].map(([ref, label, x]) => at({ ref, label, text: x })), fields: [at(words('because', 'f', 'Why?')), at(words('Redis'))] };
+  await r.put({ d: page('Drop it'), f: { kind: 'comment', data: { prompt: 'Why not?' } }, q: choice('Which cache?'), tbl: TABLE('Delete all') });
+  assert.equal((await decide('reject', typed)).ok, true);
+  const m = r.cc.prompts()[0]; assert.match(m, /^I'd like to revise the plan/);
+  for (const line of [`On "one" (d/one)${MARKED}: yes`, `On "two" (d/two)${MARKED}: good`, `On "Lock-in" (tbl/l)${MARKED}: hm`, 'On "Other" (tbl/m): fine', `"Why?" (f)${MARKED}: because`, `"Which store?" (q)${MARKED}: Redis`]) assert.ok(m.includes(line), `${line}\n— in —\n${m}`);
+  assert.equal(r.said('q'), null, 'the new question is not answered by it');
 });
 
 async function planned(t) {

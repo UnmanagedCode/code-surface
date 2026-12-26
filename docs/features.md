@@ -21,6 +21,9 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Refresh** under an item from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. What you had not sent can be edited again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
+- On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone.
+- A scoring table wider than its card has buttons to scroll it, and names an empty score that is out of view; pressing that goes there.
+
 ## What waits and what changed
 
 | Mark | Means | Ends |

@@ -76,3 +76,13 @@ test('an offer shows only where a save-offer item is; the bar in the example of 
   await page.locator('.message').getByText('The last turn failed').waitFor();
   await card.getByRole('button', { name: 'Save', exact: true }).click(); await card.waitFor({ state: 'detached' }); await page.getByText('Saved “measure” for all projects.').waitFor();
 });
+
+test('a ready-made kind that a component draws by its name comes with it, also inside a closed dialog', async (t) => {
+  const Gate = `import { Draw } from '@surface/kit';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@surface/components/Dialog';
+export default function Gate() { return <Dialog><DialogTrigger>Details</DialogTrigger><DialogContent><DialogTitle>Details</DialogTitle>
+  <Draw kind="form" data={{ fields: [{ id: 'owner', label: 'Owner', type: 'text' }] }} /></DialogContent></Dialog>; }`;
+  const r = await rig(t); assert.deepEqual((await r.put({ x: { kind: 'gate' } }, { components: { Gate } })).problems, []);
+  const page = await openPage(t, r);
+  await page.getByRole('button', { name: 'Details' }).click(); await page.getByRole('dialog').getByLabel('Owner', { exact: true }).waitFor();
+});

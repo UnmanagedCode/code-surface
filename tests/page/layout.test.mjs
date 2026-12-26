@@ -140,3 +140,51 @@ test('a list or an object where text is expected is drawn in words, never as cod
   for (const n of ['cmp', 'tab', 'own']) for (const words of ['alpha, beta', 'min: 1, max: (hour: 5, sure: Yes)']) await page.locator(`.item[data-ref=${n}]`).getByText(words).waitFor();
   assert.doesNotMatch(await page.locator('main').innerText(), /\[object|[{}]/);
 });
+
+test('in a card without a title, what cannot flow around the comment button gets the whole width, and words still run beside it', async (t) => {
+  const fields = [{ id: 'owner', label: 'Owner', type: 'text' }, { id: 'back', label: 'Roll back to', type: 'pick', options: ['1', '2'] }];
+  const r = await rig(t, { items: { form: { kind: 'form', data: { fields } }, tab: { kind: 'table', data: { columns: [{ id: 'a', label: 'Risk' }], rows: [{ id: 'r', a: 'Data loss' }] } }, note: text('Canary is green. '.repeat(20)) } });
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width });
+    /** How much of the card's inner width the first match leaves free at the right. */
+    const free = (name, what) => page.locator(`section[data-ref=${name}]`).evaluate((card, w) => card.getBoundingClientRect().right - parseFloat(getComputedStyle(card).paddingRight) - card.querySelector(w).getBoundingClientRect().right, what);
+    await page.locator('.item[data-ref=form] input').waitFor(); await page.locator('.item[data-ref=tab] table').waitFor();
+    assert.ok(await free('form', '[data-ref="form/owner"]') < 2 || width > 390, `the field at ${width} px`);
+    assert.ok(await free('form', ':scope > div') < 2, `the form at ${width} px`);
+    assert.ok(await free('tab', ':scope > div') < 2, `the table at ${width} px`);
+    assert.ok(await page.locator('section[data-ref=note]').evaluate((card) => card.querySelector('.md').getBoundingClientRect().top < card.querySelector('.comment-btn').getBoundingClientRect().bottom), 'the words start beside the button');
+  }
+});
+
+test('the marks of a form in a dialog do not lie over one another', async (t) => {
+  const Edit = `import { Form } from '@surface/components/MyForm';
+import { Card } from '@surface/kit';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@surface/components/Dialog';
+export default function Edit() { return <Card><Dialog><DialogTrigger>Open</DialogTrigger><DialogContent><DialogTitle>Details</DialogTitle><Form /></DialogContent></Dialog></Card>; }`;
+  const MyForm = `import { Card, Part, useDraft, useAddress } from '@surface/kit';
+function Field() { const at = useAddress(); const [d, set] = useDraft('fields', at); return <input aria-label="Owner" value={d?.value ?? ''} onChange={(e) => set({ label: 'Owner', value: e.target.value })} />; }
+export function Form() { return <Card><div className="grid"><Part id="owner" className="rounded-lg border p-3"><Field /></Part></div></Card>; }`;
+  const r = await rig(t); await r.put({ x: { kind: 'edit' } }, { components: { Edit, MyForm } });
+  const page = await openPage(t, r, { width: 390 });
+  await page.getByRole('button', { name: 'Open' }).click(); await page.getByLabel('Owner', { exact: true }).fill('Sam');
+  const pills = page.getByRole('dialog').locator('.mark');
+  await until('both marks', async () => await pills.count() === 2);
+  const [a, b] = await Promise.all([0, 1].map((i) => pills.nth(i).boundingBox()));
+  assert.ok(a.y + a.height <= b.y || b.y + b.height <= a.y, `${a.y}+${a.height} and ${b.y}+${b.height}`);
+});
+
+test('on a phone the title of the strip stays whole beside what waits, on up to two lines, and the strip keeps its height', async (t) => {
+  const r = await rig(t, { items: { ask: choice() } });
+  await r.put(undefined, { title: 'Release 4.19 settings' });
+  for (const width of [390, 1280]) {
+    await r.put({ ask: choice() });
+    const page = await openPage(t, r, { width });
+    const title = page.getByRole('heading', { level: 1 }); await title.getByText('Release 4.19 settings').waitFor();
+    const height = () => page.locator('header').evaluate((e) => e.getBoundingClientRect().height);
+    const before = await height();
+    await r.put({ ask: { ...choice(), needs_you: true } }); await page.getByRole('button', { name: /waiting on you/ }).waitFor();
+    assert.ok(await title.evaluate((h) => h.scrollWidth <= h.clientWidth && h.scrollHeight <= h.clientHeight + 1 && h.clientHeight <= 2 * parseFloat(getComputedStyle(h).lineHeight) + 1), `whole at ${width} px`);
+    assert.equal(await height(), before, `the strip at ${width} px`);
+    assert.ok(await inside(page));
+  }
+});

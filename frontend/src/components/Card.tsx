@@ -33,7 +33,7 @@ function Frame({ title, mark, className, children }: Props) {
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
   const waits = useMarkAt(ref) === 'waiting' && mark;
-  return <Marked.Provider value={mark}><section className={cn(CARD, waits && 'border-warning ring-1 ring-warning', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark />}
+  return <Marked.Provider value={mark}><section className={cn(CARD, 'part-card', waits && 'border-warning ring-1 ring-warning', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark />}
     {title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}{children}
     {item?.sources && <Sources list={item.sources} />}
     {box && <div className="clear-both mt-2" data-ui>{box}</div>}</section></Marked.Provider>;

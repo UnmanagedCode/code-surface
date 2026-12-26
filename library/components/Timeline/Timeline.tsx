@@ -1,6 +1,8 @@
 import { Card, Inline, Md, needList, Part } from '@surface/kit';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
+// Each holds 'text' (also a number), 'flag' (true or false), 'any', { one: [words] }, [a list of one of these] or fields again.
+// There is no 'number': for what must be one, write 'any' and check it in `check`.
 export const fields = { events: [{ id: 'text', title: 'text', at: 'text', to: 'text', state: 'text', text: 'text' }] };
 
 const STATES = {

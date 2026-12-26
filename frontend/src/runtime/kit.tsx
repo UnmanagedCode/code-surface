@@ -16,7 +16,8 @@ import { useComment } from '@/components/CommentBox';
 import { PartMark } from '@/components/Mark';
 import { ID_RE } from '../../../shared/names.js';
 
-/** `<Draw kind data title />` draws another kind in place; `useLibrary(url, { styles, global })` loads a library from the web. */
+/** `<Draw kind data title />` draws another kind in place. A ready-made kind comes with your component only if `kind` is written there as a string, or you import it.
+ *  `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
 /** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.

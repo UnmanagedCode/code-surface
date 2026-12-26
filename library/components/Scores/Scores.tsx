@@ -1,6 +1,10 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Card, Inline, needList, Part, useAddress, useQueue, useSurface, useValues } from '@surface/kit';
+import { Button } from '@surface/ui';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
+// Each holds 'text' (also a number), 'flag' (true or false), 'any', { one: [words] }, [a list of one of these] or fields again.
+// There is no 'number': for what must be one, write 'any' and check it in `check`.
 export const fields = { max: 'text', criteria: [{ id: 'text', label: 'text', weight: 'text' }], options: [{ id: 'text', title: 'text', scores: 'any' }] };
 
 const isWhole = (v, from, to) => Number.isInteger(v) && v >= from && v <= to;
@@ -31,11 +35,35 @@ const CELL = 'p-1 text-left @4xl:table-cell @4xl:border-b';
 // Stays in view: at the top of a narrow card while the block of an option scrolls, at the left of a wide one while the criteria do.
 const STAYS = `${CELL} sticky top-0 z-2 border-b bg-card pt-2.5 @4xl:left-0`;
 
+/** What the box of a wide table hides: criteria before or after what it shows, and the empty scores among them. */
+function useHidden(box) {
+  const [hidden, set] = useState({ before: false, after: false, empty: [] });
+  const look = () => {
+    const el = box.current; if (!el) return;
+    const over = el.scrollWidth - el.clientWidth > 1;
+    // The names stay at the left, over what scrolls under them.
+    const from = over ? el.querySelector('tbody th').getBoundingClientRect().right : 0; const to = el.getBoundingClientRect().right;
+    const empty = over ? [...el.querySelectorAll('select[data-empty]')].filter((s) => { const b = s.getBoundingClientRect(); return b.left < from - 1 || b.right > to + 1; }).map((s) => s.ariaLabel) : [];
+    const next = { before: over && el.scrollLeft > 1, after: over && el.scrollWidth - el.clientWidth - el.scrollLeft > 1, empty };
+    set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+  };
+  useLayoutEffect(look);
+  useEffect(() => {
+    const sizes = new ResizeObserver(look);
+    for (const e of [box.current, box.current.firstElementChild]) sizes.observe(e);
+    return () => sizes.disconnect();
+  }, []);
+  return [hidden, look];
+}
+
 export default function Scores({ data, title }) {
   const at = useAddress(); const closed = useSurface((s) => s.finished);
   const { valueOf, enter } = useValues();
   const unsent = new Set(useQueue().entries.filter((e) => e.section === 'fields').map((e) => e.key));
   const { max, criteria, options } = data;
+  const box = useRef(null); const [hidden, look] = useHidden(box);
+  const scroll = (by) => { box.current.scrollLeft += by * box.current.clientWidth / 2; };
+  const goTo = (label) => { const e = [...box.current.querySelectorAll('select')].find((s) => s.ariaLabel === label); e.scrollIntoView({ block: 'nearest', inline: 'center' }); e.focus({ preventScroll: true }); };
   // What the data gives, for every read and change of a value: without it, what was sent does not show.
   const weightOf = (c) => ({ id: `${at}/${c.id}`, label: `Weight of ${c.label}`, start: c.weight ?? 1, upTo: 10 });
   const scoreOf = (o, c) => ({ id: `${at}/${o.id}/${c.id}`, label: `${o.title}, ${c.label}`, start: Object.hasOwn(o.scores ?? {}, c.id) ? o.scores[c.id] ?? undefined : undefined, upTo: max });
@@ -45,7 +73,7 @@ export default function Scores({ data, title }) {
     // What was picked stays in the list when the scale changes.
     const list = new Set([...(start === undefined ? [''] : []), ...Array.from({ length: upTo + 1 }, (_, i) => String(i)), value]);
     return <span className="inline-flex flex-col items-start">
-      <select aria-label={label} value={value} disabled={closed} onChange={(e) => enter(id, label, e.target.value, start)} className={`${SELECT} ${unsent.has(id) ? 'border-2 border-dashed border-warning' : 'border border-input'}`}>{[...list].map((v) => <option key={v} value={v}>{v || '–'}</option>)}</select>
+      <select aria-label={label} data-empty={value === '' && !closed ? '' : undefined} value={value} disabled={closed} onChange={(e) => enter(id, label, e.target.value, start)} className={`${SELECT} ${unsent.has(id) ? 'border-2 border-dashed border-warning' : 'border border-input'}`}>{[...list].map((v) => <option key={v} value={v}>{v || '–'}</option>)}</select>
       {unsent.has(id) && <span className="text-xs font-semibold text-foreground">Not sent</span>}
       {Number(value) > upTo && <span className="text-xs font-semibold text-destructive">Above {upTo}</span>}
     </span>;
@@ -61,9 +89,17 @@ export default function Scores({ data, title }) {
   // None is the highest while one of them has no total.
   const best = totals.includes(null) ? undefined : Math.max(...totals);
   return <Card title={title}><div className="@container">
+    {(hidden.before || hidden.after) && <div data-ui className="mb-1 flex flex-wrap items-center gap-2">
+      {hidden.before && <Button type="button" variant="outline" size="sm" onClick={() => scroll(-1)}>← More criteria</Button>}
+      {hidden.after && <Button type="button" variant="outline" size="sm" onClick={() => scroll(1)}>More criteria →</Button>}
+      {hidden.empty.length > 0 && <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 border-warning whitespace-normal" onClick={() => goTo(hidden.empty[0])}>
+        {hidden.empty.length === 1 ? 'Empty score' : `${hidden.empty.length} empty scores`} out of view: {hidden.empty[0]}</Button>}
+    </div>}
+    <div className="relative @4xl:-mx-2.5">
+    {hidden.after && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-3 w-8 bg-linear-to-l from-card to-transparent" />}
     {/* Room around the table for the marks, which stand outside their part and would be cut off.
         The scroll padding brings a focused select out from under the names. */}
-    <div className="@4xl:-mx-2.5 @4xl:scroll-pl-68 @4xl:overflow-x-auto @4xl:pt-2.5 @4xl:pr-2.5 @4xl:pb-1">
+    <div ref={box} onScroll={look} className="@4xl:scroll-pl-68 @4xl:overflow-x-auto @4xl:pt-2.5 @4xl:pr-2.5 @4xl:pb-1">
       <table className="block w-full @4xl:table @4xl:border-separate @4xl:border-spacing-0">
         <thead className="block @4xl:table-header-group"><tr className="block @4xl:table-row @4xl:align-bottom">
           {/* A weight changes every total, so a narrow card lists them above the weights. */}
@@ -89,6 +125,7 @@ export default function Scores({ data, title }) {
             <span className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere] @4xl:hidden">{c.label}</span>{pick(scoreOf(o, c))}</td>)}
         </tr>)}</tbody>
       </table>
+    </div>
     </div>
   </div></Card>;
 }

@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from 'react';
 import { Card, Inline, Md, needList, Part, useAddress, useSurface, useValues } from '@surface/kit';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
+// Each holds 'text' (also a number), 'flag' (true or false), 'any', { one: [words] }, [a list of one of these] or fields again.
+// There is no 'number': for what must be one, write 'any' and check it in `check`.
 export const fields = { lanes: [{ id: 'text', label: 'text' }], cards: [{ id: 'text', title: 'text', text: 'text', lane: 'text' }] };
 
 export function check(data) {

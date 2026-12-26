@@ -155,3 +155,21 @@ for (const width of [1024, 1280]) test(`at ${width} px the table keeps the names
     await at(page, label).focus(); assert.ok(await seen(at(page, label)), label); assert.ok(await seen(page.locator('main tbody [data-label="SQLite"]').getByText('SQLite')), `the name at ${label}`);
   }
 });
+
+test('a table wider than its place says that there is more, and names an empty score that is out of view and goes to it', async (t) => {
+  const criteria = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, label: `Criterion ${id}` }));
+  const full = Object.fromEntries(criteria.map((c) => [c.id, 3]));
+  const item = scores({ criteria, options: [{ id: 'sqlite', title: 'SQLite', scores: full }, { id: 'files', title: 'Files', scores: { ...full, f: null } }] });
+  const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, { width: 1000 });
+  const empty = at(page, 'Files, Criterion f'); const go = page.getByRole('button', { name: 'Empty score out of view: Files, Criterion f' });
+  const more = page.getByRole('button', { name: /More criteria →/ }); const back = page.getByRole('button', { name: /← More criteria/ });
+  await go.waitFor(); await more.waitFor(); assert.equal(await back.count(), 0); assert.equal(await seen(empty), false);
+  await go.click(); await go.waitFor({ state: 'detached' }); await back.waitFor();
+  assert.ok(await seen(empty)); assert.equal(await empty.evaluate((e) => e === document.activeElement), true);
+  await back.click(); await back.click(); await go.waitFor(); // scrolled back
+  await empty.selectOption('2'); await go.waitFor({ state: 'detached' }); await more.waitFor(); // given, so only the criteria are left to tell of
+  const quiet = (when) => until(`nothing said ${when}`, async () => await more.count() + await back.count() + await go.count() === 0);
+  await r.put({ x: scores() }); await quiet('of a table that fits');
+  await r.put({ x: item }); await more.waitFor();
+  await page.setViewportSize({ width: 390, height: 800 }); await quiet('on a phone');
+});

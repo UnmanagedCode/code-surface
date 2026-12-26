@@ -86,18 +86,22 @@ export function eachPart(name, item, visit) {
   walk(name, item);
 }
 /**
- * Address → content key, for an item, its parts and every other entry with an id in its data. It tells whether something was entered on
- * what is there now. The key of an item or part changes exactly when what is shown there may look different, and so does that of a table's row,
- * which holds the columns too. That of any other entry changes with the entry, not with what is beside it.
+ * Address → content key, for an item, its parts and the rows of its tables. A key changes exactly when what is shown there
+ * may look different, so it tells whether a decision was made on what is there now.
  */
 export function keysOf(name, item, components = {}) {
   const out = {};
-  for (const [ref, entry] of entriesOf(name, item.data)) out[ref] = hash([out[ref], entry, components]);
   eachPart(name, item, (ref, { kind, title = null, data = {} }) => {
     out[ref] = hash([kind, title, data, components]);
     if (kind === 'table' && Array.isArray(data.rows) && Array.isArray(data.columns)) for (const row of data.rows) if (isObject(row)) out[`${ref}/${row.id}`] = hash([title, data.columns, data.columns.map((c) => row[c?.id]), components]);
   });
   return out;
+}
+/** The same, and for every other entry with an id in the data a key that changes with that entry alone. It tells whether words are about what is there now. */
+export function entryKeysOf(name, item, components = {}) {
+  const out = {};
+  for (const [ref, entry] of entriesOf(name, item.data)) out[ref] = hash([out[ref], entry, components]);
+  return { ...out, ...keysOf(name, item, components) };
 }
 /** The titles in an item. ref → title. */
 export function titlesOf(name, item) {

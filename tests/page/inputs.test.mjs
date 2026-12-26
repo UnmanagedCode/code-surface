@@ -164,10 +164,32 @@ export default ({ data }) => data.cards.map((c) => <Part key={c.id} id={c.id} la
     assert.deepEqual([await lane.inputValue(), await pill.count()], ['Done', 1]);
     await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], `On "Login" (x/a)${MARKED}: first\n\n"Login" (x/a)${MARKED}: Done`);
   });
-  test('says that a value is unsent also when the entry changed and waits on the user', async (t) => {
+  const waiting = (page) => page.getByRole('button', { name: /^1 waiting on you/ });
+  test('says that a value is unsent also when the entry changed and waits on the user, who still sees the count', async (t) => {
     const { r, page, card, pill, lane } = await begin(t); await r.put({ x: { ...cards('two', 'one'), needs_you: ['a'] } }); await page.getByText('Login two').waitFor();
-    assert.deepEqual([await lane.inputValue(), await pill.count()], ['Done', 1]);
+    assert.deepEqual([await lane.inputValue(), await pill.count(), await waiting(page).count()], ['Done', 1, 1]);
     await page.send(); await card.getByText('Waiting on you').waitFor(); // it was entered before the conductor asked
+  });
+  test('does not hide that the item was asked about since', async (t) => {
+    const { r, page, pill } = await begin(t); await r.put({ x: { ...cards('one', 'two'), needs_you: true } }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await pill.count(), await waiting(page).count()], [1, 1]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); await pill.waitFor({ state: 'detached' }); assert.deepEqual([r.view().needs, await waiting(page).count()], [['x'], 1]);
+  });
+  for (const asks of [true, false]) test(`is said nowhere on the page once its entry is gone, only in the queue${asks ? ', and hides no question' : ''}`, async (t) => {
+    const { r } = await begin(t); const framed = LANES.replace('Part, useAddress', 'Card, Part, useAddress').replace('=> data.cards.map(', '=> <Card>{data.cards.map(').replace(/;$/, '}</Card>;');
+    await r.put({ x: cards('one', 'one') }, { components: { Lanes: framed } }); const page = await openPage(t, r); await page.getByLabel('Lane of Login').selectOption('Done'); await page.getByText('Not sent yet').first().waitFor();
+    const left = cards('one', 'two'); left.data.cards.shift(); await r.put({ x: { ...left, ...(asks ? { needs_you: true } : {}) } }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await page.getByText('Not sent yet').count(), await page.locator('main').getByText('Waiting on you').count(), await waiting(page).count()], asks ? [0, 1, 1] : [0, 0, 0]);
+    await page.getByRole('button', { name: '1 to send' }).waitFor();
+  });
+  test('a tick is not shown as made under a question that changed, and is refused', async (t) => {
+    const Ask = `import { Part, useAddress, useDraft } from '@surface/kit';
+const Row = ({ r }) => { const at = useAddress(); const [on, set] = useDraft('ticks', at); return <input type="checkbox" aria-label={r.name} checked={!!on} onChange={() => set(on ? null : { ref: at, label: r.name })} />; };
+export default ({ data }) => <>{data.prompt}{data.rows.map((r) => <Part key={r.id} id={r.id} label={r.name}><Row r={r} /></Part>)}</>;`;
+    const ask = (prompt) => ({ kind: 'ask', data: { prompt, rows: [{ id: 'logs', name: 'Logs' }] } });
+    const r = await rig(t); await r.put({ x: ask('KEEP?') }, { components: { Ask } }); const page = await openPage(t, r); const tick = page.getByLabel('Logs', { exact: true }); await tick.check();
+    await r.put({ x: ask('DELETE?') }); await page.getByText('DELETE?').waitFor(); assert.equal(await tick.isChecked(), false);
+    await page.send(); await page.getByRole('alert').getByText('Nothing was sent').waitFor(); assert.deepEqual(r.cc.prompts(), []);
   });
 });
 

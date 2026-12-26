@@ -4,8 +4,10 @@ import { useRef, useSyncExternalStore } from 'react';
 export type Keys = Record<string, string>;
 export type ItemState = {
   kind: string; title?: string; data: Record<string, any>;
-  /** Address → content key, for the item and each entry with an id in its data. */
+  /** Address → content key, for the item, its parts and its tables' rows. */
   keys: Keys;
+  /** The same, and for every other entry with an id in its data. */
+  entries: Keys;
   components: Record<string, string>;
   /** A file it names is not there yet. */
   waiting?: string;

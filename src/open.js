@@ -1,5 +1,5 @@
 // What is open on a surface: its questions, the plans that can be decided, and what the conductor marked as waiting on the user.
-import { keysOf, markedOf, questionsOf } from './items.js';
+import { entryKeysOf, keysOf, markedOf, questionsOf } from './items.js';
 import { questionIndex } from './message.js';
 
 export const DECIDED = { approve: 'You approved this plan.', reject: 'You sent this plan back.' };
@@ -9,9 +9,11 @@ export const isPlan = (ev) => ev.kind === 'plan_request';
 export const pending = (row, ask) => (row?.awaitingUserSource === 'tool' && ask && (row.awaitingUser === 'plan') === isPlan(ask) ? ask : null);
 
 export function createOpen({ store, tracked, finished }) {
-  /** Address → content key, of everything the surface shows now. */
-  const allKeys = (s) => { const { items } = store.read(s); return Object.assign({}, ...Object.entries(items).map(([n, i]) => keysNow(s, n, i))); };
   const keysNow = (s, name, item) => (item.waiting ? {} : keysOf(name, item, store.record(s, name).components));
+  const entriesNow = (s, name, item) => (item.waiting ? {} : entryKeysOf(name, item, store.record(s, name).components));
+  const all = (now) => (s) => Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => now(s, n, i)));
+  /** Address → content key, of everything the surface shows now: what decisions go by, and what words go by. */
+  const allKeys = all(keysNow); const allEntries = all(entriesNow);
   /** Why the plan cannot be decided from here, and what to do about it; or null. */
   function planProblem(st, keys, row, ask, { toolUseId, item }) {
     const p = st.plan;
@@ -36,5 +38,5 @@ export function createOpen({ store, tracked, finished }) {
     return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
   }
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
-  return { allKeys, keysNow, planProblem, questions, marked, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, needs, isShown };
 }

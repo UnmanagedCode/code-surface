@@ -28,9 +28,8 @@ const has = (list: At[], e: At) => list.some((x) => same(x, e));
 /** Everything that a Send without a choice would carry: the message first, then in the order of the sections. */
 export function queued(): Entry[] {
   const { items, refusals, finished } = getState(); const p = drafts.pending();
-  const keys = Object.assign({}, ...Object.values(items).map((i) => i.keys));
   const entry = (section: At['section'], d: any, label: string, says: string): Entry => ({
-    section, key: d.key, rev: d.rev, ref: d.ref, label, says, old: isOld(d, keys),
+    section, key: d.key, rev: d.rev, ref: d.ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
     held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })),
     edit: (words) => {
       if (finished || section === 'answers' || section === 'ticks') return;

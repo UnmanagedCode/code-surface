@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
 import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { isForNow } from './entries';
+import { isForNow, isShown, type Draft } from './entries';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
 /** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
@@ -113,21 +113,23 @@ function newsOf(ref: string): News | null {
   if (was?.[ref] !== undefined) return 'changed';
   return ref === name || was?.[parent(ref)] !== undefined ? 'new' : null;
 }
-/** Whether something on this element or in it was entered and not sent. What lies there from an earlier version answers nothing, so it does not
- *  count; but a value of `useValues`, which has a `start`, still shows in place of the data. */
-function isUnsent(ref: string): boolean {
+/** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
+function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
   const all = drafts.pending();
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && (d.start !== undefined || isForNow(section, d as any))));
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
-/** A plan waits until it is decided, whatever was noted on it. */
+/** Whether this waits and nothing that was entered answers it: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
+const isAsked = (ref: string) => { const { needs, plans } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, isForNow)); };
+/** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
+const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {
-  const { needs, plans, finished } = getState();
-  if (!finished && !plans[ref] && isUnsent(ref)) return 'unsent';
-  return needs.includes(ref) ? 'waiting' : newsOf(ref);
+  const { plans, finished } = getState();
+  if (isAsked(ref)) return isValueAt(ref) ? 'unsent' : 'waiting';
+  return !finished && !plans[ref] && hasDraft(ref, isShown) ? 'unsent' : newsOf(ref);
 }
 /** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState(); const waiting = needs.filter((r) => markOf(r) === 'waiting'); const waits = new Set(waiting.map(itemOf));
+  const { needs, order } = getState(); const waiting = needs.filter(isAsked); const waits = new Set(waiting.map(itemOf));
   return { waiting, changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 

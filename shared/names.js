@@ -15,18 +15,22 @@ export const taken = (name, others) => [...BUILT_IN, ...others].find((n) => n.to
 
 /** The item that an address such as `risks/lock` lies in, or a comment on words in it, `risks#lock`. */
 export const itemOf = (ref) => String(ref).split(/[/#]/)[0];
+const around = (ref) => ref.slice(0, Math.max(0, ref.lastIndexOf('/')));
+/** An address, or the nearest one around it, that has a key; '' for none. */
+const nearest = (keys, ref) => { let at = String(ref); while (at && !Object.hasOwn(keys ?? {}, at)) at = around(at); return at; };
 /** The content key of the element at an address, or of the nearest one around it that has a key (`keysOf`, src/items.js). */
-export function keyAt(keys, ref) {
-  for (let at = String(ref); at; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) if (Object.hasOwn(keys ?? {}, at)) return keys[at];
-  return undefined;
+export const keyAt = (keys, ref) => { const at = nearest(keys, ref); return at ? keys[at] : undefined; };
+/** The entries that an address names, with their keys in `entries`: the nearest one at or around it first, then for each id beyond that the entry of
+ *  this id beside it or further out. So `scores/sqlite/speed` names the option `scores/sqlite` and the criterion `scores/speed`. */
+export function namedBy(entries, ref) {
+  const at = nearest(entries, ref); const out = at ? { [at]: entries[at] } : {};
+  for (const id of at ? String(ref).slice(at.length + 1).split('/') : []) {
+    for (let from = around(at); id && from; from = around(from)) if (Object.hasOwn(entries, `${from}/${id}`)) { out[`${from}/${id}`] = entries[`${from}/${id}`]; break; }
+  }
+  return out;
 }
-/** Whether what was entered at an address, with the content key `seen`, was entered on what is there now. The key of anything around it does
- *  as well: while that is the same, so is all that lies in it. */
-export function isAsSeen(keys, ref, seen) {
-  if (seen === keyAt(keys, ref)) return true;
-  const up = String(ref).lastIndexOf('/');
-  return up > 0 && isAsSeen(keys, String(ref).slice(0, up), seen);
-}
+/** Whether words were written about something that has changed or gone since: an entry that their address named (`about`), or in a draft without that, the element. */
+export const isOutdated = (d, { keys, entries }) => (d.about ? Object.entries(d.about).some(([at, key]) => entries[at] !== key) : !!d.seen && d.seen !== keyAt(keys, d.ref));
 /** `[address, entry]` of each entry with an id in a list of the data, at any depth: its address is that of the entry around it, or `ref`, plus its id.
  *  Two lists may use the same id: then an address comes twice. The order of the keys in an object makes no difference. */
 export function entriesOf(ref, data) {

@@ -123,20 +123,40 @@ test('words go out marked when what they were written about has changed or gone,
   assert.equal(r.said('q'), null, 'the new question is not answered by it');
 });
 
-test('words on an entry of a list, at any depth, are marked when that entry changed, not when another did; with no entry at their address, when anything around it did', async (t) => {
-  const Own = 'export default () => null;';
-  const own = (patch = {}) => ({ kind: 'own', data: { criteria: [{ id: 'speed', weight: patch.weight ?? 1 }], options: [{ id: 'sqlite', scores: { speed: patch.sqlite ?? 1 } }, { id: 'files', scores: { speed: patch.files ?? 1 } }], groups: [{ id: 'g', cards: [{ id: 'one', text: patch.one ?? '' }, { id: 'two', text: patch.two ?? '' }] }] } });
-  const REFS = ['x/speed', 'x/sqlite', 'x/sqlite/speed', 'x/files', 'x/g', 'x/g/one', 'x/g/two', 'x/n12', 'x'];
-  const r = await rig(t); await r.put({ x: own() }, { components: { Own } });
-  for (const [patch, changed] of [[{}, []], [{ weight: 2 }, ['x/speed']], [{ sqlite: 2 }, ['x/sqlite', 'x/sqlite/speed']], [{ one: 'new' }, ['x/g', 'x/g/one']]]) {
-    await r.put({ x: own() }); const comments = REFS.map((ref) => ({ ref, label: ref, text: 'hm', seen: r.key(ref) })); await r.put({ x: own(patch) });
+const OWN = { components: { Own: 'export default () => null;' } };
+test('words are marked when an entry that their address names changed, not when another did; with no entry there, when anything around it did', async (t) => {
+  const own = (patch = {}) => ({ kind: 'own', data: { max: patch.max ?? 5, criteria: [{ id: 'speed', label: patch.speed ?? 'Speed' }, { id: 'cost', label: 'Cost' }], options: [{ id: 'sqlite', scores: { speed: patch.sqlite ?? 1 } }, { id: 'files', scores: {} }], groups: [{ id: 'g', cards: [{ id: 'one', text: patch.one ?? '' }, { id: 'two', text: '' }] }] } });
+  const REFS = ['x/speed', 'x/cost', 'x/sqlite', 'x/sqlite/speed', 'x/sqlite/cost', 'x/files/speed', 'x/g', 'x/g/one', 'x/g/two', 'x/n12', 'x'];
+  const r = await rig(t); await r.put({ x: own() }, OWN);
+  for (const [patch, changed] of [[{}, []], [{ max: 9 }, []], [{ speed: 'Cost of failure' }, ['x/speed', 'x/sqlite/speed', 'x/files/speed']], [{ sqlite: 2 }, ['x/sqlite', 'x/sqlite/speed', 'x/sqlite/cost']], [{ one: 'new' }, ['x/g', 'x/g/one']]]) {
+    await r.put({ x: own() }); const comments = REFS.map((ref) => ({ ref, label: ref, text: 'hm', ...r.words(ref) })); await r.put({ x: own(patch) });
     assert.equal((await r.submit({ comments })).ok, true);
     const marked = r.cc.prompts().at(-1).split('\n').filter((l) => l.includes(MARKED)).map((l) => l.match(/\((.+?)\)/)[1]);
-    assert.deepEqual(marked, [...changed, ...(changed.length ? ['x/n12', 'x'] : [])], JSON.stringify(patch));
+    assert.deepEqual(marked, [...changed, ...(Object.keys(patch).length ? ['x/n12', 'x'] : [])], JSON.stringify(patch));
   }
 });
 
-test('a draft that carries the key of what lies around its entry holds as long as nothing in that changed', async (t) => {
+test('a tick in a list of an own component is refused when anything around it changed: a title, a prompt, a scale, another entry', async (t) => {
+  const list = (v = {}) => ({ kind: 'own', title: v.title ?? 'Keep these', data: { prompt: v.prompt ?? 'Keep?', max: v.max ?? 10, rows: [{ id: 'logs', name: 'Logs' }, { id: 'b', name: v.beside ?? 'B' }], questions: [{ id: 'q1', prompt: v.inner ?? 'Keep?', options: [{ id: 'logs' }] }] } });
+  const page = (title) => ({ kind: 'page', data: { parts: [{ id: 'p', title, kind: 'own', data: { rows: [{ id: 'logs' }] } }] } });
+  const r = await rig(t);
+  for (const [ref, was, is] of [['x/logs', list(), list({ title: 'Delete these' })], ['x/logs', list(), list({ prompt: 'Delete?' })], ['x/logs', list(), list({ max: 5 })], ['x/logs', list(), list({ beside: 'C' })], ['x/q1/logs', list(), list({ inner: 'Delete?' })], ['x/p/logs', page('Keep'), page('Delete')]]) {
+    await r.put({ x: was }, OWN); const ticks = [{ ref, label: 'logs', seen: r.key(ref) }]; await r.put({ x: is });
+    assert.equal((await r.submit({ ticks })).code, 'STALE', JSON.stringify(is)); assert.deepEqual(r.cc.prompts(), []);
+  }
+  await r.put({ x: list() }); assert.equal((await r.submit({ ticks: [{ ref: 'x/logs', label: 'logs' }] })).ok, true);
+});
+
+test('words written before the conductor asked do not settle what it asked, though their own entry is the same', async (t) => {
+  const board = (extra, ask) => ({ kind: 'own', ...(ask ? { needs_you: ask } : {}), data: { cards: [{ id: 'a' }, ...extra], groups: [{ id: 'g', say: extra.length ? 'Ok?' : '', cards: [{ id: 'one' }] }] } });
+  for (const [ref, ask, at] of [['x/a', true, 'x'], ['x/g/one', ['g'], 'x/g']]) {
+    const r = await rig(t); await r.put({ x: board([]) }, OWN); const c = { ref, label: 'A', text: 'hm', ...r.words(ref) }; await r.put({ x: board([{ id: 'c' }], ask) });
+    await r.submit({ comments: [c] }); assert.deepEqual([r.cc.prompts(), r.view().needs], [[`On "A" (${ref}): hm`], [at]]);
+    await r.submit({ comments: [{ ...c, ...r.words(ref) }] }); assert.deepEqual(r.view().needs, []);
+  }
+});
+
+test('words that name no entries, as in a draft from before those had keys, hold as long as nothing around them changed', async (t) => {
   const steps = (two) => ({ kind: 'plan', data: { items: [{ id: 'one', title: 'One' }, { id: 'two', title: two }] } });
   const r = await rig(t, { items: { x: steps('Two') } }); const c = { ref: 'x/one', label: 'One', text: 'hm', seen: r.key('x') };
   await r.submit({ comments: [c] }); await r.put({ x: steps('Three') }); await r.submit({ comments: [c] });

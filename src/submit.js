@@ -1,5 +1,5 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
-import { isAsSeen, itemOf, keyAt } from '../shared/names.js';
+import { isOutdated, itemOf, keyAt } from '../shared/names.js';
 import { isObject, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
@@ -10,13 +10,13 @@ const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')
 
 /** `session(sid)`: the row of a live session, read afresh. */
 export function createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh }) {
-  const { allKeys, planProblem, questions, marked } = open;
+  const { allKeys, allEntries, planProblem, questions, marked } = open;
   return async function submit(s, sid, body) {
     const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
     const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
     const [picks, ticks] = ['answers', 'ticks'].map(fresh);
-    const comments = fresh('comments').map((d) => ({ ...d, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, value: str(d.value) }));
+    const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
     const text = gone.has(body.textRev) ? '' : str(body.text);
     if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
       if ([body.textRev, ...['answers', 'ticks', 'comments', 'fields'].flatMap((k) => (body[k] ?? []).map((d) => d?.rev))].some((rev) => gone.has(rev))) return { ok: true, repeated: true };
@@ -37,10 +37,10 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
     // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
-    const same = (d) => !!d.seen && isAsSeen(keys, d.ref, d.seen);
+    const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
     const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
     if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
-    for (const d of [...comments, ...fields]) d.changed = !!d.seen && !same(d);
+    const shown = { keys, entries: allEntries(s) }; for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
 
     const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,
       labels: x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id)).map((o) => o.label),
@@ -54,7 +54,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
     // What is sent settles the marks it is about, if it was entered on what the conductor sent last: what a file changed since makes no difference.
-    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)].filter((d) => !d.changed || d.itemAt === store.record(s, itemOf(d.ref))?.at).map((d) => d.ref).concat(plan ? plan.item : []);
+    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)].filter((d) => !d.seen || same(d) || d.itemAt === store.record(s, itemOf(d.ref))?.at).map((d) => d.ref).concat(plan ? plan.item : []);
     const settled = marked(s).filter(({ ref }) => about.some((a) => `${a}/`.startsWith(`${ref}/`)));
 
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';

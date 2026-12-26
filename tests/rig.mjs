@@ -8,7 +8,7 @@ import { after } from 'node:test';
 import { WebSocketServer } from 'ws';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../server.js';
-import { itemOf, keyAt } from '../shared/names.js';
+import { itemOf, keyAt, namedBy } from '../shared/names.js';
 import { createWorkshop } from '../src/workshop/index.js';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -173,6 +173,8 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   };
   /** The content key of an address, as a page has it that shows the newest version. */
   r.key = (ref) => keyAt(r.view().items[itemOf(ref)]?.keys, ref);
+  /** What a page puts on words that are entered at an address now. */
+  r.words = (ref) => ({ seen: r.key(ref), about: namedBy(r.view().items[itemOf(ref)]?.entries ?? {}, ref), itemAt: r.view().sentAt[itemOf(ref)] });
   /** Sends as a page does that shows everything in its newest version, unless a draft says otherwise with `seen`, or the plan with `key`. */
   r.submit = (body) => r.post('submit', { ...body, ...(body.plan ? { plan: { key: r.key(body.plan.item), ...body.plan } } : {}),
     ...Object.fromEntries(['answers', 'ticks', 'comments', 'fields'].filter((k) => Array.isArray(body[k])).map((k) => [k, body[k].map((d) => (d?.ref ? { seen: r.key(d.ref), ...d } : d))])) });

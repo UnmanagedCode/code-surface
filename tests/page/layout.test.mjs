@@ -198,3 +198,24 @@ test('on a phone the title of the strip stays whole beside what waits, on up to 
     assert.ok(await inside(page));
   }
 });
+
+test('in a card, what an agent gives a side margin stays inside, a badge keeps its width, and no two comment buttons stand side by side', async (t) => {
+  const Own = `import { Card } from '@surface/kit';
+export default function Own({ title }) { return <Card title={title}><span className="inline-block" data-t="badge">new</span><div className="inline-block" data-t="tag">tag</div>
+  <ul className="ml-6"><li>one</li></ul><div style={{ marginLeft: 24 }}>two</div><div className="grid" data-t="grid"><span>three</span></div></Card>; }`;
+  const r = await rig(t); await r.put({ plain: { kind: 'own' }, titled: { kind: 'own', title: 'Titled' }, idea: { kind: 'idea', data: { pitch: 'A small tool.', sections: [{ id: 's', title: 'Why', text: 'Because.' }] } }, time: { kind: 'timeline', data: { events: [{ id: 'e', title: 'Deployed', at: '2026-03-02' }] } } }, { components: { Own } });
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width });
+    for (const name of ['plain', 'titled', 'idea', 'time']) await page.locator(`section[data-ref=${name}]`).waitFor();
+    for (const name of ['plain', 'titled']) {
+      const card = page.locator(`section[data-ref=${name}]`); await card.locator('ul').waitFor();
+      const { right, badge, tag, out, below } = await card.evaluate((c) => { const box = (e) => e.getBoundingClientRect(); return { right: box(c).right, badge: box(c.querySelector('[data-t=badge]')).width, tag: box(c.querySelector('[data-t=tag]')).width,
+        out: [...c.querySelectorAll('ul, div')].filter((e) => box(e).right > box(c).right).length, below: box(c.querySelector('[data-t=grid]')).top >= box(c.querySelector('.comment-btn')).bottom }; });
+      assert.equal(out, 0, `${name} at ${width} px: nothing past ${right}`); assert.ok(badge < 100 && tag < 100 && below, `${name} at ${width} px: ${badge} and ${tag} px`);
+    }
+    for (const name of ['idea', 'time']) {
+      const [a, b] = await page.locator(`section[data-ref=${name}] .comment-btn`).evaluateAll((l) => l.slice(0, 2).map((e) => e.getBoundingClientRect()).map((x) => ({ top: x.top, bottom: x.bottom })));
+      assert.ok(b.top >= a.bottom, `${name} at ${width} px`);
+    }
+  }
+});

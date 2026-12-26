@@ -62,9 +62,8 @@
   /* Not `anywhere`: that lets a table column or a flex row squeeze a word down to one letter per line. */
   .part { overflow-wrap: break-word; position: relative; }
   .part::after { content: ''; display: block; clear: both; }
-  /* In a `Card`: a grid, a flex row, a table or a query container does not flow around the float: the browser squeezes it beside it. At full width
-     it does not fit there and goes below, while words in an ordinary block still run around the button. A width of its own wins. */
-  .part-card:not(.flex, .inline-flex, .grid) > .comment-btn ~ :where(div, ul, ol, table):not(.absolute, .fixed) { width: 100%; }
+  /* In a `Card`, a block goes below the float, so that a grid or a table is not squeezed beside it. Text (`.md`) still runs around the button. */
+  .part-card > .comment-btn ~ :where(div, ul, ol, table):not(.md) { clear: right; }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
   .comment-btn.on { @apply text-primary opacity-100; }

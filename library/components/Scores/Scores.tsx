@@ -32,19 +32,22 @@ export function check(data) {
 const SELECT = 'h-9 min-w-16 scroll-mt-40 rounded-md bg-background px-2 text-base font-normal shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50 md:text-sm dark:bg-input/30';
 // A narrow card shows one block per option, a wide one a table: rows of options, columns of criteria.
 const CELL = 'p-1 text-left @4xl:table-cell @4xl:border-b';
-// Stays in view: at the top of a narrow card while the block of an option scrolls, at the left of a wide one while the criteria do.
-const STAYS = `${CELL} sticky top-0 z-2 border-b bg-card pt-2.5 @4xl:left-0`;
+// Stays in view: at the top of a narrow card while the block of an option scrolls; with a `left`, in a wide one while the criteria do.
+const STAYS = `${CELL} sticky top-0 z-2 border-b bg-card pt-2.5`;
+// The total stays beside the names: their column is as wide as this says, the width of a name and the room around it.
+const BESIDE = '@4xl:left-51.5';
 
+const ARROW = 'aria-disabled:cursor-default aria-disabled:opacity-50';
 /** What the box of a wide table hides: criteria before or after what it shows, and the empty scores among them. */
 function useHidden(box) {
-  const [hidden, set] = useState({ before: false, after: false, empty: [] });
+  const [hidden, set] = useState({ over: false, before: false, after: false, empty: [] });
   const look = () => {
     const el = box.current; if (!el) return;
     const over = el.scrollWidth - el.clientWidth > 1;
-    // The names stay at the left, over what scrolls under them.
-    const from = over ? el.querySelector('tbody th').getBoundingClientRect().right : 0; const to = el.getBoundingClientRect().right;
+    // The names and totals stay at the left, over what scrolls under them.
+    const from = over ? el.querySelector('tbody td').getBoundingClientRect().right : 0; const to = el.getBoundingClientRect().right;
     const empty = over ? [...el.querySelectorAll('select[data-empty]')].filter((s) => { const b = s.getBoundingClientRect(); return b.left < from - 1 || b.right > to + 1; }).map((s) => s.ariaLabel) : [];
-    const next = { before: over && el.scrollLeft > 1, after: over && el.scrollWidth - el.clientWidth - el.scrollLeft > 1, empty };
+    const next = { over, before: over && el.scrollLeft > 1, after: over && el.scrollWidth - el.clientWidth - el.scrollLeft > 1, empty };
     set((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
   };
   useLayoutEffect(look);
@@ -89,9 +92,10 @@ export default function Scores({ data, title }) {
   // None is the highest while one of them has no total.
   const best = totals.includes(null) ? undefined : Math.max(...totals);
   return <Card title={title}><div className="@container">
-    {(hidden.before || hidden.after) && <div data-ui className="mb-1 flex flex-wrap items-center gap-2">
-      {hidden.before && <Button type="button" variant="outline" size="sm" onClick={() => scroll(-1)}>← More criteria</Button>}
-      {hidden.after && <Button type="button" variant="outline" size="sm" onClick={() => scroll(1)}>More criteria →</Button>}
+    {/* Both arrows stay where they are: a second press meets the same one, and the focus stays on it. */}
+    {hidden.over && <div data-ui className="mb-1 flex flex-wrap items-center gap-2">
+      <Button type="button" variant="outline" size="sm" className={ARROW} aria-disabled={!hidden.before} onClick={() => scroll(-1)}>← More criteria</Button>
+      <Button type="button" variant="outline" size="sm" className={ARROW} aria-disabled={!hidden.after} onClick={() => scroll(1)}>More criteria →</Button>
       {hidden.empty.length > 0 && <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 border-warning whitespace-normal" onClick={() => goTo(hidden.empty[0])}>
         {hidden.empty.length === 1 ? 'Empty score' : `${hidden.empty.length} empty scores`} out of view: {hidden.empty[0]}</Button>}
     </div>}
@@ -99,15 +103,15 @@ export default function Scores({ data, title }) {
     {hidden.after && <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 z-3 w-8 bg-linear-to-l from-card to-transparent" />}
     {/* Room around the table for the marks, which stand outside their part and would be cut off.
         The scroll padding brings a focused select out from under the names. */}
-    <div ref={box} onScroll={look} className="@4xl:scroll-pl-68 @4xl:overflow-x-auto @4xl:pt-2.5 @4xl:pr-2.5 @4xl:pb-1">
+    <div ref={box} onScroll={look} className="@4xl:scroll-pl-76 @4xl:overflow-x-auto @4xl:pt-2.5 @4xl:pr-2.5 @4xl:pb-1">
       <table className="block w-full @4xl:table @4xl:border-separate @4xl:border-spacing-0">
         <thead className="block @4xl:table-header-group"><tr className="block @4xl:table-row @4xl:align-bottom">
           {/* A weight changes every total, so a narrow card lists them above the weights. */}
-          <th className={`${STAYS} block`}><span className="block max-h-32 overflow-y-auto text-sm font-normal @4xl:hidden">
+          <th className={`${STAYS} block @4xl:left-0`}><span className="block max-h-32 overflow-y-auto text-sm font-normal @4xl:hidden">
             <span className="mr-3 text-muted-foreground">Totals out of {max}</span>
             {options.map((o, i) => <span key={o.id} className="mr-3 inline-flex max-w-full gap-1 align-bottom"><span className="max-w-32 truncate"><Inline text={o.title} /></span><strong>{totals[i] ?? '–'}</strong></span>)}
           </span></th>
-          <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
+          <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap @4xl:sticky @4xl:z-2 @4xl:bg-card ${BESIDE}`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
           {criteria.map((c, i) => <th key={c.id} scope="col" className={`${CELL} block`}><Part id={c.id} label={c.label} className="p-2 @4xl:max-w-52 @4xl:min-w-48">
             {c.label}
             <span className="mt-1 flex items-start gap-1.5 text-xs font-normal whitespace-nowrap text-muted-foreground"><span className="leading-9">Weight</span> {pick(weightOf(c))} <span className="leading-9">{sum ? `${Math.round(weights[i] / sum * 100)}%` : '–'}</span></span>
@@ -115,8 +119,8 @@ export default function Scores({ data, title }) {
         </tr></thead>
         {/* An open comment box would fill a narrow screen if it stayed at the top: then the total stays alone, in a row of its own with the name. */}
         <tbody className="block @4xl:table-row-group">{options.map((o, i) => <tr key={o.id} className="group mt-4 flex flex-wrap @4xl:table-row">
-          <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="p-2 @4xl:max-w-60 @4xl:min-w-40"><Inline text={o.title} /></Part></th>
-          <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:static @4xl:text-left`}>
+          <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="p-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
+          <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${BESIDE}`}>
             <span className="float-left hidden max-w-3/5 truncate font-semibold @max-4xl:group-has-[textarea]:block"><Inline text={o.title} /></span>
             <strong className="text-lg">{totals[i] ?? '–'}</strong>
             <span className="block text-xs text-muted-foreground @4xl:hidden">out of {max}</span>

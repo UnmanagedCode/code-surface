@@ -16,7 +16,7 @@ import { useComment } from '@/components/CommentBox';
 import { PartMark } from '@/components/Mark';
 import { ID_RE } from '../../../shared/names.js';
 
-/** `<Draw kind data title />` draws another kind in place. A ready-made kind comes with your component only if `kind` is written there as a string, or you import it.
+/** `<Draw kind data title />` draws another kind in place. A built-in one written there as a string comes along; for a computed `kind`, import what it may name, such as `import '@surface/components/Form'`.
  *  `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 

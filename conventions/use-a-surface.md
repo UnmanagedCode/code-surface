@@ -84,7 +84,7 @@ export default function Verdict({ data }) {
 - `@surface/ui` holds shadcn/ui components in the page's look. `search_library` with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source it shows is yours to change: send your version in `components`, under its name, or another if that is taken.
 - Draw an icon as an inline `<svg>`.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
-- Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there:
+- Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there. For lines and bars use the kind `chart`; this is for thousands of points:
 
 ```tsx
 import { useEffect, useRef } from 'react';

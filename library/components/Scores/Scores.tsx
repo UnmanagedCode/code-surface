@@ -36,6 +36,8 @@ const CELL = 'p-1 text-left @4xl:table-cell @4xl:border-b';
 const STAYS = `${CELL} sticky top-0 z-2 border-b bg-card pt-2.5`;
 // The total stays beside the names: their column is as wide as this says, the width of a name and the room around it.
 const BESIDE = '@4xl:left-51.5';
+// While criteria are scrolled under the total, a line marks the edge where they are cut off.
+const CUT = '@4xl:after:pointer-events-none @4xl:after:absolute @4xl:after:inset-y-0 @4xl:after:left-full @4xl:after:w-px @4xl:after:bg-muted-foreground/50';
 
 const ARROW = 'aria-disabled:cursor-default aria-disabled:opacity-50';
 /** What the box of a wide table hides: criteria before or after what it shows, and the empty scores among them. */
@@ -67,6 +69,7 @@ export default function Scores({ data, title }) {
   const box = useRef(null); const [hidden, look] = useHidden(box);
   const scroll = (by) => { box.current.scrollLeft += by * box.current.clientWidth / 2; };
   const goTo = (label) => { const e = [...box.current.querySelectorAll('select')].find((s) => s.ariaLabel === label); e.scrollIntoView({ block: 'nearest', inline: 'center' }); e.focus({ preventScroll: true }); };
+  const beside = `${BESIDE} ${hidden.before ? CUT : ''}`;
   // What the data gives, for every read and change of a value: without it, what was sent does not show.
   const weightOf = (c) => ({ id: `${at}/${c.id}`, label: `Weight of ${c.label}`, start: c.weight ?? 1, upTo: 10 });
   const scoreOf = (o, c) => ({ id: `${at}/${o.id}/${c.id}`, label: `${o.title}, ${c.label}`, start: Object.hasOwn(o.scores ?? {}, c.id) ? o.scores[c.id] ?? undefined : undefined, upTo: max });
@@ -111,7 +114,7 @@ export default function Scores({ data, title }) {
             <span className="mr-3 text-muted-foreground">Totals out of {max}</span>
             {options.map((o, i) => <span key={o.id} className="mr-3 inline-flex max-w-full gap-1 align-bottom"><span className="max-w-32 truncate"><Inline text={o.title} /></span><strong>{totals[i] ?? '–'}</strong></span>)}
           </span></th>
-          <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap @4xl:sticky @4xl:z-2 @4xl:bg-card ${BESIDE}`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
+          <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap @4xl:sticky @4xl:z-2 @4xl:bg-card ${beside}`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
           {criteria.map((c, i) => <th key={c.id} scope="col" className={`${CELL} block`}><Part id={c.id} label={c.label} className="p-2 @4xl:max-w-52 @4xl:min-w-48">
             {c.label}
             <span className="mt-1 flex items-start gap-1.5 text-xs font-normal whitespace-nowrap text-muted-foreground"><span className="leading-9">Weight</span> {pick(weightOf(c))} <span className="leading-9">{sum ? `${Math.round(weights[i] / sum * 100)}%` : '–'}</span></span>
@@ -120,7 +123,7 @@ export default function Scores({ data, title }) {
         {/* An open comment box would fill a narrow screen if it stayed at the top: then the total stays alone, in a row of its own with the name. */}
         <tbody className="block @4xl:table-row-group">{options.map((o, i) => <tr key={o.id} className="group mt-4 flex flex-wrap @4xl:table-row">
           <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="p-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
-          <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${BESIDE}`}>
+          <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${beside}`}>
             <span className="float-left hidden max-w-3/5 truncate font-semibold @max-4xl:group-has-[textarea]:block"><Inline text={o.title} /></span>
             <strong className="text-lg">{totals[i] ?? '–'}</strong>
             <span className="block text-xs text-muted-foreground @4xl:hidden">out of {max}</span>

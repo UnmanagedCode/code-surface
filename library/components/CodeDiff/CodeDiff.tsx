@@ -93,12 +93,16 @@ function folded(all, kept) {
 
 const isOld = (r) => r.sign === '-';
 const labelOf = (name, r) => `${name && `${name}, `}${isOld(r) ? 'old line' : 'line'} ${isOld(r) ? r.old : r.new}${r.text.trim() && `: ${r.text.trim().slice(0, 80)}`}`;
-/** What makes a line this one in any version, or undefined if its text is on another line of that side too. A diff shows only some of the
- *  unchanged lines, so there may be more like it: such a line is the same only with the same number in the old file. */
-function holdsOf(rows, address, whole) {
-  const count = { true: new Map(), false: new Map() }; const add = (side, r) => count[side].set(r.text, (count[side].get(r.text) ?? 0) + 1);
-  for (const r of rows) { if (r.sign !== '+') add(true, r); if (!isOld(r)) add(false, r); }
-  return (r) => (count[isOld(r)].get(r.text) > 1 ? undefined : JSON.stringify([address, ...(whole ? [isOld(r)] : [r.sign, r.sign === ' ' && r.old]), r.text]));
+/** `{id, holds}` of a line: what makes it this one in any version. Nothing does if its text is on another line of that side too. A removed line, and in a
+ *  diff an unchanged one, has the same number in the old file. An added one, and any line of two whole texts, has the same line before or after it. */
+function sameAs(rows, address, whole) {
+  const sideOf = (r) => (isOld(r) ? 'old' : 'new'); const texts = { old: new Map(), new: new Map() }; const count = { old: new Map(), new: new Map() };
+  for (const r of rows) for (const side of ['old', 'new']) if (r[side]) { texts[side].set(r[side], r.text); count[side].set(r.text, (count[side].get(r.text) ?? 0) + 1); }
+  return (r) => {
+    const side = sideOf(r); if (count[side].get(r.text) > 1) return { id: r.id };
+    const id = JSON.stringify([address, whole ? side : r.sign, (isOld(r) || (!whole && r.sign === ' ')) && r.old, r.text]);
+    return { id, holds: !whole && r.sign !== '+' ? [id] : [-1, 1].flatMap((d) => (texts[side].has(r[side] + d) ? [JSON.stringify([id, d, texts[side].get(r[side] + d)])] : [])) };
+  };
 }
 
 const LOOK = { '+': 'bg-success/12', '-': 'bg-destructive/12', ' ': '' };
@@ -164,8 +168,8 @@ export default function CodeDiff({ data, title }) {
     // By its name a comment stays with its file whatever else the next diff holds. One path can come twice, as when a file becomes a link: then its lines cannot be told apart.
     return all.map((f, i) => {
       const n = all.slice(0, i).filter((x) => x.name === f.name).length; const suffix = whole ? '' : `:${inAddress(f.name)}${n ? `::${n + 1}` : ''}`;
-      const rows = f.hunks.flatMap((h) => h.rows); const holds = all.some((x) => x !== f && x.name === f.name) ? () => undefined : holdsOf(rows, f.name, whole);
-      return { ...f, suffix, lines: rows.map((row) => { const is = holds(row); return { row, id: is ?? row.id, ref: `${item}/${row.id}${suffix}`, label: labelOf(f.name, row), holds: is }; }) };
+      const rows = f.hunks.flatMap((h) => h.rows); const same = all.some((x) => x !== f && x.name === f.name) ? (r) => ({ id: r.id }) : sameAs(rows, f.name, whole);
+      return { ...f, suffix, lines: rows.map((row) => ({ row, ...same(row), ref: `${item}/${row.id}${suffix}`, label: labelOf(f.name, row) })) };
     });
   }, [data, item]);
   const { commented, keyOf } = usePositions(useMemo(() => files.flatMap((f) => f.lines.map(({ ref, label, holds }) => ({ ref, label, holds }))), [files]));

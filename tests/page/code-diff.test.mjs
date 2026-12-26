@@ -200,6 +200,16 @@ describe('an unsent comment, when the code around its line changes', { concurren
       assert.equal(await after(make(edit((l) => { l.splice(7, 1); }, twice))), null); assert.equal(await message(), `On "${NAME}, line 9: limit();" (x)${MARKED}: too low`);
     });
   }
+  for (const form of ['diff', 'texts']) for (const [what, was, now, line] of [
+    ['a removed line is put back, and one like it is removed', (l) => { l.splice(9, 1); }, (l) => { l.splice(29, 1); }, 'old line 10: flush();'], ['an added line goes, and one like it is added', (l) => { l.splice(9, 0, 'add();'); }, (l) => { l.splice(29, 0, 'add();'); }, 'line 10: add();'],
+  ]) test(`${form}: when ${what} elsewhere, it is under none`, async (t) => {
+    const r = await rig(t); const make = form === 'diff' ? asDiff(r.dir) : whole; const isRemoved = line.startsWith('old'); const long = Array.from({ length: 40 }, (_, i) => (isRemoved && (i === 9 || i === 29) ? 'flush();' : `l${i + 1}`)); await r.put({ x: make(edit(was, long), long) }); const page = await openPage(t, r);
+    await number(page, `${NAME}, ${line}`).click(); await page.keyboard.type('why'); await r.put({ x: make(edit(now, long), long) }); await number(page, `${NAME}, ${line.replace('10', '30')}`).waitFor(); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 0);
+    await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${NAME}, ${line}" (x)${MARKED}: why`);
+  });
+  for (const form of ['diff', 'texts']) test(`${form}: an added line is the same with one of its neighbours, and with neither it is not`, async (t) => {
+    for (const [change, stands] of [[(l) => { l[7] = 'x'; }, true], [(l) => { l[9] = 'x'; }, true], [(l) => { l[7] = 'x'; l[9] = 'x'; }, false]]) { const { make, after } = await begin(t, form); assert.equal(await after(make(edit(change, WAS))), stands ? `${NAME}, line 9: limit();` : null); }
+  });
   test('an unchanged line of a diff is not taken for one like it that was not shown before', async (t) => {
     const long = Array.from({ length: 40 }, (_, i) => (i === 7 || i === 29 ? 'return null;' : `l${i + 1}`)); const r = await rig(t); const make = asDiff(r.dir); await r.put({ x: make(edit((l) => { l[8] = 'x'; }, long), long) }); const page = await openPage(t, r);
     await number(page, `${NAME}, line 8: return null;`).click(); await page.keyboard.type('why'); await r.put({ x: make(edit((l) => { l[30] = 'x'; }, long), long) });

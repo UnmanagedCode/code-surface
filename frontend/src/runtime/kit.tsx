@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { words } from '@/runtime/data';
 import { Address, Draw, Framed, Marked, useMarked } from '@/runtime/host';
 import * as drafts from '@/state/drafts';
-import { send as sendQueued, useQueued, type Entry } from '@/state/actions';
+import { send as sendQueued, useGone, useQueued, type Entry } from '@/state/actions';
 import { useEntry, usePending } from '@/state/entries';
 import { isFresh, useFreshLines, useMarkAt, usePlace, type Mark as MarkName } from '@/state/marks';
 import { getState, setState, useSurface as readSurface, type PageState } from '@/state/page';
@@ -39,12 +39,13 @@ export { finish, openSession, reopen, showList } from '@/state/actions';
  *  `sent` (`{ at }` from a send until you update the surface), `dialog` (the session that is open beside it) and `items`. */
 export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read);
 
-/** What the user entered and has not sent: `{ text, setText, entries }`. `text` is the message they are writing; it is also an entry, with the section "text".
+/** What the user entered and has not sent: `{ text, setText, entries, gone }`. `text` is the message they are writing; it is also an entry, with the section "text".
  *  An entry is `{ section, key, ref, label, says, old, held, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
+ *  `gone` lists picks that are not sent, since their field is no longer there; list them where you list `entries`. They leave with the next `send()`.
  *  `old`: that has changed since; `held`: it is why a send was refused. On a finished surface both are empty; after Reopen all of it is there again. */
-export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[] } {
-  const { text } = usePending(); const entries = useQueued(); const finished = readSurface((s) => s.finished);
-  return { text: finished ? '' : text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: finished ? [] : entries };
+export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[]; gone: Entry[] } {
+  const { text } = usePending(); const entries = useQueued(); const gone = useGone(); const finished = readSurface((s) => s.finished);
+  return { text: finished ? '' : text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: finished ? [] : entries, gone: finished ? [] : gone };
 }
 
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
@@ -79,10 +80,11 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
  *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. On a finished surface it leaves out what was not sent: it is what they sent, else `start`. It is text, '' for none; only spaces are none.
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
  *  Where the user picks from a list, pass it as words: `valueOf(id, start, options)`. A pick that is no longer in it is '' and is not sent, and `goneOf(id, options)` gives its words, else '': say so at the field. It is back when the option is.
+ *  Where the options stand beside the field in your data and not in it, as entries of their own, name the one picked: `enter(id, label, value, start, address)`.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
 export { useValues } from '@/state/values';
 /** `{ commented, keyOf }`, for comments on what has only a position, such as a line by its number, so that they follow it when others come or go above.
- *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` what tells the thing there from all others by exact comparison. Leave `holds` out where two are alike.
+ *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` a list of texts that each tell the thing there from all others by exact comparison: with one in common it is the same thing. Leave `holds` out where two are alike.
  *  `keyOf(ref)` is the key for `useDraft('comments', …)` at an address, and `commented` lists those with a comment. One whose thing changed, went or has a double shows nowhere, and goes out as about the element around it. */
 export { usePositions } from '@/state/entries';
 

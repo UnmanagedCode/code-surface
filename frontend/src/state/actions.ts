@@ -26,8 +26,8 @@ export type Entry = At & {
 const same = (a: At, b: At) => a.section === b.section && a.key === b.key && a.rev === b.rev;
 const has = (list: At[], e: At) => list.some((x) => same(x, e));
 /** Everything that a Send without a choice would carry: the message first, then in the order of the sections. */
-export function queued(): Entry[] {
-  const { items, refusals, finished } = getState(); const p = pending();
+export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string } = pending()): Entry[] {
+  const { items, refusals, finished } = getState();
   const at = (d: any) => placed(d, items[itemOf(d.ref)]?.keys);
   const entry = (section: At['section'], d: any, label: string, says: string): Entry => ({
     section, key: d.key, rev: d.rev, ref: at(d).ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
@@ -47,6 +47,9 @@ export function queued(): Entry[] {
   ];
 }
 
+/** Picks that are not sent because their field, or what was picked, is no longer there. */
+const goneNow = () => queued({ text: '', comments: [], answers: [], ticks: [], fields: pending().gone });
+export const useGone = (): Entry[] => { useQueued(); return goneNow(); };
 export const useQueued = (): Entry[] => { usePending(); useSurface((s) => [s.refusals, s.finished, Object.values(s.items).map((i) => i.keys)]); return queued(); };
 
 /** A refusal as it stands now. `entries` and `decision`: what of it has still not arrived; `rest`: what `label` would send. */
@@ -103,11 +106,12 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   const all = pending();
   const only = (section: 'answers' | 'comments' | 'ticks' | 'fields') => all[section].filter((d) => has(at, { section, key: d.key, rev: d.rev }));
   const sent = { ...(at.some((a) => a.section === 'text') ? { text: all.text, textRev: all.textRev } : { text: '' }), answers: only('answers'), comments: only('comments'), ticks: only('ticks'), fields: only('fields') };
-  const keep = sentValues(sent.fields);
+  const keep = sentValues(sent.fields); const told = everything || plan ? goneNow() : [];
   trying(at, plan);
   try {
-    await post('submit', { ...sent, plan });
-    keep(); drafts.clearSent(sent);
+    const { left = [] } = await post('submit', { ...sent, plan }) as { left?: { key: string }[] }; const out = new Set(left.map((d) => d.key));
+    keep(out); drafts.clearSent({ ...sent, fields: sent.fields.filter((f) => !out.has(f.key)) });
+    for (const e of goneNow()) if (has(told, e)) e.remove(); // the user could see that these are not sent
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
     return true;
   } catch (e) {

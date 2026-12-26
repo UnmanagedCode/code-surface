@@ -47,7 +47,7 @@ export default function Board({ data, title }) {
     const value = valueOf(`${at}/${c.id}`, start, labels);
     return { ...c, start, value, gone: goneOf(`${at}/${c.id}`, labels), shown: data.lanes.find((l) => l.label === value)?.id ?? c.lane };
   });
-  const move = (c, label) => enter(`${at}/${c.id}`, c.title, label, c.start);
+  const move = (c, label) => enter(`${at}/${c.id}`, c.title, label, c.start, `${at}/${data.lanes.find((l) => l.label === label)?.id}`);
   // A drag says which card of which board it holds, so that nothing else that is dropped moves one.
   const drop = (label) => (e) => {
     const [from, id] = JSON.parse(e.dataTransfer.getData(DRAG) || '[]');

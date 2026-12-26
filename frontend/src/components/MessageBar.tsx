@@ -12,11 +12,11 @@ export const bare = true;
 
 export default function MessageBar() {
   const finished = useSurface((s) => s.finished);
-  const { text, setText, entries } = useQueue();
+  const { text, setText, entries, gone } = useQueue();
   const [point, setPoint] = usePoint();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const others = entries.filter((e) => e.section !== 'text');
+  const others = entries.filter((e) => e.section !== 'text'); const listed = [...others, ...gone];
   if (finished) return null;
   const submit = async () => {
     if (busy || !entries.length) return;
@@ -26,10 +26,10 @@ export default function MessageBar() {
   return <Dock><footer data-ui className="border-t bg-card px-2.5 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] md:px-4">
     <div className="mx-auto max-w-(--cc-session-width,72rem) space-y-2">
       <SendStatus />
-      {open && others.length > 0 && <ul className="tray max-h-[30vh] overflow-y-auto">{others.map((e) => {
+      {open && listed.length > 0 && <ul className="tray max-h-[30vh] overflow-y-auto">{listed.map((e) => {
         const line = e.section === 'comments' ? `On ${e.label}` : e.section === 'ticks' ? `Ticked: ${e.label}` : `${e.label}: ${e.says}`;
         return <li key={e.section + e.key} className="flex flex-wrap items-center gap-1.5 border-b py-1">
-          <span className="min-w-0 flex-[1_1_12rem] text-sm [overflow-wrap:anywhere]">{line}{e.old && <em className="text-muted-foreground"> (changed or removed since)</em>}</span>
+          <span className="min-w-0 flex-[1_1_12rem] text-sm [overflow-wrap:anywhere]">{line}{gone.includes(e) ? <em className="text-muted-foreground"> (no longer there, so not sent)</em> : e.old && <em className="text-muted-foreground"> (changed or removed since)</em>}</span>
           {e.section === 'comments' && <Textarea rows={1} className="min-h-9 w-auto flex-[2_1_14rem]" aria-label={`Edit: ${line}`} value={e.says} onChange={(x) => e.edit(x.target.value)} />}
           <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" aria-label={`Remove: ${line}`} onClick={e.remove}>Remove</button>
         </li>;
@@ -40,7 +40,7 @@ export default function MessageBar() {
         <Button type="button" variant={point ? 'secondary' : 'outline'} aria-pressed={point} title="Tap anything to comment on it" onClick={() => setPoint(!point)}>
           <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
           {point ? 'Tap something…' : 'Point'}</Button>
-        {others.length > 0 && <Button type="button" variant="outline" className="md:order-2" aria-expanded={open} onClick={() => setOpen(!open)}>{others.length} to send</Button>}
+        {listed.length > 0 && <Button type="button" variant="outline" className="md:order-2" aria-expanded={open} onClick={() => setOpen(!open)}>{others.length ? `${others.length} to send` : `${gone.length} not sent`}</Button>}
         <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={!entries.length || busy} onClick={submit}>{busy ? 'Sending…' : 'Send'}</Button>
       </div>
     </div>

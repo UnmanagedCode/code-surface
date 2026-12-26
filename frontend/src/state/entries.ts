@@ -2,17 +2,17 @@
 // A pick or tick counts only for that version. What was typed stays and always goes out, marked if its element has changed.
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Address, OnScreen } from '@/runtime/host';
-import { isOutdated, itemOf, keyAt, namedBy } from '../../../shared/names.js';
+import { isOutdated, itemOf, keyAt, namedBy, pickIs } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import type { Pending, Section } from './drafts';
-import { isAmong, optionsAt, positionsAt, positionsOf, tellPositions, watchOffered, type Position, type Positions } from './offered';
+import { isAmong, offeredVersion, optionsAt, positionsAt, positionsOf, tellPositions, watchOffered, type Position, type Positions } from './offered';
 import { getState, subscribe as watchPage, useStable, useSurface, type Keys } from './page';
 
 /** What an element and its entries are keyed by, in one version of its item. */
 export type Shown = { keys: Keys; entries: Keys };
 const NONE: Shown = { keys: {}, entries: {} };
 /** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then.
- *  `holds`: for a comment at a position, what stood there (`Position`), '' if that could not be told apart. `option`: for a value, that it was picked from a list. */
+ *  `holds`: for a comment at a position, what stood there (`Position`), empty if that could not be told apart. `option`: for a value, that it was picked from a list; `about` names what was picked too, if that is an entry. */
 export type Draft = { ref: string; seen?: string; about?: Keys; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
 const isSame = (d: Draft, { keys }: Shown) => !d.seen || d.seen === keyAt(keys, d.ref);
@@ -30,16 +30,35 @@ const keyNow = (d: Draft) => keyAt(shownNow(d).keys, d.ref);
 /** Where the thing stands that a comment was written on, in the version of these positions; null when it is not certain that it is still there. */
 function placeOf(d: Draft, key: string | undefined, now: Positions | undefined): Position | null {
   if (d.seen !== undefined && d.seen === key) return { ref: d.ref, label: d.label };
-  return (d.holds && now?.of.get(d.holds)) || null;
+  for (const h of d.holds ?? []) { const at = now?.of.get(h); if (at) return at; }
+  return null;
 }
-/** A pick whose option is gone is no value: it stays a draft, and counts again when the option is back. */
-const hasOption = (d: Draft & { key: string }) => isAmong(optionsAt(d.key, keyNow(d)), d.value);
-/** `place` and `given` say for which version the page knows that a comment stands there and that an option is there; the server compares. */
-export function pending(): Pending {
-  const p = drafts.pending();
-  return { ...p,
-    comments: p.comments.map(({ holds, ...c }) => { if (holds === undefined) return c; const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key)); return { ...c, place: at && { ref: at.ref, label: at.label, key } }; }),
-    fields: p.fields.filter((f) => hasOption(f as any)).map((f) => { if (!f.option) return f; const key = keyNow(f as any); return { ...f, given: (optionsAt(f.key, key) === undefined ? f.seen : key) ?? '' }; }) };
+/** `gone`: picks whose field, or what was picked, is no longer there. They are not sent. */
+type Now = Pending & { gone: Pending['fields'] };
+function now(p: Pending): Now {
+  const gone: Now['gone'] = [];
+  // A pick whose option is gone is no value: it stays a draft, and counts again when the option is back. Where the options are not known, as in a closed tab, its field tells.
+  const fields = p.fields.flatMap((f) => {
+    if (!f.option) return f;
+    const { entries } = shownNow(f as any); const list = optionsAt(f.key, keyNow(f as any));
+    if (list ? !list.length : list === undefined && pickIs(f.about, entries) === 'gone') { gone.push(f); return []; }
+    if (!isAmong(list, f.value)) return [];
+    const still = Object.fromEntries(Object.keys(f.about ?? {}).filter((at) => Object.hasOwn(entries, at)).map((at) => [at, entries[at]]));
+    return { ...f, given: list === undefined ? f.about : { ...namedBy(entries, f.ref), ...still } };
+  });
+  const comments = p.comments.map(({ holds, ...c }) => {
+    if (holds === undefined) return c;
+    const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key));
+    return { ...c, place: at && { ref: at.ref, label: at.label, key } };
+  });
+  return { ...p, comments, fields, gone };
+}
+let last: { of: unknown[]; is: Now } | null = null;
+/** `place` and `given` say what the page knows in the version it shows: where a comment stands, and that an option is there. The server compares. */
+export function pending(): Now {
+  const p = drafts.pending(); const of = [p, getState().items, offeredVersion()]; // all that it depends on
+  if (!last || last.of.some((x, i) => x !== of[i])) last = { of, is: now(p) };
+  return last.is;
 }
 const watchPending = (fn: () => void) => { const off = [drafts.subscribe(fn), watchOffered(fn), watchPage(fn)]; return () => { for (const f of off) f(); }; };
 /** What a Send would carry now. */
@@ -75,7 +94,8 @@ export function useShown(ref: string): Shown {
 }
 export const useKeys = (ref: string): Keys => useShown(ref).keys;
 const isBegun = (d: Draft | undefined) => !!d?.seen && !!(d.text || d.value);
-/** Typed words belong to what they were begun on. A box at a position that is still empty goes along with what stood there. */
+/** `from`, for a pick: the address of what was picked, if it is an entry of its own.
+ *  Typed words belong to what they were begun on, a pick to what it was made on last. A box at a position that is still empty goes along with what stood there. */
 export function enter(section: Section, id: string, v: any, shown: Shown) {
   if (getState().finished && section !== 'ui') return;
   if (!v || section === 'ui') return void drafts.set(section, id, v);
@@ -83,11 +103,11 @@ export function enter(section: Section, id: string, v: any, shown: Shown) {
   const isEmptyBox = section === 'comments' && old?.holds !== undefined && !isBegun(old);
   const key = isEmptyBox ? keyAt(shown.keys, old.ref) : undefined; const at = isEmptyBox ? placeOf(old, key, positionsAt(old.ref, key)) : null;
   if (at) ({ ref, label } = at);
-  if (old && !isDecision(section) && (isBegun(old) || (isEmptyBox && !at))) {
+  if (old && !isDecision(section) && ((isBegun(old) && !v.option && !old.option) || (isEmptyBox && !at))) {
     drafts.set(section, id, { ...v, ref: old.ref ?? ref, seen: old.seen, about: old.about, itemAt: old.itemAt, label: old.label, holds: old.holds }); return;
   }
-  const seen = keyAt(shown.keys, ref); const here = section === 'comments' ? positionsAt(ref, seen)?.at.get(ref) : undefined;
-  drafts.set(section, id, { ...v, ref, label, seen, ...(isDecision(section) || v.answer ? {} : { about: namedBy(shown.entries, ref) }), itemAt: getState().sentAt[itemOf(ref)], ...(here ? { holds: here.holds ?? '' } : {}) });
+  const { from, ...value } = v; const seen = keyAt(shown.keys, ref); const here = section === 'comments' ? positionsAt(ref, seen)?.at.get(ref) : undefined;
+  drafts.set(section, id, { ...value, ref, label, seen, ...(isDecision(section) || v.answer ? {} : { about: { ...namedBy(shown.entries, ref), ...(from ? namedBy(shown.entries, from) : {}) } }), itemAt: getState().sentAt[itemOf(ref)], ...(here ? { holds: here.holds ?? [] } : {}) });
 }
 /** `{value, old, set}`: `old` holds a pick or tick on an earlier version, which does not count as made; for typed words it is the same as `value`. */
 export function useEntry(section: Section, id: string) {

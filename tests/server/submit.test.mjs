@@ -194,12 +194,17 @@ test('a comment settles what was asked at the address it was written at, also wh
   await r.submit({ comments: [{ ...c, place: { ref: 'x/n10', label: 'line 10', key: r.key('x/n9') } }] }); assert.equal(r.cc.prompts()[0], `On "line 10" (x/n10)${MARKED}: hm`); assert.deepEqual(r.view().needs, []);
 });
 
-test('a value from a list is refused when the page saw the option in another version than the present, and settles nothing; other values go out', async (t) => {
-  const form = (options) => ({ kind: 'form', needs_you: ['store'], data: { fields: [{ id: 'store', label: 'Store', type: 'pick', options }] } });
-  const r = await rig(t, { items: { x: form(['Alpha', 'Beta']) } }); const given = r.key('x/store'); const f = { ref: 'x/store', key: 'x/store', label: 'Store', value: 'Beta', ...r.words('x/store') }; await r.put({ x: form(['Alpha']) });
-  const v = await r.submit({ text: 'and this', fields: [{ ...f, given }] }); assert.equal(v.code, 'STALE'); assert.match(v.error, /“Store” changed/); assert.deepEqual(v.details.held, [{ section: 'fields', key: 'x/store' }]); assert.deepEqual([r.cc.prompts(), r.view().needs], [[], ['x/store']]);
-  await r.put({ x: form(['Beta', 'Gamma']) }); assert.equal((await r.submit({ fields: [{ ...f, given: r.key('x/store') }] })).ok, true); assert.equal(r.cc.prompts()[0], `"Store" (x/store)${MARKED}: Beta`);
-  await r.put({ x: null }); assert.equal((await r.submit({ fields: [{ ...f, given }] })).code, 'STALE');
+test('a value from a list goes by its own field: the same one is sent unmarked, a changed one is refused with what to do, and one that is gone is left out and named', async (t) => {
+  const form = (options, more = [], title = 'Setup') => ({ kind: 'form', title, needs_you: ['store'], data: { fields: [...(options ? [{ id: 'store', label: 'Store', type: 'pick', options }] : []), { id: 'owner', label: 'Owner', type: 'text' }, ...more] } });
+  const r = await rig(t, { items: { x: form(['Alpha', 'Beta']) } }); const was = r.words('x/store'); const f = { ref: 'x/store', key: 'x/store', label: 'Store', value: 'Beta', option: true, ...was, given: was.about }; const at = [{ section: 'fields', key: 'x/store' }];
+  await r.put({ x: form(['Alpha', 'Beta'], [{ id: 'more', label: 'More', type: 'text' }], 'Other') }); assert.equal((await r.submit({ fields: [f] })).ok, true); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Beta');
+  await r.put({ x: form(['Alpha']) }); const v = await r.submit({ text: 'and this', fields: [f] });
+  assert.equal(v.code, 'STALE'); assert.match(v.error, /“Store” changed since you made your pick there\. Open the item.*look at the field again/); assert.doesNotMatch(v.error, /removed|answered/); assert.deepEqual(v.details.held, at); assert.equal(r.cc.prompts().length, 1);
+  for (const [i, item] of [form(null), null].entries()) {
+    await r.put({ x: item }); const sent = await r.submit({ text: `and this ${i}`, fields: [f] }); assert.deepEqual([sent.ok, sent.left, r.cc.prompts().at(-1)], [true, at, `and this ${i}`]);
+    const alone = await r.submit({ fields: [f] }); assert.deepEqual([alone.code, alone.details.held], ['STALE', at]); assert.match(alone.error, /“Store” is no longer there/);
+  }
+  assert.equal(r.cc.prompts().length, 3);
 });
 
 test('an answer is refused when anything in its question changed, also one option of it or in a part', async (t) => {

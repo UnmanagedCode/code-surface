@@ -42,11 +42,13 @@ export default function Html({ data }: { data: any }) {
     const root = host.current!.shadowRoot!;
     const all = [...root.querySelectorAll<Field>(FIELDS)]; const at = (f: Field) => `${ref}/${f.dataset.field}`;
     const choices = new Map(all.map((f) => [at(f), choicesOf(all.filter((x) => at(x) === at(f)))]));
-    tellOptions(new Map([...choices].map(([id, list]) => [id, { key, list }])));
     const shown = new Map<Field, string | null>();
     // A draft that changed elsewhere: sent, removed from the list, or edited in another tab.
-    const sync = () => { for (const f of all) { const v = draftAt('fields', at(f))?.value ?? null; if (shown.get(f) !== v) { shown.set(f, v); show(f, v); } }
-      setGone([...choices].flatMap(([id, list]) => { const v = draftAt('fields', id)?.value; return v === undefined || isAmong(list, v) ? [] : `“${v}”`; }).join(', '));
+    const sync = () => {
+      const missing = Object.keys(drafts.all('fields')).filter((id) => id.startsWith(`${ref}/`) && !choices.has(id));
+      tellOptions(new Map([...choices, ...missing.map((id) => [id, []] as const)].map(([id, list]) => [id, { key, list: list && [...list] }])));
+      for (const f of all) { const v = draftAt('fields', at(f))?.value ?? null; if (shown.get(f) !== v) { shown.set(f, v); show(f, v); } }
+      setGone([...choices].flatMap(([id, list]) => { const d = draftAt('fields', id); return !d?.option || isAmong(list, d.value) ? [] : `“${d.value}”`; }).join(', '));
     };
     const onInput = (e: Event) => {
       const f = (e.target as Element).closest<Field>(FIELDS);

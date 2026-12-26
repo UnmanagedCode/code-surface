@@ -37,6 +37,12 @@ export function placed(d, keys) {
   if (d.place === undefined) return d;
   return d.place && d.place.key === keyAt(keys, d.ref) ? { ...d, ref: d.place.ref, label: d.place.label } : { ...d, ref: nearest(keys, d.ref) || itemOf(d.ref) };
 }
+/** Whether a value picked from a list still holds, by the entries that it is about, `{address: key}`: 'same', 'changed', or 'gone' when one of them is not there. */
+export function pickIs(given, entries) {
+  const all = Object.entries(given ?? {});
+  if (!all.length || all.some(([at]) => !Object.hasOwn(entries, at))) return 'gone';
+  return all.every(([at, key]) => entries[at] === key) ? 'same' : 'changed';
+}
 /** Whether words were written about something that has changed or gone since: an entry that their address named (`about`), or in a draft without that, the element. */
 export const isOutdated = (d, { keys, entries }) => (d.about ? Object.entries(d.about).some(([at, key]) => entries[at] !== key) : !!d.seen && d.seen !== keyAt(keys, d.ref));
 /** Whether a value in a list is an entry: it has an id that can be part of an address. */

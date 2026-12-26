@@ -31,17 +31,18 @@ function Refusal({ r }: { r: Standing }) {
 }
 const Notice = ({ message, children }: { message: string; children?: ReactNode }) => <Note status>{message} <Session />{children}</Note>;
 
-/** One that is docked is always in view, so it speaks for all: the others on the surface then show nothing. */
+/** One that is docked is always in view, so it speaks for all: the others on the surface then show nothing. One in the layer comes first, since it covers those in a bar. */
 export function SendStatus() {
   const previewed = !!useContext(OnScreen)?.name.startsWith('proposal:'); // the example of an offer shows nothing to the user
   const { sent, notice, problem } = useSurface((s) => ({ sent: s.sent, notice: s.notice, problem: s.problem }));
   const refusals = useRefusals();
-  const id = useId(); const docked = useContext(Docked); const speaker = useSurface((s) => s.statuses.find((x) => x.docked)?.id);
+  const id = useId(); const edge = useContext(Docked); const speaker = useSurface((s) => s.statuses.find((x) => x.docked)?.id);
   useLayoutEffect(() => { // before anything is painted, so that none shows for a moment
     if (previewed) return undefined;
-    setState({ statuses: [...getState().statuses, { id, docked }] });
+    const own = { id, docked: !!edge }; const { statuses } = getState();
+    setState({ statuses: edge === 'over' ? [own, ...statuses] : [...statuses, own] });
     return () => setState({ statuses: getState().statuses.filter((x) => x.id !== id) });
-  }, [previewed, id, docked]);
+  }, [previewed, id, edge]);
   if (previewed || (speaker && speaker !== id)) return null;
   if (!refusals.length && !sent && !notice && !problem) return null;
   return <div className="space-y-2" data-ui>

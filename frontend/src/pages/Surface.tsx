@@ -1,8 +1,8 @@
-// A surface: the items in ordinary page flow in a part that scrolls, between two rows that are empty until something is docked
-// in them (components/Dock.tsx), and nothing else. What the page adds shows only
+// A surface: the items in ordinary page flow in a part that scrolls, between two rows and under a layer that are empty until
+// something is docked in them (components/Dock.tsx), and nothing else. What the page adds shows only
 // when the user asked for it, or when something they did went wrong and nothing on the surface says so.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Rows } from '@/components/Dock';
+import { Rows, type Edge } from '@/components/Dock';
 import { Item } from '@/components/Item';
 import { Message } from '@/components/SendStatus';
 import { Button } from '@/components/ui/button';
@@ -46,7 +46,7 @@ export function Surface({ name }: { name: string }) {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [canvas, setCanvas] = useState<HTMLElement | null>(null);
-  const rows = useMemo(() => canvas && { top: canvas.firstElementChild!, bottom: canvas.lastElementChild! }, [canvas]);
+  const rows = useMemo(() => canvas && Object.fromEntries([...canvas.querySelectorAll<HTMLElement>(':scope > [data-dock]')].map((e) => [e.dataset.dock, e])) as Record<Edge, Element>, [canvas]);
   const s = useSurface((x) => ({ order: x.order, finished: x.finished, point: x.point, pointed: x.pointed, dialog: x.dialog }));
 
   useEffect(() => {
@@ -92,6 +92,8 @@ export function Surface({ name }: { name: string }) {
           A browser scrolls to the caret of a field, not to all of it: the scroll padding leaves room for the rest. */}
       <main className="min-h-0 flex-1 scroll-py-16 overflow-y-auto">{rows && <Rows.Provider value={rows}>{s.order.map((id) => <Item key={id} name={id} />)}</Rows.Provider>}</main>
       <div data-dock="bottom" className="relative z-2 flex-none" />
+      {/* As large as the screen, so that what is in it counts as on screen (state/marks.ts). It takes no press itself: only what is docked in it does. */}
+      <div data-dock="over" className="pointer-events-none fixed inset-0 z-3 [&>*>*]:pointer-events-auto" />
     </div>
     <Message />
     {s.pointed && <PointedBox key={s.pointed} id={s.pointed} close={() => setState({ pointed: null })} />}

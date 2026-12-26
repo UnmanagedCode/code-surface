@@ -1,0 +1,4 @@
+{
+  "description": "No kind of its own, but parts to import: they open something over the surface, a dialog, modal, popup or overlay in the middle, or with `side=\"right\"` on DialogContent a panel, drawer or sheet at the edge. `<Dialog><DialogTrigger asChild><Button>…</Button></DialogTrigger><DialogContent><DialogHeader><DialogTitle>…</DialogTitle></DialogHeader>… <DialogFooter><DialogClose asChild><Button>…</Button></DialogClose></DialogFooter></DialogContent></Dialog>` in a component of your own. It has a SendStatus already. Closing removes what is in it: keep what the user enters with `useDraft` or `useValues`. What it holds is drawn, and its errors found, only once it opens.",
+  "example": null
+}

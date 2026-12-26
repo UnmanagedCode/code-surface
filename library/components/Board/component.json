@@ -1,0 +1,12 @@
+{
+  "description": "A board (kanban) of cards in lanes, such as tasks by status, a backlog to sort or findings to triage. The user moves a card to another lane, by its list or by dragging it. A card's `lane` is the `id` of a lane; a move comes to you with the lane's label. What the user changes comes with the next message; send the item again with it.",
+  "example": {
+    "lanes": [ { "id": "todo", "label": "To do" }, { "id": "busy", "label": "Busy" }, { "id": "done", "label": "Done" } ],
+    "cards": [
+      { "id": "login", "title": "Fix the login", "text": "Fails on **Safari**.", "lane": "todo" },
+      { "id": "export", "title": "Export as CSV", "lane": "todo" },
+      { "id": "search", "title": "Faster search", "text": "Half a second today.", "lane": "busy" },
+      { "id": "backup", "title": "Nightly backup", "lane": "done" }
+    ]
+  }
+}

@@ -235,6 +235,8 @@ Input and components:
 - The sources that `search_library` shows of `checkbox`, `radio-group` and `select` import icons of `lucide-react`, and those of `input` and `textarea` a helper of cc. In a copy that line must be replaced; the refusal names it.
 - The slider of a `chart` goes from point to point, so where dates are uneven its thumb does not stand under the chosen point; the line in the plot does.
 - **Point** cannot name something inside an open select or popover: those are drawn outside the card.
+- A comment in `code-diff` belongs to a line number. After a change it stands at what that line holds now, and names what it was written on. When no line has that number any more, it is only in the queue.
+- `code-diff` shows a path as git writes it: in quotes and with codes, if it has letters outside ASCII and `core.quotePath` is on.
 - On a surface without a way to send, comments and other drafts wait unsent.
 - A handler that fails in an agent's own bar is told to the conductor, but the user sees no notice.
 - Two bars docked at the same edge stand in the order in which they were first drawn, not in `order`.
@@ -255,6 +257,7 @@ Marks:
 - A change in a closed tab or fold counts as seen with its item.
 - Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
 - What was moved or removed gives its item the pill, and no place in it a bar.
+- In `code-diff` with `old` and `new`, a line that is newly removed from `new` is not marked: it was in `old` already. In a `diff` it is.
 - An offer in `save-offer` is not counted: nothing waits on it.
 - An id in `needs_you` that an own component or a file does not have is counted all the same, and a tap shows its item.
 - `useAttention` lists changed items, not the entries that changed in them.

@@ -9,6 +9,8 @@ const CRITERIA = [{ id: 'speed', label: 'Speed', weight: 3 }, { id: 'ops', label
 const OPTIONS = [{ id: 'sqlite', title: 'SQLite', scores: { speed: 5, ops: 4 } }, { id: 'files', title: 'JSON files', scores: { speed: 2 } }];
 const scores = (data = {}) => ({ kind: 'scores', title: 'Stores', data: { max: 5, criteria: CRITERIA, options: OPTIONS, ...data } });
 const at = (page, label) => page.locator('main').getByLabel(label, { exact: true });
+/** The selects with these words under them. */
+const cells = (page, words) => page.locator('main select').evaluateAll((l, w) => l.filter((e) => [...e.parentElement.children].some((c) => c.textContent === w)).map((e) => e.ariaLabel), words);
 /** The totals as read, row by row in the order shown, with * at what is tagged as highest. */
 const totals = (page) => page.locator('main tbody tr').evaluateAll((rows) => rows.map((r) => { const t = r.cells[1]; return `${r.cells[0].querySelector('[data-label]').dataset.label} ${t.querySelector('strong').textContent}${t.textContent.includes('Highest') ? '*' : ''}`; }));
 const reads = (page, ...want) => until(want.join(', '), async () => (await totals(page)).join() === want.join());
@@ -16,9 +18,9 @@ const sent = (r, n = 1) => until('the message', () => r.cc.prompts().length === 
 const waiting = (page) => page.getByText('Waiting for the next update').waitFor();
 const open = async (t, item = scores(), more) => { const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, more); await at(page, 'SQLite, Speed').waitFor(); return { r, page }; };
 
-test('totals are the weighted average, follow each change and are not there while a score or every weight is missing', async (t) => {
+test('totals are the weighted average and follow each change; one is highest only when all are there', async (t) => {
   const { page } = await open(t);
-  await reads(page, 'SQLite 4.8*', 'JSON files –'); // (3·5 + 1·4) / 4
+  await reads(page, 'SQLite 4.8', 'JSON files –'); // (3·5 + 1·4) / 4
   const shares = () => page.locator('main thead th:nth-child(n+3)').evaluateAll((l) => l.map((h) => /\d+%|–/.exec(h.textContent)[0]));
   assert.deepEqual(await shares(), ['75%', '25%']);
   await at(page, 'JSON files, Upkeep').selectOption('5'); await reads(page, 'SQLite 4.8*', 'JSON files 2.8'); // (3·2 + 1·5) / 4
@@ -46,28 +48,37 @@ test('by touch on a phone; a refused send keeps what was picked, and a value put
   const { r, page } = await open(t, scores(), { context }); const send = page.getByRole('button', { name: 'Send', exact: true });
   await at(page, 'SQLite, Speed').tap(); await at(page, 'SQLite, Speed').selectOption('1');
   r.cc.hooks.prompt = () => 'refuse'; await send.tap(); await page.getByRole('alert').waitFor();
-  await reads(page, 'SQLite 1.8*', 'JSON files –'); await page.getByRole('button', { name: '1 to send' }).waitFor();
+  await reads(page, 'SQLite 1.8', 'JSON files –'); await page.getByRole('button', { name: '1 to send' }).waitFor();
   let reply; r.cc.hooks.prompt = () => new Promise((done) => { reply = done; }); await send.tap(); await until('the send', () => reply);
   await at(page, 'SQLite, Speed').selectOption('5'); r.cc.hooks.prompt = null; reply(); await sent(r, 2);
-  await page.getByRole('button', { name: '1 to send' }).waitFor(); await reads(page, 'SQLite 4.8*', 'JSON files –');
+  await page.getByRole('button', { name: '1 to send' }).waitFor(); await reads(page, 'SQLite 4.8', 'JSON files –');
   await send.tap(); await sent(r, 3); assert.equal(r.cc.prompts()[2], '"SQLite, Speed" (x/sqlite/speed): 5');
 });
 
 test('what was sent gives way to an update, to the same item sent again and to a changed file', async (t) => {
   const r = await rig(t); await r.put({ x: scores() }); const page = await openPage(t, r);
-  const change = async () => { await at(page, 'SQLite, Speed').selectOption('1'); await page.send(); await waiting(page); await reads(page, 'SQLite 1.8*', 'JSON files –'); };
+  const change = async () => { await at(page, 'SQLite, Speed').selectOption('1'); await page.send(); await waiting(page); await reads(page, 'SQLite 1.8', 'JSON files –'); };
   const taken = scores({ options: [{ ...OPTIONS[0], scores: { speed: 2, ops: 4 } }, OPTIONS[1]] });
-  await change(); await r.put({ x: taken }); await reads(page, 'SQLite 2.5*', 'JSON files –');
-  await change(); await r.put({ x: taken }); await reads(page, 'SQLite 2.5*', 'JSON files –');
-  await r.put({ x: r.file('scores.json', scores()) }); await reads(page, 'SQLite 4.8*', 'JSON files –');
-  await change(); r.file('scores.json', taken); await reads(page, 'SQLite 2.5*', 'JSON files –');
+  await change(); await r.put({ x: taken }); await reads(page, 'SQLite 2.5', 'JSON files –');
+  await change(); await r.put({ x: taken }); await reads(page, 'SQLite 2.5', 'JSON files –');
+  await r.put({ x: r.file('scores.json', scores()) }); await reads(page, 'SQLite 4.8', 'JSON files –');
+  await change(); r.file('scores.json', taken); await reads(page, 'SQLite 2.5', 'JSON files –');
 });
 
-test('a score above a scale that has since shrunk stays as picked, counts for no total and is still sent', async (t) => {
+test('a score above a scale that has since shrunk says so in its cell, counts for no total and is still sent', async (t) => {
   const { r, page } = await open(t, scores({ max: 10 }));
   await at(page, 'SQLite, Speed').selectOption('9'); await r.put({ x: scores() });
   await reads(page, 'SQLite –', 'JSON files –'); assert.equal(await at(page, 'SQLite, Speed').inputValue(), '9');
+  assert.deepEqual(await cells(page, 'Above 5'), ['SQLite, Speed']);
   await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"SQLite, Speed" (x/sqlite/speed) [written about an earlier version of it]: 9');
+});
+
+test('an unsent score or weight says so in its own cell until it is sent', async (t) => {
+  const { r, page } = await open(t);
+  assert.deepEqual(await cells(page, 'Not sent'), []);
+  await at(page, 'JSON files, Upkeep').selectOption('1'); await at(page, 'Weight of Speed').selectOption('2');
+  await until('the marks', async () => (await cells(page, 'Not sent')).join('; ') === 'Weight of Speed; JSON files, Upkeep');
+  await page.send(); await sent(r); await waiting(page); assert.deepEqual(await cells(page, 'Not sent'), []);
 });
 
 test('what it cannot score is refused, with the entry and what to send instead', async (t) => {
@@ -97,18 +108,43 @@ test('a comment on an option or a criterion goes out under its name; only what c
   assert.deepEqual(await marked(), ['x/files']);
 });
 
-test('long names stay in the card; on a narrow phone the names stay while the criteria scroll, and focus lands clear of them', async (t) => {
-  const long = scores({ criteria: [...CRITERIA, { id: 'long', label: 'x'.repeat(60) }, { id: 'cost', label: 'Cost over several years' }], options: [{ id: 'a', title: 'y'.repeat(80) }, ...OPTIONS] });
-  const r = await rig(t, { items: { x: long } });
-  for (const width of [320, 390, 1280]) {
-    const page = await openPage(t, r, { width }); await at(page, 'SQLite, Speed').waitFor();
-    assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), `no sideways scrolling at ${width} px`);
-    /** Whether the focused select is the thing seen at its middle. */
-    const clear = () => page.evaluate(() => { const e = document.activeElement; const b = e.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === e; });
-    const name = page.locator('main [data-label="SQLite"]');
-    for (const label of ['SQLite, Speed', 'SQLite, Upkeep', 'SQLite, Cost over several years', 'SQLite, Upkeep', 'SQLite, Speed']) {
-      await at(page, label).focus(); assert.ok(await clear(), `${label} at ${width} px`);
-      const b = await name.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width, `the name is in view at ${width} px`);
-    }
+/** Whether it is on the screen with nothing over it. */
+const seen = (locator) => locator.evaluate((e) => { const b = e.getBoundingClientRect(); const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.left >= 0 && b.right <= innerWidth && !!top && e.contains(top); });
+/** Whether these words are drawn on one line wherever they are shown. */
+const whole = (page, word) => page.locator('main table').evaluate((table, w) => {
+  const texts = document.createTreeWalker(table, NodeFilter.SHOW_TEXT); let found = 0;
+  for (let n = texts.nextNode(); n; n = texts.nextNode()) if (n.data === w && n.parentElement.checkVisibility()) { const range = document.createRange(); range.selectNodeContents(n); if (range.getClientRects().length !== 1) return false; found++; }
+  return found > 0;
+}, word);
+const many = () => {
+  const criteria = [...CRITERIA, { id: 'keep', label: 'Maintainability' }, ...['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, label: `Cost in year ${id}` })), { id: 'long', label: 'x'.repeat(60) }];
+  const options = [...OPTIONS, ...['f', 'g', 'h', 'i'].map((id) => ({ id, title: `Store ${id}` })), { id: 'y', title: 'y'.repeat(80) }];
+  return scores({ criteria, options: options.map((o) => ({ ...o, scores: Object.fromEntries(criteria.map((c) => [c.id, 3])) })) });
+};
+
+for (const [width, height] of [[320, 640], [390, 844]]) test(`at ${width} px the total is in view and the criterion named at every score and weight, also in the last of many rows`, async (t) => {
+  const item = many(); const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, { width, height }); await at(page, 'SQLite, Speed').waitFor();
+  assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'no sideways scrolling');
+  assert.ok(await whole(page, 'Maintainability'));
+  const { criteria, options } = item.data; const rows = page.locator('main tbody tr');
+  for (const c of criteria.slice(0, 3)) {
+    await at(page, `Weight of ${c.label}`).focus();
+    const head = page.locator(`main thead [data-label="${c.label}"]`);
+    for (const l of [at(page, `Weight of ${c.label}`), head.getByText('%')]) assert.ok(await seen(l), `${c.label}: its weight and share`);
+    const b = await head.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width, `${c.label}: its heading fits`);
+    for (let i = 0; i < 3; i++) assert.ok(await seen(page.locator('main thead strong').nth(i)), `total ${i + 1} at the weight of ${c.label}`);
+  }
+  for (const i of [0, options.length - 1]) for (const c of [criteria[0], criteria.at(-2), criteria[0]]) { // down, and back up
+    const select = at(page, `${options[i].title}, ${c.label}`); await select.focus();
+    for (const l of [select, rows.nth(i).locator('strong'), rows.nth(i).getByText(c.label, { exact: true })]) assert.ok(await seen(l), `row ${i + 1}, ${c.label}`);
+  }
+});
+
+test('in a wide card the names stay while the criteria scroll, and focus lands clear of them', async (t) => {
+  const r = await rig(t, { items: { x: many() } }); const page = await openPage(t, r, { width: 1280 }); await at(page, 'SQLite, Speed').waitFor();
+  assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'no sideways scrolling of the page');
+  assert.ok(await whole(page, 'Maintainability'));
+  for (const label of ['SQLite, Speed', 'SQLite, Cost in year e', 'SQLite, Upkeep', 'SQLite, Speed']) {
+    await at(page, label).focus(); assert.ok(await seen(at(page, label)), label); assert.ok(await seen(page.locator('main tbody [data-label="SQLite"]').getByText('SQLite')), `the name at ${label}`);
   }
 });

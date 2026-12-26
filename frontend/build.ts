@@ -1,4 +1,5 @@
 // What both builds share: the names a component may import, and React's own names as modules of this plugin.
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import type { Plugin } from 'vite';
 export const here = path.dirname(fileURLToPath(import.meta.url));
 const src = (p: string) => path.join(here, 'src', p);
 export const alias = { '@surface/kit': src('runtime/kit.tsx'), '@surface/ui': src('runtime/ui.ts'), '@': path.join(here, 'src') };
+export const define = { __SHIPPED__: JSON.stringify(fs.readdirSync(path.join(here, '../library/components'))) };
 export const RUNTIME = {
   'runtime/react': 'shim:react', 'runtime/react-jsx-runtime': 'shim:react/jsx-runtime', 'runtime/react-dom': 'shim:react-dom', 'runtime/react-dom-client': 'shim:react-dom/client',
   'runtime/radix-ui': src('runtime/radix-ui.ts'), 'runtime/cva': 'class-variance-authority',

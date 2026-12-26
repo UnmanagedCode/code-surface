@@ -3,6 +3,8 @@ import { Card, needList, Part, useAddress, useSurface, useValues } from '@surfac
 import { Input } from '@surface/ui';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
+// Each holds 'text' (also a number), 'flag' (true or false), 'any', { one: [words] }, [a list of one of these] or fields again.
+// There is no 'number': for what must be one, write 'any' and check it in `check`.
 export const fields = { fields: [{ id: 'text', label: 'text', type: 'text', min: 'text', max: 'text', step: 'text', unit: 'text', value: 'any', options: ['text'] }] };
 
 const TYPES = ['text', 'number', 'slider', 'date', 'pick', 'yes-no'];

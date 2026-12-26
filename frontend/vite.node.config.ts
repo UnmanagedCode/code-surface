@@ -2,12 +2,12 @@
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { alias, here, RUNTIME, shims } from './build.ts';
+import { alias, define, here, RUNTIME, shims } from './build.ts';
 
 export default defineConfig({
   root: here, plugins: [shims('development'), react()], publicDir: false,
   resolve: { alias },
-  define: { 'process.env.NODE_ENV': '"development"' },
+  define: { ...define, 'process.env.NODE_ENV': '"development"' },
   ssr: { noExternal: true, external: ['mermaid'] },
   build: {
     ssr: true, outDir: path.join(here, 'dist-node'), emptyOutDir: true, minify: false,

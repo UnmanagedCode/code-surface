@@ -1,4 +1,5 @@
-import { Card, needList, Part, useAddress, useDraft, useMark } from '@surface/kit';
+import { useLayoutEffect, useState } from 'react';
+import { Card, needList, Part, useAddress, useDraft, useKept, useMark } from '@surface/kit';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen. `check` judges the rows.
 export const fields = { type: 'text', x: 'text', unit: 'text', series: [{ id: 'text', label: 'text' }], rows: 'any' };
@@ -45,10 +46,10 @@ function Bars({ rows, series, x, unit }) {
       <div className="min-w-0 overflow-hidden">{series.length === 1 ? bar(r, only, 0, nameOf(r, x)) : <><h3 className={`font-semibold ${WRAP}`}>{nameOf(r, x)}</h3>{series.map((s, i) => bar(r, s, i, s.label))}</>}</div></Part>)}</>;
 }
 
-const DATE = /^\d{4}(-\d\d(-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?)?)?$/;
+const DATE = /^\d{4}(-\d\d(-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?)?)?$/;
 /** A date as a number, or NaN. A time without a zone counts as UTC, so that no clock change shifts it. */
 const timeOf = (v) => {
-  const s = String(v); const day = s.slice(0, 10); // 30 February would be read as 2 March
+  const s = String(v).replace(' ', 'T'); const day = s.slice(0, 10); // 30 February would be read as 2 March
   return DATE.test(s) && !Number.isNaN(Date.parse(day)) && new Date(day).toISOString().startsWith(day) ? Date.parse(/T[\d:.]+$/.test(s) ? `${s}Z` : s) : NaN;
 };
 /** The rows with their place `p` along the axis, 0 to 1: numbers and dates to scale and in order, anything else evenly as sent. */
@@ -61,8 +62,10 @@ function placed(rows, x) {
 function scale([min, max]) {
   const span = max - min || Math.abs(max) || 1; const ten = 10 ** Math.floor(Math.log10(span / 4)); const step = [1, 2, 2.5, 5, 10].map((n) => n * ten).find((n) => n >= span / 4) ?? 10 * ten;
   const from = Math.floor(min / step); const to = Math.max(from + 1, Math.ceil(max / step)); const most = Math.max(Math.abs(from), Math.abs(to)) * step;
-  const digits = Math.min(15, Math.max(1, Math.floor(Math.log10(most)) - Math.floor(Math.log10(step)) + 2)); const notation = most < 1e-4 || most >= 1e15 ? 'scientific' : most >= 1e4 ? 'compact' : 'standard';
-  return { steps: Array.from({ length: to - from + 1 }, (_, i) => ((from + i) * step).toLocaleString('en', { maximumSignificantDigits: digits, notation })), up: (v) => (v / step - from) / (to - from) };
+  const digits = Math.min(15, Math.max(1, Math.floor(Math.log10(most)) - Math.floor(Math.log10(step)) + 2));
+  const write = (notation) => Array.from({ length: to - from + 1 }, (_, i) => ((from + i) * step).toLocaleString('en', { maximumSignificantDigits: digits, notation }));
+  const brief = write('compact'); // 1.2M, but 1,000,000.25 rather than 1.00000025M
+  return { steps: most < 1e-4 || most >= 1e15 ? write('scientific') : most >= 1e4 && brief.every((w) => w.length < 8) ? brief : write('standard'), up: (v) => (v / step - from) / (to - from) };
 }
 /** At most `n` points, so far apart that their labels do not touch; the first and the last are among them. */
 function thin(points, n) {
@@ -71,17 +74,25 @@ function thin(points, n) {
   return out;
 }
 const WIDTHS = ['@2xl:hidden', 'hidden @2xl:block @5xl:hidden', 'hidden @5xl:block'];
-const WORDS = { waiting: 'waiting on you', unsent: 'not sent yet', new: 'new', changed: 'changed' };
-/** Under the axis, where a row waits or changed: a dot for the first, a bar for the second. */
-function Tick({ address, name, p }) {
-  const is = useMark(address); const waits = is === 'waiting' || is === 'unsent';
-  return is && <span data-tick={is} title={`${name}: ${WORDS[is]}`} className={`absolute top-0.5 h-2.5 -translate-x-1/2 rounded-full ${waits ? 'w-2.5 bg-warning' : 'w-1 bg-news'}`} style={{ left: `${p * 100}%` }}><span className="sr-only">{name}: {WORDS[is]}</span></span>;
+// Told apart by shape under the axis, and in words in the list below it.
+const MARKS = { waiting: { word: 'waiting on you', shape: 'w-2.5 bg-warning' }, unsent: { word: 'not sent yet', shape: 'w-2.5 border-2 border-warning bg-card' }, changed: { word: 'changed', shape: 'w-1 bg-news' }, new: { word: 'new', shape: 'w-1 bg-news' } };
+const Shape = ({ is, className = '', ...rest }) => <span {...rest} className={`h-2.5 flex-none rounded-full ${MARKS[is].shape} ${className}`} />;
+/** Under the axis, where a row has a mark; it tells the chart which. */
+function Tick({ id, p, tell }) {
+  const is = useMark(`${useAddress()}/${id}`);
+  useLayoutEffect(() => tell((all) => ((all[id] ?? null) === is ? all : { ...all, [id]: is })), [is]);
+  return is && <Shape is={is} data-tick={is} aria-hidden className="absolute top-0.5 -translate-x-1/2" style={{ left: `${p * 100}%` }} />;
 }
+const MOST_NEWS = 3; // so many changed rows are named, and every one that waits or holds something unsent
 
 function Lines({ rows, series, x, unit }) {
-  const at = useAddress(); const [picked, pick] = useDraft('ui', `row:${at}`);
+  const at = useAddress(); const [saved, save] = useDraft('ui', `row:${at}`); const [own, setOwn] = useKept('row', null); const [marks, tell] = useState({});
   const points = placed(rows, x); const { steps, up } = scale(extent(rows, series));
-  const found = points.findIndex((q) => q.row.id === picked); const n = found < 0 ? points.length - 1 : found; const { row, p } = points[n]; const name = nameOf(row, x);
+  const marked = (is) => points.filter((q) => marks[q.row.id] === is); const asks = [...marked('unsent'), ...marked('waiting')]; const news = [...marked('changed'), ...marked('new')];
+  // What was last chosen or written in here, then in another tab or before a reload, then what asks for the user, then the last.
+  const { row, p } = [own, saved].map((id) => points.find((q) => q.row.id === id)).find(Boolean) ?? asks[0] ?? points.at(-1);
+  const n = points.findIndex((q) => q.row === row); const name = nameOf(row, x); const pick = (id) => { setOwn(id); save(id); };
+  useLayoutEffect(() => { if (marks[row.id] === 'unsent') setOwn(row.id); }, [marks, row.id]); // also written with Point, which gives the row no focus
   const tap = (e) => { const b = e.currentTarget.getBoundingClientRect(); const to = (e.clientX - b.left) / b.width; pick(points.reduce((a, q) => (Math.abs(q.p - to) < Math.abs(a.p - to) ? q : a)).row.id); };
   const short = points.every((q) => nameOf(q.row, x).length < 6);
   const path = (id, lone) => points.map((q, i) => {
@@ -91,22 +102,27 @@ function Lines({ rows, series, x, unit }) {
   return <div className="@container">
     {unit && <p className={`mb-3 text-sm text-muted-foreground ${WRAP}`}>{unit}</p>}
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1 pt-1 text-xs text-muted-foreground">
-      <div aria-hidden className="flex h-52 flex-col-reverse justify-between tabular-nums">{steps.map((s) => <span key={s} className="flex h-0 items-center justify-end">{s}</span>)}</div>
+      <div aria-hidden data-axis className="flex h-52 flex-col-reverse justify-between tabular-nums">{steps.map((s, i) => <span key={i} className="flex h-0 items-center justify-end">{s}</span>)}</div>
       <div data-plot onClick={tap} className="relative mx-2 h-52 cursor-pointer">
-        <div aria-hidden className="absolute inset-0 flex flex-col justify-between">{steps.map((s) => <span key={s} className="h-px bg-border" />)}</div>
+        <div aria-hidden className="absolute inset-0 flex flex-col justify-between">{steps.map((s, i) => <span key={i} className="h-px bg-border" />)}</div>
         <span aria-hidden className="absolute inset-y-0 w-px bg-muted-foreground" style={{ left: `${p * 100}%` }} />
         <svg aria-hidden viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" fill="none" stroke="currentColor" strokeLinejoin="round">{series.map((s, i) => <g key={s.id} className={LOOKS[i].text}>
           <path data-line={s.id} d={path(s.id)} vectorEffect="non-scaling-stroke" strokeWidth="2" strokeDasharray={LOOKS[i].dash} /><path d={path(s.id, true)} vectorEffect="non-scaling-stroke" strokeWidth="6" strokeLinecap="round" /></g>)}</svg>
         {series.map((s, i) => row[s.id] !== null && <span key={s.id} aria-hidden className={`absolute size-2.5 -translate-x-1/2 translate-y-1/2 rounded-full ring-2 ring-card ${LOOKS[i].fill}`} style={{ left: `${p * 100}%`, bottom: `${up(row[s.id]) * 100}%` }} />)}
       </div>
       <div className="col-start-2">
-        <div className="relative mx-2 h-3">{points.map((q) => <Tick key={q.row.id} address={`${at}/${q.row.id}`} name={nameOf(q.row, x)} p={q.p} />)}</div>
+        <div className="relative mx-2 h-3">{points.map((q) => <Tick key={q.row.id} id={q.row.id} p={q.p} tell={tell} />)}</div>
         <div aria-hidden className="mx-2 h-8">{WIDTHS.map((shown, i) => { const most = (short ? [5, 9, 13] : [3, 5, 9])[i]; return <div key={shown} className={`relative ${shown}`}>{thin(points, most).map((q) => <span key={q.row.id} data-label-x className={`absolute line-clamp-2 leading-4 [overflow-wrap:anywhere] ${q.p === 0 ? '' : q.p === 1 ? '-translate-x-full text-right' : '-translate-x-1/2 text-center'}`} style={{ left: `${q.p * 100}%`, width: `${60 / (most - 1)}%` }}>{nameOf(q.row, x)}</span>)}</div>; })}</div>
         {points.length > 1 && <input type="range" aria-label="Point to look at" aria-valuetext={`${name}: ${series.map((s) => `${s.label} ${say(row[s.id], unit)}`).join(', ')}`} min={0} max={points.length - 1} value={n} onChange={(e) => pick(points[e.target.value].row.id)}
           className="block h-9 w-full rounded-full accent-[color-mix(in_oklab,var(--primary),black_10%)] outline-none focus-visible:ring-[3px] focus-visible:ring-ring" />}
       </div>
     </div>
-    <Part key={row.id} id={row.id} label={name} className="mt-2 rounded-lg border bg-background p-3">
+    {asks.length + news.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+      {/* With the address of its row, which the counts in the strip go to: they give it the focus. */}
+      {[...asks, ...news.slice(0, MOST_NEWS)].map((q) => { const r = q.row; const is = marks[r.id]; const label = nameOf(r, x); const go = () => pick(r.id); return <button key={r.id} type="button" data-ref={`${at}/${r.id}`} data-label={label} data-mark={news.includes(q) ? is : undefined} aria-pressed={r === row} onClick={go} onFocus={go}
+        className="flex min-h-9 max-w-full cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring aria-pressed:bg-muted"><Shape is={is} aria-hidden /><span className={WRAP}>{label}: {MARKS[is].word}</span></button>; })}
+      {news.length > MOST_NEWS && <span className="text-muted-foreground">and {news.length - MOST_NEWS} more</span>}</div>}
+    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-4 rounded-lg border bg-background p-3">
       <h3 className={`font-semibold ${WRAP}`}>{name}</h3>
       <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1">{series.map((s, i) => <li key={s.id} className="flex max-w-full items-baseline gap-2">
         <svg aria-hidden viewBox="0 0 26 8" className={`h-2 w-6.5 flex-none ${LOOKS[i].text}`}><path d="M0 4H26" stroke="currentColor" strokeWidth="2.5" strokeDasharray={LOOKS[i].dash} /></svg>

@@ -62,15 +62,15 @@ test('the slider reaches each point by keyboard, and a tap in the plot chooses t
   await r.put(undefined, { finished: true }); await page.getByText('This surface is finished').waitFor(); await slider(page).focus(); await page.keyboard.press('ArrowLeft'); await shows(page, 'x/d2');
 });
 
-test('a comment on a point goes out under its name, also after another was chosen; rows that wait or changed have a tick, others none', async (t) => {
+test('a comment on a point goes out under its name, also after another was chosen; rows that wait or changed are named, others not', async (t) => {
   const r = await rig(t, { items: { x: chart(DAYS) } }); const page = await openPage(t, r); await slider(page).focus(); await page.keyboard.press('Home');
-  const ticks = () => page.locator('[data-tick]').evaluateAll((l) => l.map((e) => `${e.textContent}`)); assert.deepEqual(await ticks(), []);
+  const ticks = () => page.locator('main button[aria-pressed]').allInnerTexts(); assert.deepEqual(await ticks(), []);
   await page.getByRole('button', { name: 'Comment on 2026-03-01' }).click(); await page.getByLabel('Your comment on 2026-03-01').fill('why so low?');
   await slider(page).press('End'); await shows(page, 'x/d4'); assert.deepEqual(await ticks(), ['2026-03-01: not sent yet']);
   await slider(page).press('Home'); assert.equal(await page.getByLabel('Your comment on 2026-03-01').inputValue(), 'why so low?');
   await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'On "2026-03-01" (x/d1): why so low?');
   await r.put({ x: { ...chart(DAYS.map((d) => (d.id === 'd2' ? { ...d, a: 25 } : d))), needs_you: ['d3'] } });
-  await until('both ticks', async () => (await ticks()).join() === '2026-03-02: changed,2026-03-05: waiting on you');
+  await until('both ticks', async () => (await ticks()).join() === '2026-03-05: waiting on you,2026-03-02: changed');
 });
 
 test('bars share one scale that includes zero, with a part for each row', async (t) => {
@@ -109,5 +109,59 @@ test('long words and units stay in the card, and labels on the axis do not touch
       return out;
     });
     assert.deepEqual(found, [], `${width} px`); assert.ok((await slider(page).first().boundingBox()).width > 150, 'the slider stays usable');
+  }
+});
+
+/** Types the first half of a comment on the point that is shown, lets something happen, and types the rest without a new tap. */
+async function typeThrough(page, name, during) {
+  await page.getByRole('button', { name: `Comment on ${name}` }).click(); const box = page.getByLabel(`Your comment on ${name}`); await box.pressSequentially('too ');
+  await during(); await page.keyboard.type('high'); assert.equal(await box.inputValue(), 'too high');
+}
+test('a point that the user writes about stays shown when a row arrives, the item is sent again or another tab chooses', async (t) => {
+  const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const { file } = r.file('rows.json', DAYS.slice(0, 3)); await r.put({ x: { ...item, data, files: { rows: file } } });
+  const page = await openPage(t, r); await shows(page, 'x/d3'); const other = await openPage(t, r, { context: page.context() }); await shows(other, 'x/d3');
+  const length = (n) => until('the rows', async () => (await points(page, 'a')).length === n);
+  await typeThrough(page, '2026-03-05', async () => {
+    fs.writeFileSync(file.path, JSON.stringify(DAYS)); await length(4);
+    await r.put({ x: chart([...DAYS, row('d5', '2026-03-12')]) }); await length(5);
+    await slider(other).focus(); await other.keyboard.press('Home'); await shows(other, 'x/d1');
+  });
+  await shows(page, 'x/d3');
+});
+
+test('a point that the user writes about with Point stays shown too', async (t) => {
+  const r = await rig(t, { items: { x: chart(DAYS.slice(0, 3)) } }); const page = await openPage(t, r); await shows(page, 'x/d3'); const other = await openPage(t, r, { context: page.context() }); await shows(other, 'x/d3');
+  await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator('.part .part h3').click(); const box = page.locator('.pointed textarea'); await box.pressSequentially('too '); await page.getByRole('button', { name: '2026-03-05: not sent yet' }).waitFor();
+  await r.put({ x: chart(DAYS) }); await until('the new row', async () => (await points(page, 'a')).length === 4); await slider(other).focus(); await other.keyboard.press('Home'); await shows(other, 'x/d1');
+  await page.keyboard.type('high'); assert.equal(await box.inputValue(), 'too high'); await shows(page, 'x/d3');
+});
+
+test('a chart opens on a row that waits; marked rows are named in words, one tap chooses one, and the count in the strip ends there', async (t) => {
+  const context = await (await browser()).newContext({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
+  const rows = Array.from({ length: 30 }, (_, i) => row(`r${i}`, `Week ${i}`, i)); const item = { ...chart(rows), needs_you: ['r5'] };
+  const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, { context }); await shows(page, 'x/r5');
+  const named = (words) => page.locator('main').getByRole('button', { name: words, exact: true });
+  await named('Week 5: waiting on you').waitFor(); await slider(page).press('End'); await shows(page, 'x/r29');
+  await named('Week 5: waiting on you').tap(); await shows(page, 'x/r5'); await slider(page).press('End'); await shows(page, 'x/r29');
+  await page.getByRole('button', { name: /1 waiting on you/ }).tap(); await shows(page, 'x/r5'); await until('the row to be in view', () => page.locator('.part .part[data-ref="x/r5"]').evaluate((e) => { const b = e.getBoundingClientRect(); return b.top > 0 && b.top < 500; }));
+  await slider(page).press('Home'); await page.getByRole('button', { name: 'Comment on Week 0' }).tap(); await page.getByLabel('Your comment on Week 0').fill('low'); await named('Week 0: not sent yet').waitFor();
+  const shapes = await page.locator('[data-tick]').evaluateAll((l) => l.map((e) => { const c = getComputedStyle(e); return [e.dataset.tick, `${c.width} ${c.borderWidth}`]; })); assert.equal(new Set(shapes.map((x) => x[1])).size, 2, 'waiting and unsent differ in shape');
+  await page.getByRole('button', { name: 'Remove' }).tap();
+  await r.put({ x: { ...item, data: { ...item.data, rows: rows.map((x, i) => (i > 9 ? { ...x, a: 99 } : x)) } } }); await named('Week 10: changed').waitFor(); await page.getByText(/and \d+ more/).waitFor();
+  assert.ok(await page.locator('main').evaluate((e) => e.scrollWidth <= innerWidth));
+});
+
+test('a date and time with a space stands to scale as one with a T', async (t) => {
+  const r = await rig(t, { items: { x: chart([row('p', '2026-03-02 09:00'), row('q', '2026-03-20 09:00:00'), row('s', '2026-03-11 09:00')]) } }); const page = await openPage(t, r); await slider(page).waitFor();
+  near((await points(page, 'a')).map((q) => q[1]), [0, 0.5, 1]); await shows(page, 'x/q');
+});
+
+test('the axis reads what the line shows, also for large values close together', async (t) => {
+  const r = await rig(t); const page = await openPage(t, r);
+  for (const [i, values] of [[0, 7.5, 10], [-20, 35, 80], [1000000, 1000001], [20000.1, 20000.4], [1200000, 3400000], [0.001, 0.004]].entries()) {
+    await r.put({ x: chart(values.map((v, k) => row(`v${i}${k}`, k, v))) }); await until('the points', async () => (await chosen(page).catch(() => '')) === `x/v${i}${values.length - 1}`);
+    const axis = (await page.locator('[data-axis] > *').allInnerTexts()).map((s) => ({ s, v: Number(s.replace(/[,KM]/g, '')) * (s.endsWith('M') ? 1e6 : s.endsWith('K') ? 1e3 : 1) })); const [lo, hi] = [axis[0].v, axis.at(-1).v];
+    near((await points(page, 'a')).map((q) => q[2]), values.map((v) => (v - lo) / (hi - lo))); near(axis.map((a) => (a.v - lo) / (hi - lo)), axis.map((_, k) => k / (axis.length - 1)));
+    for (const { s } of axis) assert.match(s, /^-?([\d,]+(\.\d{1,3})?|[\d.]{1,5}[KM])$/);
   }
 });

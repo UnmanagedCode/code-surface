@@ -1,0 +1,16 @@
+{
+  "description": "A chart or graph of numbers: `lines` for a trend over time or a measurement, `bars` to compare amounts. Up to four series in one unit. In `lines` the user picks a point to read its values and comment on it. `x` names the field of a row that holds its label; numbers and ISO dates there are placed to scale. A number that is missing is null.",
+  "example": {
+    "type": "lines",
+    "x": "hour",
+    "unit": "ms",
+    "series": [{ "id": "p50", "label": "Median" }, { "id": "p95", "label": "Slowest 5%" }],
+    "rows": [
+      { "id": "h9", "hour": "09:00", "p50": 34, "p95": 120 },
+      { "id": "h10", "hour": "10:00", "p50": 41, "p95": 160 },
+      { "id": "h11", "hour": "11:00", "p50": 39, "p95": null },
+      { "id": "h12", "hour": "12:00", "p50": 58, "p95": 240 },
+      { "id": "h13", "hour": "13:00", "p50": 44, "p95": 175 }
+    ]
+  }
+}

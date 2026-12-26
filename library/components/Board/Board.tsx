@@ -20,17 +20,26 @@ export function check(data) {
 // As an Input looks.
 const SELECT = 'mt-2 h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-base shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50 md:text-sm dark:bg-input/30';
 const WORDS = '[overflow-wrap:anywhere]';
+const DRAG = 'application/x-board-card';
 
 export default function Board({ data, title }) {
   const at = useAddress(); const closed = useSurface((s) => s.finished);
   const { valueOf, enter } = useValues();
-  const root = useRef(null); const held = useRef(null); const dragged = useRef(null);
-  // A card that changes its lane is drawn anew: what had the focus in it gets it back.
+  const root = useRef(null); const dropped = useRef(null);
+  // A redraw can move a card, and with it take the focus from what is in it. Only then, and after a drop, is focus put there.
+  const focused = typeof document === 'undefined' ? null : document.activeElement;
+  const was = root.current?.contains(focused) ? focused : null;
+  const lane = was?.closest('[role=group]');
   useLayoutEffect(() => {
-    if (!held.current || (document.activeElement && document.activeElement !== document.body)) return;
-    const [id, tag] = held.current;
-    const e = root.current.querySelector(`[data-card="${id}"] ${tag}`);
-    e?.focus(); e?.setSelectionRange?.(e.value.length, e.value.length);
+    const find = (id) => root.current.querySelector(`[data-card="${id}"]`);
+    if (dropped.current) { find(dropped.current)?.querySelector('select').focus(); dropped.current = null; return; }
+    if (!was || document.activeElement !== document.body) return;
+    // Moved among the cards of its lane it is the same element; in another lane it is a new one, in the same place of its card.
+    if (was.isConnected) return was.focus();
+    const old = was.closest('[data-card]'); const card = old && find(old.dataset.card);
+    if (!card || card.closest('[role=group]') === lane) return;
+    const e = card.querySelectorAll(was.tagName)[[...old.querySelectorAll(was.tagName)].indexOf(was)];
+    e?.focus(); e?.setSelectionRange?.(was.selectionStart, was.selectionEnd);
   });
   const cards = data.cards.map((c) => {
     const start = data.lanes.find((l) => l.id === c.lane).label;
@@ -38,31 +47,32 @@ export default function Board({ data, title }) {
     return { ...c, start, value, shown: data.lanes.find((l) => l.label === value)?.id ?? c.lane };
   });
   const move = (c, label) => enter(`${at}/${c.id}`, c.title, label, c.start);
+  // A drag says which card of which board it holds, so that nothing else that is dropped moves one.
   const drop = (label) => (e) => {
-    const c = cards.find((x) => x.id === dragged.current);
-    if (!c || closed) return;
-    e.preventDefault(); dragged.current = null;
+    const [from, id] = JSON.parse(e.dataTransfer.getData(DRAG) || '[]');
+    const c = from === at && !closed && cards.find((x) => x.id === id);
+    if (!c) return;
+    e.preventDefault();
     if (c.value === label) return;
-    document.activeElement?.blur?.(); held.current = [c.id, 'SELECT']; move(c, label);
+    dropped.current = id; move(c, label);
   };
 
   return <Card title={title}>
     <div ref={root} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] items-start gap-3">{data.lanes.map((lane) => {
       // What the user moved stands at the end.
       const here = cards.filter((c) => c.shown === lane.id).sort((a, b) => (a.value !== a.start) - (b.value !== b.start));
-      return <div key={lane.id} role="group" aria-label={lane.label} onDragOver={(e) => { if (dragged.current && !closed) e.preventDefault(); }} onDrop={drop(lane.label)} className="min-w-0 self-stretch rounded-lg border p-2.5">
+      return <div key={lane.id} role="group" aria-label={lane.label} onDragOver={(e) => { if (!closed && e.dataTransfer.types.includes(DRAG)) e.preventDefault(); }} onDrop={drop(lane.label)} className="min-w-0 self-stretch rounded-lg border p-2.5">
         <h3 className={`mb-3 font-semibold ${WORDS}`}>{lane.label} <span className="font-normal text-muted-foreground">{here.length}</span></h3>
         <ul className="space-y-3">{here.map((c) => <Part key={c.id} as="li" id={c.id} label={c.title} data-card={c.id}
-          onFocus={(e) => { held.current = [c.id, e.target.tagName]; }} onBlur={(e) => { if (document.activeElement !== e.target) held.current = null; }}
           className={`rounded-lg border bg-background p-2.5 ${WORDS}`}>
           {/* Only the words are dragged: in the whole card the mouse could not select text in an open comment. */}
-          <div draggable={!closed} onDragStart={() => { dragged.current = c.id; }} onDragEnd={() => { dragged.current = null; }} className={closed ? '' : 'cursor-grab'}>
+          <div draggable={!closed} onDragStart={(e) => e.dataTransfer.setData(DRAG, JSON.stringify([at, c.id]))} className={closed ? '' : 'cursor-grab'}>
             <h4 className="font-semibold"><Inline text={c.title} /></h4>
             {c.text && <Md text={c.text} className="mt-1 text-sm" />}
           </div>
           {/* A lane that is gone stays among the choices while it is what the user picked. */}
           <select aria-label={`Lane of ${c.title}`} value={c.value} disabled={closed} onChange={(e) => move(c, e.target.value)} className={`clear-both ${SELECT}`}>
-            {[...new Set([...data.lanes.map((l) => l.label), c.value])].map((label) => <option key={label}>{label}</option>)}
+            {[...new Set([...data.lanes.map((l) => l.label), c.value])].map((label) => <option key={label} value={label}>{label}</option>)}
           </select>
         </Part>)}</ul>
       </div>;

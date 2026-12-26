@@ -79,6 +79,54 @@ test('a card that the conductor moves keeps the focus and the words of an open c
   assert.equal(await box.inputValue(), 'when is it due?');
 });
 
+test('a queued move stays in its lane, with the focus, when the conductor changes another card', async (t) => {
+  const { r, page } = await open(t); await lane(page, 'Export').selectOption('Done'); await lane(page, 'Export').focus();
+  await r.put({ x: board({ search: { text: 'Slow.' } }) }); await page.getByText('Slow.').waitFor();
+  await stands(page, { 'To do': ['Fix the login'], Busy: ['Search'], Done: ['Export'] }); await focused(page, 'Export'); await queued(page, 1);
+  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /^"Export" \(x\/export\).*: Done$/);
+});
+
+test('after a comment is removed, a redraw neither takes the focus nor scrolls, also when that card moves', async (t) => {
+  const many = [...CARDS, ...Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, lane: 'busy' }))];
+  const { r, page } = await open(t, board({}, LANES, many), { width: 390 });
+  await page.getByRole('button', { name: 'Comment on Export' }).click(); await page.getByRole('button', { name: 'Remove' }).click();
+  const top = () => page.locator('main').evaluate((e) => e.scrollTop);
+  await page.locator('main').evaluate((e) => e.scrollTo(0, 1500)); const at = await top(); assert.ok(at > 1000);
+  for (const [patch, words] of [[{ search: { text: 'Slow.' } }, 'Slow.'], [{ search: { text: 'Slow.' }, export: { lane: 'done', text: 'Moved.' } }, 'Moved.']]) {
+    await r.put({ x: board(patch, LANES, many) }); await page.getByText(words).waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true, words); assert.ok(Math.abs(await top() - at) < 300, `${words}: scrolled to ${await top()}`); // the view follows its content by a card at most
+  }
+});
+
+test('a card that the conductor moves keeps the caret and the selection where they were', async (t) => {
+  const { r, page } = await open(t); await page.getByRole('button', { name: 'Comment on Export' }).click();
+  const box = page.getByLabel('Your comment on Export'); await box.pressSequentially('when is due');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+  await r.put({ x: board({ export: { lane: 'done' } }) }); await stands(page, { 'To do': ['Fix the login'], Busy: ['Search'], Done: ['Export'] });
+  await page.keyboard.type('it '); assert.equal(await box.inputValue(), 'when is it due');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowRight');
+  await r.put({ x: board({ export: { lane: 'busy' } }) }); await stands(page, { 'To do': ['Fix the login'], Busy: ['Export', 'Search'], Done: [] });
+  assert.deepEqual(await box.evaluate((e) => [e === document.activeElement, e.value.slice(e.selectionStart, e.selectionEnd)]), [true, 'due']);
+});
+
+test('a label with extra white space is the lane it names', async (t) => {
+  const lanes = [LANES[0], { id: 'busy', label: 'In  review' }, { id: 'done', label: 'Done ' }, { id: 'ship', label: 'Ready\nto ship' }];
+  const { r, page } = await open(t, board({}, lanes));
+  const chosen = (title) => lane(page, title).evaluate((e) => e.selectedIndex);
+  assert.equal(await chosen('Search'), 1);
+  for (const i of [2, 3, 1]) { await lane(page, 'Export').selectOption({ index: i }); await until(`lane ${i}`, async () => (await page.locator('main [role=group]').nth(i).locator('[data-card=export]').count()) === 1); assert.equal(await chosen('Export'), i); }
+  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /In\s+review$/);
+});
+
+test('a drag that an update cut short moves no card later, when text is dropped on a lane', async (t) => {
+  const { r, page } = await open(t); await page.getByRole('button', { name: 'Comment on Search' }).click(); await page.getByLabel('Your comment on Search').fill('selected words');
+  const from = await page.locator('main h4', { hasText: 'Export' }).boundingBox(); await page.mouse.move(from.x + 5, from.y + 5); await page.mouse.down(); await page.mouse.move(from.x + 40, from.y + 30, { steps: 5 });
+  await r.put({ x: board({ export: { lane: 'busy' } }) }); await stands(page, { 'To do': ['Fix the login'], Busy: ['Export', 'Search'], Done: [] }); await page.mouse.up();
+  const box = page.getByLabel('Your comment on Search'); await box.selectText(); const b = await box.boundingBox(); const to = await page.getByRole('group', { name: 'Done' }).boundingBox();
+  await page.mouse.move(b.x + 40, b.y + 18); await page.mouse.down(); await page.mouse.move(to.x + 30, to.y + 20, { steps: 10 }); await page.mouse.up();
+  await page.waitForTimeout(200); assert.equal(await lane(page, 'Export').inputValue(), 'Busy'); await queued(page, 1);
+});
+
 test('a lane that is gone stays the pick until the user chooses another', async (t) => {
   const { r, page } = await open(t, board()); await lane(page, 'Export').selectOption('Busy');
   await r.put({ x: board({ search: { lane: 'todo' } }, [LANES[0], LANES[2]], CARDS.map((c) => (c.id === 'search' ? { ...c, lane: 'todo' } : c))) });

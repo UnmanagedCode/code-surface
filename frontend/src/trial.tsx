@@ -1,11 +1,11 @@
 // The workshop's side of the runtime: draws one item, part by part, and says what is wrong with it.
 import { renderToString } from 'react-dom/server.browser';
 import * as builtIns from '@/components/index';
-import { Address, isLoaded, prepare, provide, Queue, register, Versions, type Module, type Spec } from '@/runtime/host';
+import { Address, prepare, provide, Queue, register, Versions, type Module, type Spec } from '@/runtime/host';
 
 export { badFields } from '@/runtime/fields';
 register(builtIns as Record<string, Module>);
-export { isLoaded, provide };
+export { provide };
 /** Component name → its description and example. */
 export const abouts = Object.fromEntries(Object.entries(builtIns as Record<string, Module>).map(([n, m]) => [n, m.about]));
 

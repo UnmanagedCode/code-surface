@@ -41,6 +41,12 @@ test('a refused or lost send says so; one that arrived without its confirmation 
   assert.equal(lost.code, 'UNSURE'); assert.match(lost.error, /may or may not.*Check the session/);
 });
 
+test('while code-conductor cannot be reached, a send and a tool call say so', async (t) => {
+  const r = await rig(t); await r.cc.close();
+  const said = await r.submit({ text: 'hello' }); assert.deepEqual([said.status, said.code], [503, 'OFFLINE']); assert.match(said.error, /code-conductor could not be reached/);
+  const read = await r.tool('read_surface'); assert.equal(read.code, 'OFFLINE'); assert.match(read.error, /code-conductor could not be reached/);
+});
+
 // Rule: a choice is open until it is answered here, or the conductor changes or removes it.
 describe('an answer', { concurrency: 8 }, () => {
   test("to cc's pending question goes out in cc's own format, whatever else goes with it", async (t) => {
@@ -208,7 +214,7 @@ describe('what waits on the user', { concurrency: 8 }, () => {
   });
 
   test('is a plan while it can be decided', async (t) => {
-    const { r } = await planned(t); assert.deepEqual(r.view().needs, ['p']); assert.equal(await waits(r), true);
+    const { r } = await planned(t); await until('cc to say that it waits', () => r.view().needs.length); assert.deepEqual(r.view().needs, ['p']); assert.equal(await waits(r), true);
     await r.submit({ comments: [{ ref: 'p/two', label: 'Step two', text: 'why?' }] }); await until('cc to stop waiting, as after any message', () => !r.view().needs.length);
     const next = await planned(t); await next.decide('approve'); await until('the decision', () => !next.r.view().needs.length);
   });

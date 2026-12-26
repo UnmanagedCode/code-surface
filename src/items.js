@@ -6,7 +6,7 @@ export const hash = (s) => createHash('sha256').update(typeof s === 'string' ? s
 export const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The first id used twice among siblings, or null. An id is an address, so it must be unique where it is read. */
-export function duplicateId(v) {
+function duplicateId(v) {
   if (Array.isArray(v)) {
     const seen = new Set();
     for (const e of v) {

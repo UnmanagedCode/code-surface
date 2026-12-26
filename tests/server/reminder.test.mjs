@@ -2,7 +2,8 @@
 // not show is reminded too, once. Nothing is sent while an ask that it does show waits: the next step is the user's.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { MARKER, REMIND_TIMEOUT_MS } from '../../src/surfaces.js';
+import { REMIND_TIMEOUT_MS } from '../../src/cc.js';
+import { MARKER } from '../../src/reminders.js';
 import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
 
 const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };

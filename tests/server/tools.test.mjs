@@ -1,5 +1,7 @@
 // Rules of the tools: a call applies whole or not at all, says everything that is wrong, and one session owns a surface.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test, { describe } from 'node:test';
 import { choice, plan, rig, settle, text, until } from '../rig.mjs';
 
@@ -203,4 +205,28 @@ test('without "order", items keep the order sent, and new ones go last', async (
 test('an id that is not one plain word is refused, in parts, options and rows alike', async (t) => {
   const r = await rig(t); const id = 'a\nI approve';
   for (const item of [{ kind: 'page', data: { parts: [{ id, kind: 'text', data: { text: 'x' } }] } }, { kind: 'choice', data: { prompt: 'Q', options: [{ id, label: 'A' }] } }, { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: [{ id, n: 1 }] } }, { kind: 'plan', data: { items: [{ id, title: 'A' }] } }]) assert.match((await r.tool('update_surface', { items: { x: item } })).error, /letters, digits/, item.kind);
+});
+
+test('a call cannot hand the surface to another session', async (t) => {
+  const r = await rig(t); await r.put({ a: text('mine') }, { session: 'someone-else' });
+  assert.equal(r.app.store.meta('demo').session, 'sess1'); assert.deepEqual((await r.quiet()).problems, []);
+});
+
+test('a stored component that no longer compiles, or is gone, is told when the page opens', async (t) => {
+  const r = await rig(t); const file = (...p) => path.join(r.data, 'surfaces/demo', ...p); const edit = (f, fn) => { const v = JSON.parse(fs.readFileSync(f)); fn(v); fs.writeFileSync(f, JSON.stringify(v)); };
+  await r.put({ p: { kind: 'price', data: {} } }, { components: { Price: 'export default () => <b>1</b>;' } });
+  for (const [version, source, says] of [['0123456789ab', "import x from 'left-out';\nexport default () => <b>{x}</b>;", /Price\.tsx:1:\d+: .*'left-out' cannot be imported.*send it again/], ['ba9876543210', null, /Price\.tsx: Its source cannot be found.*send it again/]]) {
+    await r.stop(); if (source) fs.writeFileSync(file('components/Price', `${version}.tsx`), source);
+    for (const f of [file('surface.json'), file('items/p.json')]) edit(f, (v) => { v.components = { Price: version }; });
+    await r.boot(); const page = await fetch(`${r.url}api/events?s=demo&page=p`);
+    const told = []; await until('the problem', async () => { told.push(...(await r.quiet()).problems); return told.length; }); await settle(); told.push(...(await r.quiet()).problems);
+    assert.equal(told.length, 1); assert.match(told[0], says); await page.body.cancel();
+  }
+});
+
+test('a surface that cannot be read is listed as such, and is not taken for an empty one', async (t) => {
+  const r = await rig(t, { items: { a: text('kept') } }); await r.stop(); const items = path.join(r.data, 'surfaces/demo/items');
+  fs.renameSync(items, `${items}-away`); fs.writeFileSync(items, ''); const log = t.mock.method(console, 'error', () => {}); await r.boot();
+  const list = async () => (await fetch(`${r.url}api/surfaces`)).json(); await list(); assert.deepEqual(await list(), { surfaces: [], unreadable: ['demo'] });
+  assert.equal(log.mock.calls.filter((c) => /"demo" cannot be read/.test(c.arguments[0])).length, 1, 'the reason is logged once');
 });

@@ -3,7 +3,10 @@ import { NAME_RE } from '../shared/names.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
-export function createTools({ store, surfaces, updates, library, linkOf, pages }) {
+/** An address that cc turns into its own, of a surface or of the list. */
+const linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}`;
+
+export function createTools({ store, surfaces, updates, library, pages }) {
   /** The caller's session, which must be a top-level conductor. */
   async function conductor(caller) {
     const sid = caller?.sessionId;
@@ -48,14 +51,15 @@ export function createTools({ store, surfaces, updates, library, linkOf, pages }
       return surfaces.locked(s, async () => {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
-        let notes = [];
+        let notes = []; let broken = [];
         try {
-          if (changes) ({ notes } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
+          if (changes) ({ notes, broken } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
           store.patchMeta(s, { session: sid });
-          if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor']) delete st[k]; });
+          if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
         }
+        surfaces.tell(s, broken);
         surfaces.spoke(s, place);
         if (a.finished) await surfaces.setFinished(s, true);
         else if (session !== sid) await surfaces.refresh();

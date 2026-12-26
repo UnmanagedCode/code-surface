@@ -162,7 +162,7 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   r.file = (name, v) => { fs.writeFileSync(path.join(dir, name), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v)); return { file: { path: path.join(dir, name) } }; };
   r.stop = async () => { r.app.stopped = true; await r.app.close(); };
   r.boot = async (port = 0) => {
-    r.app = await startServer({ port, ccUrl: cc.url, dataDir: r.data, graceMs: GRACE, pollMs: 40, workshop: sharedWorkshop(), ...options });
+    r.app = await startServer({ port, ccUrl: cc.url, mcpUrl: `${cc.url}/mcp`, dataDir: r.data, graceMs: GRACE, pollMs: 40, workshop: sharedWorkshop(), ...options });
     r.url = `http://127.0.0.1:${r.app.port}/`;
     if (open) await r.open();
   };

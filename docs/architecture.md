@@ -1,28 +1,37 @@
 # How Code Surface works
 
+What the user sees: [features.md](features.md). Routes, messages and formats: [protocol.md](protocol.md).
+
 ```
 conductor ── update_surface ─► POST /api/mcp ─► workshop draws it ─► store ─ SSE ─► page
           ── plan with a ```surface block ─► cc /ws events ─┘                        │
 user ◄─────────────────────────────────────────────────────────────────────────────┤
      ── POST api/submit ─► checks against cc ─► /ws `mode` + `prompt` frames ─► conductor
-reminder ─► POST /mcp/tools/send_prompt, with `plugin` ─► conductor
+reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 ```
 
 | Path | Holds |
 |---|---|
-| `server.js` | Routes, the event stream, the content policy, starting it all |
-| `src/mcpTools.js` | The four tools and who may call them |
+| `server.js` | Routes, the content policy, starting it all |
+| `src/mcpTools.js` | The tools and who may call them |
 | `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
-| `src/surfaces.js` | Following sessions, plan blocks, the end-of-turn check, reminders, submits, the state sent to the page |
+| `src/surfaces.js` | Following sessions, plan blocks, and what the parts below share |
+| `src/pages.js` | The open pages: streaming the state to them, noticing that one has gone |
+| `src/open.js` | What is open: questions, plans to decide, what waits on the user |
+| `src/reminders.js` | The end-of-turn check, reminders, parts that failed on a page |
+| `src/submit.js` | Checking and sending what the user entered |
+| `src/view.js` | The state sent to the page |
 | `src/message.js`, `src/blocks.js` | The text of a submit; reading `surface` blocks |
 | `src/files.js` | Files that items name, local and on other Systems |
+| `src/follower.js` | Following those files while a surface is in use: when changed content is shown, and when the conductor hears of it |
 | `src/library.js` | Lookup, proposals, saving |
 | `src/store.js`, `src/items.js` | Storage; what an item is, what can be read from one, and its content keys |
+| `src/background.js` | Work that nobody waits for: its errors go to the log |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `point.ts` takes the taps of Point mode |
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the pill and the counts; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
@@ -58,7 +67,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - **A draft carries the key** of its element in the version that was drawn (`enter`, `state/entries.ts`). Typed text keeps the key it was begun with.
 - **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others: for a decision or a full send, all that is queued by then. A plan is decided only with the key of its open version.
 - **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when its element has another key or is gone.
-- **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `pages/Surface.tsx`).
+- **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `state/point.ts`).
 - **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part, and the `send` of a `useDraft` that one draft. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
 - **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. A decision on a plan that did not arrive is named too, until the user decides again or dismisses it, or the plan is decided, replaced, changed or removed (`missing`). After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands; one that is docked is always in view, so while there is one the others show nothing. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
 - **A value stays on the page once it was sent** (`useValues`, `state/values.ts`). The send clears its draft in `fields` and keeps the value as the `ui` draft `sent:<address>`, with the item's `sentAt` and the `start` it took the place of: what the component says that the data holds. It counts while both are the same, and is ignored otherwise; nothing that reads it deletes it, since a tab that is behind cannot judge it. A change beside it in the item, or a new version of the component, does not.
@@ -75,7 +84,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
 
 ### What waits and what changed
-- **What waits is decided by the server** (`needs`, `src/surfaces.js`), so it is the same on every device: open questions, plans that can be decided, and what an item's `needs_you` names (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun on the item as the conductor sent it last (`itemAt`); what a file changed since makes no difference to words (`submitLocked`). `replied` in the state holds when the item had been sent that was replied to, so the same item sent again waits again. `needs_you` is in no content key: it makes no pick outdated. An id that is certainly not in the item is refused (`namedIn`); in an own component, or where a file fills the item or part, every id is taken.
+- **What waits is decided by the server** (`needs`, `src/open.js`), so it is the same on every device: open questions, plans that can be decided, and what an item's `needs_you` names (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun on the item as the conductor sent it last (`itemAt`); what a file changed since makes no difference to words (`createSubmit`, `src/submit.js`). `replied` in the state holds when the item had been sent that was replied to, so the same item sent again waits again. `needs_you` is in no content key: it makes no pick outdated. An id that is certainly not in the item is refused (`namedIn`); in an own component, or where a file fills the item or part, every id is taken.
 - **What changed is decided by the page** (`state/marks.ts`), against what was last seen in this browser. An item and each entry with an `id` in its data has a hash (`printOf`); white space and the order of keys make no difference. The version of the component that draws an item is part of its hash.
 - **Three snapshots.** `now` is what the surface holds, `seen` what was looked at, `base` what the marks compare with. A mark is `now` against `base`, a count `now` against `seen`. `settle` sets `base` to `seen`: for one item when its content changes, for all at a send and when the page is hidden. `seen` is one entry in `localStorage`, shared by the tabs. Where there is none, this is the first visit and nothing is marked; a surface that was seen empty has one.
 - **Seen** is an item when each changed place in it was on screen and uncovered for `LOOK_MS`, and the user has moved, scrolled, tapped or typed since it changed (`look`). What a closed fold or tab holds is seen with its item. A place that the user pressed or typed in was seen at once.
@@ -87,7 +96,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 `tests/page/marks.test.mjs` pins these.
 
 ### Reminders
-At the end of a turn the server sends the conductor one message at most (`remind`, `src/surfaces.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
+At the end of a turn the server sends the conductor one message at most (`remind`, `src/reminders.js`). Which turn a tool call or a plan belongs to follows from cc's event numbers, not from a clock or from when the server saw it.
 
 | When | It says |
 |---|---|
@@ -95,7 +104,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
-- It goes out as the plugin's own message, not the user's: `POST <cc>/mcp/tools/send_prompt` with `{"sessionId": "<sessionId>", "text": "…", "plugin": "code-surface"}`. What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
+- It goes out as the plugin's own message, not the user's, through cc's tool `send_prompt` ([request](protocol.md#http)). What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
 - cc goes on waiting on an ask after a reminder. So the server remembers which one it reminded about (`remindedAsk` in `state.json`), and applies only the other two rows to it from then on.
 - Nothing is sent while cc waits on an ask that the surface shows: the next step is the user's.
 - A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.
@@ -107,9 +116,10 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **The workshop** (`src/workshop/`) checks a component before it reaches the page. A child process compiles TSX (Rolldown), checks imports, draws each item once with its data and makes one stylesheet per page (Tailwind). What it refuses never replaces what works. A component that hangs, exits or runs out of memory costs that child only. Limits: the defaults of `createWorkshop` and the memory flag in `src/workshop/index.js`.
 - **What a component may import** is `FILES` (`src/workshop/compile.js`), each a module of its own in both builds (`RUNTIME`, `frontend/build.ts`). What `@surface/ui` is built on is among them, so the source of one of its components works as an agent's own.
 - **What a component gives others** is the components it exports, default or by name; a default export is needed only to draw a kind. A file without one can be saved too, with no example and no trial draw. In the compiled importer they are stand-ins (`live`, `runtime/host.tsx`) that draw the version which the item asks for, so a new version needs no other component to be compiled again.
-- **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([README](../README.md#keep-the-components-in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
+- **`@surface/ui`** is the files in `frontend/src/components/ui`, copied from cc ([in step with cc](#in-step-with-cc)). `search_library` reads its `ui` entries from the same files, and its `kit` entry from `runtime/kit.tsx`: the comments there are what an agent learns the kit from.
 - **A page loads `@surface/ui` or `radix-ui` only for a component that imports it.** So a built-in kind imports the single file, `@/components/ui/<file>`, and never `@surface/ui`. `tests/page/ui.test.mjs` pins it.
-- **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX.
+- **A stored component that no longer compiles**, as after an update of the plugin, is told once per version to each session that works on the surface (`toldVersions` in `state.json`), when a page opens or the surface changes. One that compiles is drawn, and the page tells if that fails.
+- **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX. It is told for the surface it happened on, also when the page shows another one by the time it is sent.
 - **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
 - **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
 - **What a component uses** is what it imports from `@surface/components/<Name>` (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
@@ -120,7 +130,7 @@ Entries of the library that come with the plugin: one directory each in `library
 
 - **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. Its source is printed with every lookup, so it is kept short.
 - **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
-- **Lookup** (`find`, `library.component` in `src/library.js`): the project's entry, the one for all projects, the one that comes with the plugin, the built-in kind.
+- **Lookup** is `find` and `library.component` in `src/library.js`; the order is in [features.md](features.md#library).
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
 - **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
 - **`check`** names the entry and what to send instead. It judges a worker's file too, where stray `fields` are ignored.
@@ -129,24 +139,66 @@ Entries of the library that come with the plugin: one directory each in `library
 
 ## Files
 
-- An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js`.
+- An item takes a value of its `data` from a file with `files`, or is a file as a whole with `file`. Limits and intervals are constants in `src/files.js` and `src/follower.js`.
 - Local files are looked at on every poll while a page is open or the session is followed. Files on another System are read through cc's `POST /api/exec`, only while a page is open, and less often while they do not change. An unreachable System is said on the item, which keeps what was read.
 - A kind that a file names and the surface does not have yet is taken from the library (`lacks`, `src/updates.js`). The item keeps the time it was sent, so this is no update by the conductor.
 - Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.
 - A picture is served only at an address made from a file that the surface names.
-- A page says goodbye when it leaves and counts as gone after `GONE_MS` (`server.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
+
+## In step with cc
+
+Colours and fonts come live from cc. The files in `frontend/src/components/ui` are copies, unedited except `button.tsx`, whose long labels wrap. To refresh them:
+
+```sh
+for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/components/ui/$(basename $f) $f; done
+```
+
+- `git diff` then shows what cc changed. Put the wrapping back into `button.tsx`: `tests/page/layout.test.mjs` fails without it.
+- To add a component, copy its file from cc and add its line to `frontend/src/runtime/ui.ts`.
+- `npm run e2e` fails when a copy differs from the cc checkout it is given. It does not compare `button.tsx`.
+
+## Tests
+
+| Files | Run against |
+|---|---|
+| `tests/server/` | The backend, with a stub cc that speaks the frames and requests it uses (`tests/rig.mjs`). Tools are called over HTTP, as cc does |
+| `tests/workshop/` | The workshop alone, on the built runtime (`tests/workshop/shop.mjs`) |
+| `tests/page/` | The built page in Chromium, on the same stub cc (`tests/page/browser.mjs`). Requests to the web are answered by the test |
+| `harness/e2e.mjs` | A real cc with its fake CLI (`harness/scratch.mjs`), in cc's own frames |
+
+- **A rig is one surface**, `demo`, with its own data directory, stub cc and backend. The workshop is shared by the tests of a file: what it knows is keyed by content.
+- **The scratch cc** is a clone in a temp directory, with its own HOME, port and projects root. It is removed afterwards. The fake CLI plays turns that the test writes (`harness/fake.mjs`), and cannot call a tool: the harness makes the call as the session.
+- **`e2e` has parts**, each on a cc of its own, so they can run side by side: `E2E_PART=2` runs one. `E2E_ONLY=words` runs the steps with those words in their name. `CC_BASE_PATH=/x` serves cc under a path. A step may use what an earlier step of its part made. One that fails does not stop those after it.
+- **`tests/fixtures/format-1`** is a store as this version writes it. Never edit it: it shows that later versions migrate it.
+
+### Looking at a change of the page
+
+`npm run try -- <cc checkout> <screenshot directory>` is the way to see it: every sample in light and dark, on a desktop and a phone. Without a directory it stays up, to try the change by hand.
+
+- **A new sample** goes into `harness/samples.mjs`: an item in `items` and its name in `order`, and what it draws with in `components`. To have a picture of it, add it to the list of names and items in `harness/try.mjs`.
+- **What waits and what changed** is `release` there: `before` as the user left it, `after` as they find it.
+- **A ready-made component** needs nothing: its example is on the surface `components`, with a picture.
+- `e2e` takes pictures too when it is given a directory, at the moments its steps name.
+
+## Errors
+
+- **A request or tool call** answers with its error; what has no code is logged too.
+- **Work that nobody waits for** runs in `background` (`src/background.js`): what a timer, an event of cc or an opened page starts. Its errors go to the log, a repeated one once, and the backend goes on.
+- **A read from the disk** takes only a missing file or directory for an empty one (`ifThere`, `src/store.js`). Any other error is thrown.
+
+`tests/server/storage.test.mjs` pins these.
 
 ## Storage
 
 In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
 
 ```
-store.json                          format of the store; one of a newer format is refused and left untouched
+store.json                          format of the store; one of a newer or unknown format is refused and left untouched
 surfaces/<name>/surface.json        title, session, project, template, order, current component versions
                 items/<item>.json   the item, when it was sent, the component versions that draw it, the version that failed
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, the ask last reminded about, ids of sent drafts, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, plan, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
@@ -155,6 +207,8 @@ cache/<build>/                      compiled code, source maps, stylesheets; may
 Each save to the library is a new `<n>`, and surfaces hold copies. Drafts are in the browser's `localStorage`, under keys that start with `code-surface:`; what was last seen of a surface is there too.
 
 ## Accepted gaps
+
+Those that a user should know before starting are in the [README](../README.md#known-limitations).
 
 Questions and turns:
 - A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
@@ -197,7 +251,6 @@ Input and components:
 - In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.
 
 Marks:
-- "Changed" is not shared between devices.
 - A change in a closed tab or fold counts as seen with its item.
 - Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
 - What was moved or removed gives its item the pill, and no place in it a bar.
@@ -208,6 +261,4 @@ Marks:
 Running it:
 - Stopping the plugin can cut an update that writes several items part-way.
 - A page that is killed without a goodbye counts as open until `GONE_MS` has passed.
-- Only top-level conductors on cc's own machine. Drafts live in one browser.
 - Each open surface holds a connection, and a browser allows about six to cc over HTTP/1.1.
-- The page is tested in Chromium only.

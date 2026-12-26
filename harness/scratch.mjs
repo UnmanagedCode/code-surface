@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function until(what, fn, ms = 15000) {
   const end = Date.now() + ms;
@@ -22,6 +22,12 @@ export async function until(what, fn, ms = 15000) {
     await sleep(60);
   }
 }
+
+/** The plugin's own frame in cc's page; with a name, once it shows that surface. */
+export const frameOf = (page, name) => until(name ?? "the plugin's frame", () => page.frames().find((f) => {
+  const { pathname, searchParams } = new URL(f.url(), 'http://x');
+  return f !== page.mainFrame() && pathname.endsWith('/plugins/code-surface/') && (!name || searchParams.get('s') === name);
+}));
 
 const freePort = () => new Promise((resolve, reject) => {
   const s = net.createServer().once('error', reject);
@@ -130,9 +136,11 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
     await api('POST', '/api/plugins/code-surface/start', {});
   }
 
+  /** The session id of a row, which cc may know only a moment later. */
+  const sidOf = async (row) => row.sessionId ?? until('a session id', async () => (await api('GET', '/api/instances')).find((r) => r.id === row.id)?.sessionId);
   const plugins = (action) => api('POST', `/api/plugins/code-surface/${action}`, {});
   return {
-    url, root, api, close, restart, logFile, plugins,
+    url, root, api, sidOf, close, restart, logFile, plugins,
     projects: path.join(iso, 'projects'),
     /** Where cc keeps the plugin's data. */
     dataDir: path.join(iso, 'projects/.code-conductor/plugins/data/code-surface'),

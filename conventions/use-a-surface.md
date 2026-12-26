@@ -11,7 +11,7 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 - Send only the items that changed. Keep item names and the ids inside them: comments and drafts hang on them.
 - In each update, remove what is done and put what needs the user above what is only there to look up.
 - Ask with a `choice`. If you also call AskUserQuestion, put the `choice` up first and use the same question and labels.
-- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step: called together, cc submits the old text. Only a plan sent this way can be approved on the surface.
+- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface.
 
   ````markdown
   ```surface
@@ -25,7 +25,6 @@ When the user asks for a surface, or a message starts with `[Surface app:`, invo
 - Mark a plan item `verified` only if you checked it.
 - For data that a worker produces, name its file in `files` instead of copying it.
 - Fix every entry in `problems` before you go on.
-- A message that starts with `[Surface app: automatic message, not from the user]` is never an answer or an approval: do what it asks and nothing else.
 - When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
 
 ## When no kind fits
@@ -82,9 +81,8 @@ export default function Verdict({ data }) {
 - Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
 - Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.
 - Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
-- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` lists them, and with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source it shows is yours to change: send your version in `components`, under its name, or another if that is taken.
+- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source it shows is yours to change: send your version in `components`, under its name, or another if that is taken.
 - Draw an icon as an inline `<svg>`.
-- Use `window`, `document` and `fetch` in effects and handlers only: they are missing while the component is tried out.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
 - Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there:
 

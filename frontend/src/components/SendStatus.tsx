@@ -3,10 +3,11 @@ import { useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode
 import { Button } from '@/components/ui/button';
 import { Docked } from './Dock';
 import { OnScreen } from '@/runtime/host';
+import { LINK } from '@/lib/link';
+import { clock } from '@/lib/time';
 import { dismiss, openSession, retry, useRefusals, type Standing } from '@/state/actions';
 import { getState, setState, useSurface } from '@/state/page';
 
-const LINK = 'cursor-pointer px-1 py-1 text-sm text-muted-foreground underline';
 const Dismiss = ({ onClick }: { onClick: () => void }) => <button type="button" className={LINK} onClick={onClick}>Dismiss</button>;
 const Note = ({ children, status }: { children: ReactNode; status?: boolean }) => <p className="rounded-lg bg-muted px-3 py-2 text-left text-sm" role={status ? 'status' : undefined}>{children}</p>;
 
@@ -47,7 +48,7 @@ export function SendStatus() {
     {problem && <Note>{problem}</Note>}
     {notice && <Notice message={notice.message} />}
     {refusals.map((r) => <Refusal key={r.id} r={r} />)}
-    {sent && <p className="text-sm text-muted-foreground" role="status">Sent {new Date(sent.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. Waiting for the next update.</p>}
+    {sent && <p className="text-sm text-muted-foreground" role="status">Sent {clock(sent.at)}. Waiting for the next update.</p>}
   </div>;
 }
 

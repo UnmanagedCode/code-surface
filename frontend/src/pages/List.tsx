@@ -7,7 +7,7 @@ export function List({ go }: { go: (name: string) => void }) {
   const [list, setList] = useState<{ surfaces: Row[]; unreadable: string[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
-  const look = () => { if (!document.hidden) fetch('api/surfaces').then((r) => r.json()).then((v) => { setList(v); setFailed(false); }, () => setFailed(true)); };
+  const look = () => { if (!document.hidden) fetch('api/surfaces').then((r) => { if (!r.ok) throw new Error(`The plugin answered ${r.status}.`); return r.json(); }).then((v) => { setList(v); setFailed(false); }, () => setFailed(true)); };
   const reopen = (surface: string) => { setRefused(null); post('reopen', { surface }).then(look, (e) => setRefused(e instanceof TypeError ? 'The plugin could not be reached.' : e.message)); };
   useEffect(() => {
     document.title = 'Code Surface';

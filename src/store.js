@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NAME_RE } from '../shared/names.js';
 
-export const FORMAT = 1;
+const FORMAT = 1;
 
 export function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -12,21 +12,25 @@ export function writeAtomic(file, text) {
   fs.renameSync(tmp, file);
 }
 const writeJson = (file, v) => writeAtomic(file, `${JSON.stringify(v, null, 2)}\n`);
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-const names = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+/** What `read` gives, or `none` when there is no such file or directory. Whatever else goes wrong is an error. */
+const ifThere = (read, none) => { try { return read(); } catch (e) { if (e.code === 'ENOENT') return none; throw e; } };
+const names = (dir) => ifThere(() => fs.readdirSync(dir), []);
 
 /**
  * `live(surface, name, item)` gives an item as its files make it now: `{item, key, at, waiting}`, or null when it names none.
  * `key` changes with the files' content.
  */
-export function createStore({ dataDir, live = () => null }) {
+export function createStore({ dataDir, live }) {
   const root = path.join(dataDir, 'surfaces');
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const versionFile = path.join(dataDir, 'store.json');
   if (!fs.existsSync(versionFile)) writeJson(versionFile, { format: FORMAT });
   const { format } = readJson(versionFile);
   if (format > FORMAT) throw new Error(`The data in ${dataDir} was written by a newer version of this plugin (format ${format}).`);
+  if (format !== FORMAT) throw new Error(`The data in ${dataDir} has a format that this plugin does not know (${JSON.stringify(format)} in store.json).`);
   const loaded = new Map(); // surface → {meta, records, state, proposals}
+  const damaged = new Map(); // surface → why it could not be read, as logged
   const file = (s, ...p) => path.join(root, s, ...p);
 
   function load(s) {
@@ -35,8 +39,7 @@ export function createStore({ dataDir, live = () => null }) {
     const meta = readJson(file(s, 'surface.json'));
     const records = new Map();
     for (const f of names(file(s, 'items'))) if (f.endsWith('.json')) records.set(f.slice(0, -5), readJson(file(s, 'items', f)));
-    let state = {};
-    try { state = readJson(file(s, 'state.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    const state = ifThere(() => readJson(file(s, 'state.json')), {});
     const proposals = new Map();
     for (const f of names(file(s, 'proposals'))) if (f.endsWith('.json')) proposals.set(f.slice(0, -5), readJson(file(s, 'proposals', f)));
     v = { meta, records, state, proposals };
@@ -47,7 +50,7 @@ export function createStore({ dataDir, live = () => null }) {
 
   const store = {
     has: (s) => NAME_RE.test(s) && fs.existsSync(file(s, 'surface.json')),
-    exists(s) { if (!store.has(s)) return false; try { load(s); return true; } catch { return false; } },
+    exists(s) { if (!store.has(s)) return false; try { load(s); return true; } catch (e) { if (damaged.get(s) !== e.message) { damaged.set(s, e.message); console.error(`the surface "${s}" cannot be read:`, e.message); } return false; } },
     list: () => names(root).filter((s) => store.exists(s)),
     /** Surfaces that cannot be read. They are left as they are. */
     unreadable: () => names(root).filter((s) => store.has(s) && !store.exists(s)),
@@ -77,7 +80,7 @@ export function createStore({ dataDir, live = () => null }) {
     },
     putRecord(s, name, record) { writeJson(file(s, 'items', `${name}.json`), record); load(s).records.set(name, record); },
     removeItem(s, name) { fs.rmSync(file(s, 'items', `${name}.json`), { force: true }); load(s).records.delete(name); },
-    componentSource: (s, name, version) => { try { return fs.readFileSync(file(s, 'components', name, `${version}.tsx`), 'utf8'); } catch { return null; } },
+    componentSource: (s, name, version) => ifThere(() => fs.readFileSync(file(s, 'components', name, `${version}.tsx`), 'utf8'), null),
     putComponent(s, name, version, source) { const f = file(s, 'components', name, `${version}.tsx`); if (!fs.existsSync(f)) writeAtomic(f, source); },
     /** Every component version that an item or proposal is drawn with: `[name, version]`. */
     versionsInUse(s) {

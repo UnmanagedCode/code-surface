@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CHILD = path.join(path.dirname(fileURLToPath(import.meta.url)), 'child.js');
+const START_MS = 30_000;
+
+/** Component versions, name → hash, as `components` of `tryOut`. */
+export const toBuild = (versions, sourceOf) => Object.fromEntries(Object.entries(versions).map(([name, hash]) => [name, { hash, source: sourceOf(name, hash) }]));
 
 export class WorkshopError extends Error {}
 
@@ -12,7 +16,7 @@ export class WorkshopError extends Error {}
  * `stepMs`: how long one component may take to load, or one part to draw; counted from when the child says it begins.
  * `jobMs`: how long a job may take in all. `idleMs`: after this long without a job, the child is ended.
  */
-export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs = 20_000, startMs = 30_000, idleMs = 60_000, entry = CHILD }) {
+export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs = 20_000, idleMs = 60_000, entry = CHILD }) {
   let child = null; // {proc, ready, current, ended}
   let starting = null; // a child that is not ready yet
   let closed = false;
@@ -37,7 +41,7 @@ export function createWorkshop({ nodeDir, srcDir, cacheDir, stepMs = 2000, jobMs
     if (child) return child;
     const c = starting = start();
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { c.kill(); }, startMs);
+      const timer = setTimeout(() => { c.kill(); }, START_MS);
       c.onMessage = (m) => { if (m.ready) { clearTimeout(timer); resolve(); } };
       c.onEnd = (why) => { clearTimeout(timer); reject(new WorkshopError(`The process that tries out components did not start (${why}). ${c.stderr}`.trim())); };
     }).finally(() => { starting = null; });

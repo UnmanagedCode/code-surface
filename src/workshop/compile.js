@@ -6,7 +6,7 @@ export class CompileError extends Error {
   constructor(message, at) { super(message); this.where = at.where; this.frame = at.frame; }
 }
 /** What a component may import, and the file of the runtime that holds it. */
-export const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', 'react-dom': 'react-dom', 'radix-ui': 'radix-ui', 'class-variance-authority': 'cva', '@surface/ui': 'ui', '@surface/kit': 'kit' };
+const FILES = { react: 'react', 'react/jsx-runtime': 'react-jsx-runtime', 'react-dom': 'react-dom', 'radix-ui': 'radix-ui', 'class-variance-authority': 'cva', '@surface/ui': 'ui', '@surface/kit': 'kit' };
 const COMPONENT = /^@surface\/components\/([A-Z][A-Za-z0-9]*)$/;
 
 const PART = /^[A-Z]\w*$/;

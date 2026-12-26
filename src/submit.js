@@ -1,0 +1,80 @@
+// Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
+import { itemOf, keyAt } from '../shared/names.js';
+import { isObject, titlesOf } from './items.js';
+import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
+import { DECIDED, isAsk, isPlan, pending } from './open.js';
+import { refusal } from './refusals.js';
+
+/** What a refusal calls the things it is about; a few are enough to find them. */
+const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+
+/** `session(sid)`: the row of a live session, read afresh. */
+export function createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh }) {
+  const { allKeys, planProblem, questions, marked } = open;
+  return async function submit(s, sid, body) {
+    const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
+    // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
+    const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
+    const [picks, ticks] = ['answers', 'ticks'].map(fresh);
+    const comments = fresh('comments').map((d) => ({ ...d, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, value: str(d.value) }));
+    const text = gone.has(body.textRev) ? '' : str(body.text);
+    if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
+      if ([body.textRev, ...['answers', 'ticks', 'comments', 'fields'].flatMap((k) => (body[k] ?? []).map((d) => d?.rev))].some((rev) => gone.has(rev))) return { ok: true, repeated: true };
+      throw refusal('INVALID', 'There is nothing to send.');
+    }
+    const t = tracked.get(s);
+    if (!t) throw refusal('SESSION', finished(s) ? 'This surface is finished. Reopen it to send.' : 'Another surface is following this session. Reload this page to use this one.');
+
+    // Read afresh from code-conductor, which does not check any of this itself.
+    const row = await session(sid);
+    if (!row) throw refusal('SESSION', 'The conductor session is not running.');
+    const latest = (await cc.events(row.id)).findLast(isAsk) ?? t.ask;
+    const st = store.state(s); const keys = allKeys(s); const asked = new Map(questions(s).map((x) => [x.ref, x]));
+
+    if (plan) {
+      const p = planProblem(st, keys, row, latest, plan) ?? (plan.key === keys[plan.item] ? null : 'The plan has a newer version than the one on your screen. Look at that first.');
+      if (p) throw refusal('STALE', `Nothing was sent. ${p} What you wrote is still here.`);
+      if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
+    }
+    // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
+    const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
+    const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
+    if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
+    for (const d of [...comments, ...fields]) d.changed = !!d.seen && !same(d);
+
+    const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,
+      labels: x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id)).map((o) => o.label),
+      words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' })).filter((a) => a.labels.length || a.words);
+    const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
+    const ask = pending(row, latest);
+    const paired = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
+    const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
+    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired.text, plain].filter(Boolean).join('\n\n');
+    if (!message) throw refusal('INVALID', 'There is nothing to send.');
+
+    // What is sent settles the marks it is about, if it was entered on what the conductor sent last: what a file changed since makes no difference.
+    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)].filter((d) => !d.changed || d.itemAt === store.record(s, itemOf(d.ref))?.at).map((d) => d.ref).concat(plan ? plan.item : []);
+    const settled = marked(s).filter(({ ref }) => about.some((a) => `${a}/`.startsWith(`${ref}/`)));
+
+    const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
+    try {
+      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'bypassPermissions' });
+      await link.request({ t: 'prompt', id: row.id, text: message });
+    } catch (e) {
+      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'plan' }).catch((x) => console.error('could not restore plan mode:', x.message));
+      throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);
+    }
+    update(s, (now) => {
+      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref]), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
+      now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);
+      if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;
+      now.sentDrafts = [...(now.sentDrafts ?? []), ...[...picks, ...ticks, ...comments, ...fields].map((d) => d.rev), body.textRev].filter(Boolean).slice(-1000);
+      // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.
+      now.sent = now.spoke?.seq === st.spoke?.seq ? { at: Date.now() } : null;
+      now.notice = null;
+    });
+    refresh();
+    return { ok: true, text: message };
+  };
+}

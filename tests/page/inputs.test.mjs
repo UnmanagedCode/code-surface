@@ -210,6 +210,42 @@ describe('an entered value whose input is no longer drawn leaves the item to say
   });
 });
 
+test('own words on a question stay its answer when the part around it is edited, and nothing calls them outdated', async (t) => {
+  const inside = (intro) => ({ kind: 'page', data: { parts: [{ id: 'p', kind: 'compare', data: { intro, options: [{ id: 'a', title: 'A' }], parts: [{ id: 'q', ...choice() }] } }] } });
+  const r = await rig(t, { items: { x: inside('One.') } }); const page = await openPage(t, r); await page.getByLabel('Files', { exact: true }).click(); await page.getByLabel('Your own words on Which store?').fill('Redis');
+  await r.put({ x: inside('Two.') }); await page.getByText('Two.').waitFor(); assert.equal(await page.getByText('This changed since').count(), 0);
+  await page.send(); await page.getByText('You answered:').waitFor(); assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (x/p/q): Files. Note: Redis'); assert.equal(r.said('x/p/q'), 'Files (Redis)');
+});
+
+// Rule: what was entered answers what the conductor asked, whether its input is open or not.
+describe('an answer that is no longer drawn still answers: nothing waits, and sending it settles the ask', { concurrency: 3 }, () => {
+  const FIELD = `const Name = () => { const ref = useAddress() + '/name'; const [d, set] = useDraft('fields', ref); return <input aria-label="Name" value={d?.value ?? ''} onChange={(e) => set(e.target.value ? { label: 'Name', value: e.target.value } : null)} />; };`;
+  const HIDES = {
+    'a dialog that is closed': [`import { Card, useAddress, useDraft } from '@surface/kit';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@surface/components/Dialog';
+${FIELD}
+export default ({ title }) => <Card title={title}><Dialog><DialogTrigger>Edit</DialogTrigger><DialogContent><DialogTitle>Who</DialogTitle><Name /></DialogContent></Dialog></Card>;`,
+    (p) => p.getByRole('button', { name: 'Edit', exact: true }).click(), (p) => p.keyboard.press('Escape')],
+    'a tab that is left': [`import { Card, useAddress, useDraft } from '@surface/kit';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@surface/ui';
+${FIELD}
+export default ({ title }) => <Card title={title}><Tabs defaultValue="b"><TabsList><TabsTrigger value="a">First</TabsTrigger><TabsTrigger value="b">Second</TabsTrigger></TabsList><TabsContent value="a"><Name /></TabsContent><TabsContent value="b">Other</TabsContent></Tabs></Card>;`,
+    (p) => p.getByRole('tab', { name: 'First' }).click(), (p) => p.getByRole('tab', { name: 'Second' }).click()],
+  };
+  const waits = (page) => page.locator('.mark[data-is=waiting], .count[data-is=waiting]').count(); /* the pill and the count */ const field = (page) => page.getByLabel('Name', { exact: true });
+  for (const [what, [Own, open, close]] of Object.entries(HIDES)) test(what, async (t) => {
+    const r = await rig(t); assert.deepEqual((await r.put({ x: { kind: 'own', title: 'Who does it', needs_you: true } }, { components: { Own } })).problems, []); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
+    await open(page); await field(page).fill('Ada'); await until('it to wait no more', async () => await waits(page) === 0); assert.equal(await page.getByText('Not sent yet').count(), 1);
+    await close(page); await field(page).waitFor({ state: 'detached' }); assert.deepEqual([await waits(page), await page.getByText('Not sent yet').count()], [0, 0]); await page.getByRole('button', { name: '1 to send' }).waitFor();
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], '"Name" (x/name): Ada'); assert.deepEqual(r.view().needs, []);
+  });
+  test('a comment made with Point on words', async (t) => {
+    const r = await rig(t, { items: { x: { ...text('some words here'), needs_you: true } } }); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
+    await page.getByRole('button', { name: 'Point' }).click(); await page.getByText('some words here').click(); await page.getByLabel('Your comment', { exact: true }).fill('why?'); await page.getByRole('button', { name: 'Done' }).click();
+    await until('it to wait no more', async () => await waits(page) === 0); await page.send(); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.view().needs, []);
+  });
+});
+
 // Rule: a component may do what it likes with the data it is given; what other parts get stays.
 test('a component that sorts or extends what it was given works like any other', async (t) => {
   const Rank = `export default ({ data }) => { data.title = 'changed'; return <ul>{data.rows.sort((a, b) => b.score - a.score).map((r) => <li key={r.id}>{r.name}</li>)}</ul>; };`;

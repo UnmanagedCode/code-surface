@@ -40,6 +40,8 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
     const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
     if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
+    // Own words at a question are an answer: like a pick they go by the question alone, not by what is around it.
+    for (const f of fields) if (asked.has(f.ref)) f.about = undefined;
     const shown = { keys, entries: allEntries(s) }; for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
 
     const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,

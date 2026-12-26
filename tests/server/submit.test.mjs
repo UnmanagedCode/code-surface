@@ -139,6 +139,18 @@ test('words on an entry are marked when a group or part that it lies in changed 
   }
 });
 
+test('own words answer a question by the question alone: an edited part around it does not matter, with and without a pick; a comment there is marked', async (t) => {
+  const page = (v = {}) => ({ kind: 'page', data: { parts: [{ id: 'p', title: v.title ?? 'Stores', kind: 'compare', data: { intro: v.intro ?? 'Both work.', options: [{ id: 'a', title: 'A' }], parts: [{ id: 'q', ...choice(v.prompt) }] } }] } });
+  for (const patch of [{ intro: 'Both are fine.' }, { title: 'Storage' }]) for (const [picks, says, said] of [[[], '(own answer) Redis', 'Redis'], [['files'], 'Files. Note: Redis', 'Files (Redis)']]) {
+    const r = await rig(t, { items: { x: page() } }); const at = r.words('x/p/q');
+    const body = { answers: picks.length ? [pick(picks, 'x/p/q', { seen: at.seen })] : [], fields: [{ ...words('Redis', 'x/p/q'), ...at }], comments: [{ ref: 'x/p/q', label: 'Q', text: 'hm', ...at }] };
+    await r.put({ x: page(patch) }); await r.submit(body);
+    assert.equal(r.cc.prompts()[0], `My answer to "Which store?" (x/p/q): ${says}\n\nOn "Q" (x/p/q)${MARKED}: hm`); assert.deepEqual([r.said('x/p/q'), r.view().needs], [said, []]);
+  }
+  const r = await rig(t, { items: { x: page() } }); const old = { ...words('Redis', 'x/p/q'), ...r.words('x/p/q') }; await r.put({ x: page({ prompt: 'Which cache?' }) }); await r.submit({ fields: [old] });
+  assert.equal(r.cc.prompts()[0], `"Which store?" (x/p/q)${MARKED}: Redis`); assert.equal(r.said('x/p/q'), null);
+});
+
 test('a tick in a list of an own component is refused when anything around it changed: a title, a prompt, a scale, another entry', async (t) => {
   const list = (v = {}) => ({ kind: 'own', title: v.title ?? 'Keep these', data: { prompt: v.prompt ?? 'Keep?', max: v.max ?? 10, rows: [{ id: 'logs', name: 'Logs' }, { id: 'b', name: v.beside ?? 'B' }], questions: [{ id: 'q1', prompt: v.inner ?? 'Keep?', options: [{ id: 'logs' }] }] } });
   const page = (title) => ({ kind: 'page', data: { parts: [{ id: 'p', title, kind: 'own', data: { rows: [{ id: 'logs' }] } }] } });

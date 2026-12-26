@@ -10,7 +10,7 @@ import { getState, useStable, useSurface, type Keys } from './page';
 /** What an element and its entries are keyed by, in one version of its item. */
 export type Shown = { keys: Keys; entries: Keys };
 const NONE: Shown = { keys: {}, entries: {} };
-/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `itemAt`: when the conductor had sent the item then. */
+/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then. */
 export type Draft = { ref: string; seen?: string; about?: Keys; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
 const isSame = (d: Draft, { keys }: Shown) => !d.seen || d.seen === keyAt(keys, d.ref);
@@ -58,7 +58,7 @@ export function enter(section: Section, id: string, v: any, shown: Shown) {
   if (!v || section === 'ui') return void drafts.set(section, id, v);
   const old = drafts.get(section, id); const ref = v.ref ?? id;
   const begun = !isDecision(section) && old?.seen && (old.text || old.value) ? { seen: old.seen, about: old.about, itemAt: old.itemAt, label: old.label }
-    : { seen: keyAt(shown.keys, ref), ...(isDecision(section) ? {} : { about: namedBy(shown.entries, ref) }), itemAt: getState().sentAt[itemOf(ref)] };
+    : { seen: keyAt(shown.keys, ref), ...(isDecision(section) || v.answer ? {} : { about: namedBy(shown.entries, ref) }), itemAt: getState().sentAt[itemOf(ref)] };
   drafts.set(section, id, { ...v, ref, ...begun });
 }
 /** `{value, old, set}`: `old` holds a pick or tick on an earlier version, which does not count as made; for typed words it is the same as `value`. */

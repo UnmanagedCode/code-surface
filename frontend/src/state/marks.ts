@@ -118,8 +118,8 @@ function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' 
   const all = drafts.pending();
   return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
-/** Whether this waits and nothing that the page shows as entered answers it: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
-const isAsked = (ref: string) => { const { needs, plans } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, (section, d) => isForNow(section, d) && isShown(section, d))); };
+/** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
+const isAsked = (ref: string) => { const { needs, plans } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, isForNow)); };
 /** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
 const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {

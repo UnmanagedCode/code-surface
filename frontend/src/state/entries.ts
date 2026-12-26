@@ -1,16 +1,18 @@
 // What the user enters on an item: a draft that carries the content key of its element as it was on screen.
 // A pick or tick counts only for that version. What was typed stays and always goes out, marked if its element has changed.
-import { useContext, useLayoutEffect, useRef } from 'react';
-import { OnScreen } from '@/runtime/host';
+import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import { Address, OnScreen } from '@/runtime/host';
 import { isOutdated, itemOf, keyAt, namedBy } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import type { Section } from './drafts';
-import { getState, useStable, useSurface, type Keys } from './page';
+import type { Pending, Section } from './drafts';
+import { isAmong, optionsAt, positionsAt, positionsOf, tellPositions, watchOffered, type Position, type Positions } from './offered';
+import { getState, subscribe as watchPage, useStable, useSurface, type Keys } from './page';
 
 /** What an element and its entries are keyed by, in one version of its item. */
 export type Shown = { keys: Keys; entries: Keys };
 const NONE: Shown = { keys: {}, entries: {} };
-/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then. */
+/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then.
+ *  `holds`: for a comment at a position, what stood there (`Position`), '' if that could not be told apart. `option`: for a value, that it was picked from a list. */
 export type Draft = { ref: string; seen?: string; about?: Keys; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
 const isSame = (d: Draft, { keys }: Shown) => !d.seen || d.seen === keyAt(keys, d.ref);
@@ -23,12 +25,32 @@ export const isForNow = (section: Section, d: Draft): boolean => {
   return isSame(d, shownNow(d)) || (!isDecision(section) && !!items[name] && d.itemAt === sentAt[name]);
 };
 
+// ── What a Send would carry now ──
+const keyNow = (d: Draft) => keyAt(shownNow(d).keys, d.ref);
+/** Where the thing stands that a comment was written on, in the version of these positions; null when it is not certain that it is still there. */
+function placeOf(d: Draft, key: string | undefined, now: Positions | undefined): Position | null {
+  if (d.seen !== undefined && d.seen === key) return { ref: d.ref, label: d.label };
+  return (d.holds && now?.of.get(d.holds)) || null;
+}
+/** A pick whose option is gone is no value: it stays a draft, and counts again when the option is back. */
+const hasOption = (d: Draft & { key: string }) => isAmong(optionsAt(d.key, keyNow(d)), d.value);
+/** `place` and `given` say for which version the page knows that a comment stands there and that an option is there; the server compares. */
+export function pending(): Pending {
+  const p = drafts.pending();
+  return { ...p,
+    comments: p.comments.map(({ holds, ...c }) => { if (holds === undefined) return c; const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key)); return { ...c, place: at && { ref: at.ref, label: at.label, key } }; }),
+    fields: p.fields.filter((f) => hasOption(f as any)).map((f) => { if (!f.option) return f; const key = keyNow(f as any); return { ...f, given: (optionsAt(f.key, key) === undefined ? f.seen : key) ?? '' }; }) };
+}
+const watchPending = (fn: () => void) => { const off = [drafts.subscribe(fn), watchOffered(fn), watchPage(fn)]; return () => { for (const f of off) f(); }; };
+/** What a Send would carry now. */
+export const usePending = () => useStable(watchPending, pending);
+
 // ── What is drawn: whoever shows drafts says which, by section and id, as long as it is on the page ──
 const drawn = new Set<Set<string>>();
 const watchers = new Set<() => void>();
 export const watchDrawn = (fn: () => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; };
 const spot = (section: Section, id: string) => `${section}:${id}`;
-const all = () => { const p = drafts.pending(); return (['comments', 'answers', 'ticks', 'fields'] as const).flatMap((section) => p[section].map((d) => spot(section, d.key))); };
+const all = () => { const p = pending(); return (['comments', 'answers', 'ticks', 'fields'] as const).flatMap((section) => p[section].map((d) => spot(section, d.key))); };
 /** Says that these are drawn; the result ends it. */
 export function draws(spots: Set<string>): () => void {
   const tell = () => { if (all().some((x) => spots.has(x))) for (const fn of watchers) fn(); };
@@ -52,14 +74,20 @@ export function useShown(ref: string): Shown {
   return drawn ?? open ?? NONE;
 }
 export const useKeys = (ref: string): Keys => useShown(ref).keys;
-/** Typed words belong to what they were begun on. */
+const isBegun = (d: Draft | undefined) => !!d?.seen && !!(d.text || d.value);
+/** Typed words belong to what they were begun on. A box at a position that is still empty goes along with what stood there. */
 export function enter(section: Section, id: string, v: any, shown: Shown) {
   if (getState().finished && section !== 'ui') return;
   if (!v || section === 'ui') return void drafts.set(section, id, v);
-  const old = drafts.get(section, id); const ref = v.ref ?? id;
-  const begun = !isDecision(section) && old?.seen && (old.text || old.value) ? { seen: old.seen, about: old.about, itemAt: old.itemAt, label: old.label }
-    : { seen: keyAt(shown.keys, ref), ...(isDecision(section) || v.answer ? {} : { about: namedBy(shown.entries, ref) }), itemAt: getState().sentAt[itemOf(ref)] };
-  drafts.set(section, id, { ...v, ref, ...begun });
+  const old: Draft | undefined = drafts.get(section, id); let ref = v.ref ?? id; let label = v.label;
+  const isEmptyBox = section === 'comments' && old?.holds !== undefined && !isBegun(old);
+  const key = isEmptyBox ? keyAt(shown.keys, old.ref) : undefined; const at = isEmptyBox ? placeOf(old, key, positionsAt(old.ref, key)) : null;
+  if (at) ({ ref, label } = at);
+  if (old && !isDecision(section) && (isBegun(old) || (isEmptyBox && !at))) {
+    drafts.set(section, id, { ...v, ref: old.ref ?? ref, seen: old.seen, about: old.about, itemAt: old.itemAt, label: old.label, holds: old.holds }); return;
+  }
+  const seen = keyAt(shown.keys, ref); const here = section === 'comments' ? positionsAt(ref, seen)?.at.get(ref) : undefined;
+  drafts.set(section, id, { ...v, ref, label, seen, ...(isDecision(section) || v.answer ? {} : { about: namedBy(shown.entries, ref) }), itemAt: getState().sentAt[itemOf(ref)], ...(here ? { holds: here.holds ?? '' } : {}) });
 }
 /** `{value, old, set}`: `old` holds a pick or tick on an earlier version, which does not count as made; for typed words it is the same as `value`. */
 export function useEntry(section: Section, id: string) {
@@ -86,5 +114,30 @@ export function useOldTicks(table: string): (Draft & { key: string })[] {
   const shown = useShown(table);
   return useStable(drafts.subscribe, () => drafts.pending().ticks.filter((d) => d.ref.startsWith(`${table}/`) && isOld('ticks', d as any, shown))) as any;
 }
-/** What a Send would carry now. */
-export const usePending = () => useStable(drafts.subscribe, drafts.pending);
+
+// ── Comments at positions ──
+/** Address → the key of the comment that belongs there now, words picked out by Point aside. */
+function commentsAt(now: Positions, element: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, d] of Object.entries(drafts.all('comments'))) {
+    const at = d.ref?.startsWith(`${element}/`) && !d.quote ? placeOf(d, now.key, now)?.ref : undefined;
+    if (at && now.at.has(at)) out[at] ??= id;
+  }
+  return out;
+}
+/** The key for a new comment: one that was written here can stand elsewhere now, and keeps its own. */
+function freeKey(key: string): string { let free = key; for (let n = 2; drafts.get('comments', free); n++) free = `${key}##${n}`; return free; }
+/** The key of the comment on an element, or on words in it, for a tap that names it. */
+export function commentKey(ref: string, quote: string | undefined, shown: Shown): string {
+  const key = quote ? `${ref}#${quote}` : ref; const now = keyAt(shown.keys, ref); const all = positionsAt(ref, now);
+  if (!all?.at.has(ref)) return key;
+  return Object.entries(drafts.all('comments')).find(([, d]) => d.ref && d.quote === quote && placeOf(d, now, all)?.ref === ref)?.[0] ?? freeKey(key);
+}
+/** For components: see `@surface/kit`. */
+export function usePositions(positions: Position[]): { commented: string[]; keyOf: (ref: string) => string } {
+  const own = useContext(Address); const key = keyAt(useShown(own).keys, own); const finished = useFinished();
+  const now = useMemo(() => positionsOf(key, positions), [key, positions]);
+  useLayoutEffect(() => tellPositions(own, now), [own, now]);
+  const keys = useStable(drafts.subscribe, () => (finished ? {} : commentsAt(now, own)));
+  return { commented: Object.keys(keys), keyOf: (ref) => keys[ref] ?? freeKey(ref) };
+}

@@ -51,9 +51,11 @@ export function set(section: Section, id: string, value: any) {
   notify();
 }
 export const setText = (text: string) => set('text', '', text || null);
+/** A draft without words is not sent, so an emptied field goes out in these. */
+export const EMPTIED = '(empty)';
 /** Whether there is something to send in it. */
 export const filled = (v: unknown) => String(v ?? '').trim() !== '';
-/** Everything that a Send would carry. */
+/** Everything that was entered. What of it a Send would carry: `pending`, entries.ts. */
 export function pending(): Pending {
   if (current) return current;
   const list = (section: Section, keep: (v: any) => boolean) => Object.entries(data[section]).filter(([, e]) => keep(e.v)).sort(([, a], [, b]) => a.at - b.at).map(([id, e]) => ({ ref: id, ...e.v, key: id, rev: e.rev }));

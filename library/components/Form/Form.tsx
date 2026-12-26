@@ -63,22 +63,24 @@ const SLIDER = `h-9 rounded-full accent-[color-mix(in_oklab,var(--primary),black
 function Field({ f }) {
   const at = useAddress(); const id = useId();
   const closed = useSurface((s) => s.finished);
-  const { valueOf, enter } = useValues();
+  const { valueOf, goneOf, enter } = useValues();
   const start = f.type === 'yes-no' && f.value !== undefined ? (f.value ? 'Yes' : 'No') : f.value;
-  const value = valueOf(at, start);
+  const choices = { pick: f.options, 'yes-no': ['Yes', 'No'] }[f.type];
+  const value = valueOf(at, start, choices); const gone = choices && goneOf(at, choices);
   const input = { id, value, disabled: closed, onChange: (e) => enter(at, f.label, e.target.value, start) };
   const hint = [f.min !== undefined && `from ${f.min}`, f.max !== undefined && `up to ${f.max}`].filter(Boolean).join(' ');
   const said = outside(f, value);
   const range = { min: f.min, max: f.max, step: f.step ?? (f.type === 'number' ? 'any' : undefined) };
-  // The empty choice is there while nothing is preset, and what was picked stays in the list when the options change.
-  const options = [...new Set([...(start === undefined ? [''] : []), ...(f.type === 'pick' ? f.options : ['Yes', 'No']), value])];
+  // The empty choice is there while nothing is preset or what was picked is gone. What was sent stays in the list.
+  const options = choices && [...new Set([...(start === undefined || !value ? [''] : []), ...choices, value])];
   return <>
     <label htmlFor={id} className="block pt-1 font-semibold">{f.label}</label>
     <div className="clear-both">
       {f.type === 'slider' ? <>
         <div className={ROW}><input type="range" {...input} {...range} className={SLIDER} /><output htmlFor={id} className={`font-semibold tabular-nums ${WORDS}`}>{value} {f.unit}</output></div>
         <p aria-hidden className="text-sm text-muted-foreground">{hint}</p></>
-        : f.type === 'pick' || f.type === 'yes-no' ? <select {...input} className={SELECT}>{options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}</select>
+        : choices ? <><select {...input} aria-describedby={`${id}-gone`} className={SELECT}>{options.map((o) => <option key={o} value={o}>{o || 'Choose…'}</option>)}</select>
+          <p id={`${id}-gone`} role="status" className={`text-sm ${WORDS}`}>{gone && `“${gone}” is no longer an option, so it is not sent.`}</p></>
           : <><div className={ROW}><Input type={f.type} {...input} {...(f.type === 'text' ? {} : range)} aria-invalid={!!said} aria-describedby={`${id}-hint`} className={`bg-background ${CONTROL}`} />{f.unit && <span className={WORDS}>{f.unit}</span>}</div>
             <div id={`${id}-hint`} className="mt-1 text-sm text-muted-foreground">{hint}<p role="status" className="font-semibold text-destructive">{said}</p></div></>}
     </div>

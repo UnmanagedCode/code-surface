@@ -75,11 +75,16 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
   return [(value ?? fallback) as T, set, () => sendQueued((e) => e.section === section && e.key === id)];
 }
 
-/** `{ valueOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
+/** `{ valueOf, goneOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
  *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. On a finished surface it leaves out what was not sent: it is what they sent, else `start`. It is text, '' for none; only spaces are none.
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
+ *  Where the user picks from a list, pass it as words: `valueOf(id, start, options)`. A pick that is no longer in it is '' and is not sent, and `goneOf(id, options)` gives its words, else '': say so at the field. It is back when the option is.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
 export { useValues } from '@/state/values';
+/** `{ commented, keyOf }`, for comments on what has only a position, such as a line by its number, so that they follow it when others come or go above.
+ *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` what tells the thing there from all others by exact comparison. Leave `holds` out where two are alike.
+ *  `keyOf(ref)` is the key for `useDraft('comments', …)` at an address, and `commented` lists those with a comment. One whose thing changed, went or has a double shows nowhere, and goes out as about the element around it. */
+export { usePositions } from '@/state/entries';
 
 const kept = new Map<string, unknown>();
 const keepers = new Set<() => void>();

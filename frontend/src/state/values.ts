@@ -1,18 +1,18 @@
 // Values that a component shows and the user changes, such as a slider or the column of a card. A draft ends with its send, but
 // the page must go on showing what was sent until the conductor answers it: that is kept as a `ui` draft, `sent:<address>`.
-import { useContext } from 'react';
+import { useContext, useLayoutEffect } from 'react';
 import { Address } from '@/runtime/host';
-import { itemOf } from '../../../shared/names.js';
+import { itemOf, keyAt } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { draftAt, enter as enterDraft, useDrawnFields, useFinished, useShown } from './entries';
+import { isAmong, optionsAt, tellOptions } from './offered';
 import { getState, useStable, useSurface } from './page';
 
 /** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer.
  *  Then it is ignored, but no reader deletes it: a tab that is behind cannot tell an answered one from one that is newer than what it draws. */
 type Sent = { value: string; start: string; at?: number };
 const PREFIX = 'sent:';
-/** A draft without words is not sent, so an emptied field goes out in these. */
-const EMPTIED = '(empty)';
+const { EMPTIED } = drafts;
 const shown = (words: string) => (words === EMPTIED ? '' : words);
 /** What counts as nothing is what a send leaves out. */
 const text = (v: unknown) => (drafts.filled(v) ? String(v) : '');
@@ -47,15 +47,18 @@ export function useValues() {
   const own = useContext(Address); const on = useShown(own); const draw = useDrawnFields(); useFinished();
   useStable(drafts.subscribe, () => { const mine = (section: 'fields' | 'ui') => Object.entries(drafts.all(section)).filter(([id]) => itemOf(id.replace(PREFIX, '')) === itemOf(own)); return [mine('fields'), mine('ui')]; });
   useSurface((s) => s.sentAt[itemOf(own)]);
+  const told: Parameters<typeof tellOptions>[0] = new Map(); useLayoutEffect(() => tellOptions(told));
+  const draftOf = (id: string) => { const d = draftAt('fields', id); return d && drafts.filled(d.value) ? String(d.value) : undefined; };
   return {
-    valueOf: (id: string, ...given: [start?: unknown]): string => {
-      const from = text(given[0]); const d = draftAt('fields', id); draw(id);
-      if (given.length) starts.set(here(id), from); // a read without it says nothing about the data
-      return d && drafts.filled(d.value) ? shown(String(d.value)) : without(id, from);
+    valueOf: (id: string, ...given: [start?: unknown, options?: readonly string[]]): string => {
+      const from = text(given[0]); const d = draftOf(id); draw(id);
+      if (given.length) { starts.set(here(id), from); told.set(id, { key: keyAt(on.keys, id), list: given[1] ?? null }); } // a read without it says nothing about the data
+      return d === undefined ? without(id, from) : isAmong(given[1], d) ? shown(d) : '';
     },
+    goneOf: (id: string, options: readonly string[]): string => { const d = draftOf(id); return d === undefined || isAmong(options, d) ? '' : d; },
     enter: (id: string, label: string, value: unknown, start?: unknown) => {
       const words = text(value); const from = text(start);
-      enterDraft('fields', id, words === without(id, from) ? null : { label, value: words || EMPTIED, start: from }, on);
+      enterDraft('fields', id, words === without(id, from) ? null : { label, value: words || EMPTIED, start: from, ...(optionsAt(id, keyAt(on.keys, id)) ? { option: true } : {}) }, on);
     },
   };
 }

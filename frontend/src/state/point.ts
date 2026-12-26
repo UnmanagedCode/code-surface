@@ -1,7 +1,7 @@
 // What happens to a tap before the surface gets it: in Point mode it names an element, and one whose element has gone counts for nothing.
 import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { enter } from './entries';
+import { commentKey, enter } from './entries';
 import { getState, setState } from './page';
 
 /** Starts on the page; the result stops it. */
@@ -16,8 +16,9 @@ export function watchTaps(): () => void {
     if (!host) return;
     const { ref, label } = host.dataset as { ref: string; label: string };
     const quote = (target === host ? '' : (target.getAttribute('alt') || target.textContent || target.tagName.toLowerCase())).replace(/\s+/g, ' ').trim().slice(0, 80);
-    const key = quote && quote !== label ? `${ref}#${quote}` : ref;
-    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...(key === ref ? {} : { quote }), text: '' }, getState().items[itemOf(ref)] ?? { keys: {}, entries: {} });
+    const part = quote && quote !== label ? quote : undefined; const shown = getState().items[itemOf(ref)] ?? { keys: {}, entries: {} };
+    const key = commentKey(ref, part, shown);
+    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...(part ? { quote: part } : {}), text: '' }, shown);
     setState({ point: false, pointed: key });
   };
   // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.

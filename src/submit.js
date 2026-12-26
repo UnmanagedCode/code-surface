@@ -1,5 +1,5 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
-import { isOutdated, itemOf, keyAt } from '../shared/names.js';
+import { isOutdated, itemOf, keyAt, placed } from '../shared/names.js';
 import { isObject, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
@@ -16,7 +16,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
     const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
     const [picks, ticks] = ['answers', 'ticks'].map(fresh);
-    const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
+    const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, place: d.place === undefined ? undefined : isObject(d.place) && str(d.place.ref) ? { ...d.place, ref: str(d.place.ref) } : null, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
     const text = gone.has(body.textRev) ? '' : str(body.text);
     if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
       if ([body.textRev, ...['answers', 'ticks', 'comments', 'fields'].flatMap((k) => (body[k] ?? []).map((d) => d?.rev))].some((rev) => gone.has(rev))) return { ok: true, repeated: true };
@@ -36,9 +36,10 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (p) throw refusal('STALE', `Nothing was sent. ${p} What you wrote is still here.`);
       if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
-    // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
+    // A pick or tick counts for what it was made on, and a value from a list for the version whose list the page saw it in; anything typed always goes, marked if that has changed.
     const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
-    const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
+    const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' })),
+      ...fields.filter((d) => d.given !== undefined && d.given !== keyAt(keys, d.ref)).map((d) => ({ ...d, section: 'fields' }))];
     if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
     // Own words at a question are an answer: like a pick they go by the question alone, not by what is around it.
     for (const f of fields) if (asked.has(f.ref)) f.about = undefined;
@@ -51,7 +52,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     const ask = pending(row, latest);
     const paired = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
     const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
-    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 

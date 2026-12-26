@@ -31,7 +31,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `point.ts` takes the taps of Point mode |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode |
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the pill and the counts; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
@@ -67,7 +67,7 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 
 | Question | Rule |
 |---|---|
-| Does a **decision** still hold: a pick, a tick, an approval, own words that answer a question? | Its content key, `seen`, is the present one: `keysOf` (`src/items.js`) at its address or the nearest around it (`keyAt`, `shared/names.js`). Items, parts and table rows have such a key; for an entry of an own component that is the key of the whole item or part, so a changed title, prompt, scale or other entry refuses a tick |
+| Does a **decision** still hold: a pick, a tick, an approval, own words that answer a question, a value picked from a list? | Its content key, `seen`, is the present one: `keysOf` (`src/items.js`) at its address or the nearest around it (`keyAt`, `shared/names.js`). Items, parts and table rows have such a key; for an entry of an own component that is the key of the whole item or part, so a changed title, prompt, scale or other entry refuses a tick. A value from a list is a decision on its option: it holds while the list has that option, by its exact words |
 | Are **words** outdated: a comment, a field, a value? | An entry that their address names has changed or gone (`about`, `isOutdated`), by `entryKeysOf`. An entry that the address only passes through, such as a group or a part, counts with its own content, without the entries in it. What is beside those entries does not count |
 | Does a draft answer what **waits**? | It was entered on the item as the conductor sent it last (`itemAt`), or on the same content by `seen` ([below](#what-waits-and-what-changed)) |
 
@@ -77,7 +77,10 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - **A draft carries the keys** of the version that was drawn (`enter`, `state/entries.ts`). Typed text keeps those it was begun with. Words without `about` go by `seen`.
 - **A finished surface shows nothing that was not sent** (`draftAt`, `state/entries.ts`): every input reads its draft there. `useQueue` is empty then, and a refusal that names drafts or a decision is not shown (`standing`, `state/actions.ts`). All of it is kept, and shows again after Reopen.
 - **A pick or tick with another key than the present one** is not shown as made, a notice names it, and the server refuses it. A refusal lists the drafts that caused it (`details.held`), and the page offers to send the others: for a decision or a full send, all that is queued by then. A plan is decided only with the key of its open version.
-- **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when it is outdated.
+- **Whatever is typed or entered in a field always goes out**, marked for the conductor and for the user when it is outdated. Only a value picked from a list needs its option.
+- **A pick whose option is gone** is left out of `pending` (`state/entries.ts`), and with that out of the queue, the marks and what it would answer. The draft is kept, and counts again with its option. A component gives the list to `valueOf` (`useValues`); the kind `html` tells it of its lists and radio buttons. Only a component that is drawn knows its options, so the page sends with a pick the version it knows them for (`given`), and the server refuses one of another version.
+- **A comment at a position** (`usePositions`, `state/entries.ts`), such as a line of code, keeps the address, keys and time it was written with, so marks and asks go by the rules above. Where its thing stands now is worked out from what makes that thing unique (`holds`), by equality alone, and goes along as `place`. The message has that address, or without one that of the element around it (`placed`, `shared/names.js`). A comment has a key of its own, since the address where it was written can hold another line by then.
+- **A line of `code-diff` is the same** when it has the same text, on the same side of the same file, and that text is on no other line there, before and after (`holdsOf`). In a `diff` it must have the same sign too, and an unchanged line the same number in the old file, since lines like it may not be shown.
 - **A press acts on what was there when it began.** Whatever can be pressed has a React key made of its content, so another version is another element. Chromium still gives a touch tap to the replacement, so the page drops a click whose pressed element has gone (`onTap`, `state/point.ts`).
 - **There is one queue, and the component decides what goes when.** `send()` sends all of it, `send(which)` a part, and the `send` of a `useDraft` that one draft. A press that sends at once is a draft that is sent alone, so all of these rules hold for it, and the server knows no other kind of send.
 - **A refusal is never silent** (`refusals`, `state/page.ts`). It is a mark on drafts of the queue, each by the id of its last edit, and what is shown and sent again is worked out from the queue as it is now (`standing`, `state/actions.ts`). So the mark goes when its draft is changed, removed or sent, and stays whatever else is sent. A decision on a plan that did not arrive is named too, until the user decides again or dismisses it, or the plan is decided, replaced, changed or removed (`missing`). After a send that may have arrived (`UNSURE`) nothing is offered to send again. `SendStatus` shows it where it stands; one that is docked is always in view, so while there is one the others show nothing, and one in the layer over the surface comes before one in a bar. When none is on the page (`statuses`), the page shows it over its bottom edge, as it does a failed or silent turn of the conductor.
@@ -232,7 +235,7 @@ Questions and turns:
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
 
 Input and components:
-- A box or list in free HTML, or a field in an agent-made component, goes out marked after a change; it is not held.
+- A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.
 - A component that draws itself without end is stopped only by the limit of the whole job.
@@ -246,7 +249,10 @@ Input and components:
 - The sources that `search_library` shows of `checkbox`, `radio-group` and `select` import icons of `lucide-react`, and those of `input` and `textarea` a helper of cc. In a copy that line must be replaced; the refusal names it.
 - The slider of a `chart` goes from point to point, so where dates are uneven its thumb does not stand under the chosen point; the line in the plot does.
 - **Point** cannot name something inside an open select or popover: those are drawn outside the card.
-- A comment in `code-diff` belongs to a line number. After a change it stands at what that line holds now, and names what it was written on. When no line has that number any more, it is only in the queue.
+- A comment in `code-diff` on a line with a double, such as a lone `}`, stands at no line after any change of the item. So does one on an unchanged line of a `diff` when the old file changed above it.
+- A comment in `code-diff` that went along with its line is marked as written about an earlier version all the same: the item around the line changed.
+- A comment in `code-diff` goes out naming no line, and a pick from a list is refused, when its item changed while its component was not drawn, as in a closed tab.
+- A score or weight in `scores` above a lowered `max` still shows, with a note, and is sent.
 - `code-diff` shows a path as git writes it: in quotes and with codes, if it has letters outside ASCII and `core.quotePath` is on.
 - On a surface without a way to send, comments and other drafts wait unsent.
 - What belongs to no entry, such as the scale of all scores or the title, makes no words outdated that are about an entry, except on a table row. The title of a part or group does.

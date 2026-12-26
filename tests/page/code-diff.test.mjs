@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import { describe, test } from 'node:test';
 import { until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
@@ -81,15 +81,15 @@ test('by keyboard alone: one stop for the numbers, arrows between them, and the 
   await box(page, y).waitFor({ state: 'detached' });
 });
 
-test('a comment is kept over a refused send, a reload, in another tab and in a fold, and says what it was on once the code has changed', async (t) => {
+test('a comment is kept over a refused send, a reload, in another tab and in a fold, and goes along with its line', async (t) => {
   const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
   const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r, { context }); const line = 'a.txt, line 2: two';
   await page.getByRole('button', { name: 'Show 5 unchanged lines' }).tap(); await number(page, line).tap(); await box(page, line).fill('rename');
   r.cc.hooks.prompt = () => 'refuse'; await page.send(); await page.getByRole('alert').waitFor(); r.cc.hooks.prompt = null;
   const n = r.cc.prompts().length; await page.reload(); await box(page, line).waitFor(); const other = await openPage(t, r, { context }); for (const p of [page, other]) assert.equal(await box(p, line).inputValue(), 'rename');
   await box(page, line).fill(''); await box(page, line).pressSequentially('call it 2'); // emptied on the way, it stays open
-  await r.put({ x: two({ old: `zero\n${OLD}`, new: `zero\n${OLD}`.replace('nine', 'NINE') }) }); await page.getByText(`You wrote this on “${line}”`).waitFor(); assert.equal(await box(page, 'a.txt, line 2: one').inputValue(), 'call it 2');
-  await page.send(); await sent(r, n + 1); assert.equal(r.cc.prompts().at(-1), `On "${line}" (x/n2) [written about an earlier version of it]: call it 2`);
+  await r.put({ x: two({ old: `zero\n${OLD}`, new: `zero\n${OLD}`.replace('nine', 'NINE') }) }); const now = 'a.txt, line 3: two'; for (const p of [page, other]) { await box(p, now).waitFor(); assert.equal(await box(p, now).inputValue(), 'call it 2'); assert.equal(await p.getByPlaceholder('Comment on this line').count(), 1); }
+  await page.send(); await sent(r, n + 1); assert.equal(r.cc.prompts().at(-1), `On "${now}" (x/n3) [written about an earlier version of it]: call it 2`);
 });
 
 test('only the lines that are new since the last look are marked, also from a diff, in a fold and in the parts of a page', async (t) => {
@@ -127,7 +127,7 @@ test('a comment stays with its file when the next diff has others before it, and
   const r = await rig(t, { items: { x: code({ diff: file('b.js') + file('c.js') }) } }); const page = await openPage(t, r); const line = 'c.js, line 1: new';
   await number(page, line).click(); await page.keyboard.type('fix '); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).nth(1).click(); await number(page, line).click();
   await r.put({ x: code({ diff: file('a.js') + file('b.js') + file('c.js') }) }); await page.getByRole('heading', { name: 'a.js' }).waitFor(); await page.keyboard.type('this');
-  assert.equal(await box(page, line).inputValue(), 'fix this'); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 1); assert.equal(await page.getByText('You wrote this on').count(), 0);
+  assert.equal(await box(page, line).inputValue(), 'fix this'); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 1);
   await number(page, 'c.js, line 9: 9').waitFor(); assert.equal(await page.getByRole('button', { name: 'Show 5 unchanged lines' }).count(), 2);
   // A path and one that would read the same with its marks left out, two paths with signs an address cannot have, and one path twice, as when a file becomes a link.
   const names = ['a/b', 'a.b', 'a_b', 'a-b', 'a:b', 'a b', 'a+b', 'a/+b', 'a+/b', 'a/2b/b', 'é', '.a/b', 'a/b', 'a/b/2', 'a/b'];
@@ -153,10 +153,72 @@ test('the way that the description writes a line for `needs_you` is its address'
   await page.locator('[data-label*="line 7: b"]').getByText('Waiting on you').waitFor();
 });
 
-test('typing goes on through an update that leaves the line unchanged, and a box that is opened moves nothing else', async (t) => {
-  const old = Array.from({ length: 60 }, (_, i) => `l${i + 1}`).join('\n'); const at = (n) => code({ name: 'a.txt', old, new: old.replace(`l${n}\n`, `L${n}\n`) });
+test('typing goes on through an update that moves the line, and a box that is opened moves nothing else', async (t) => {
+  const old = Array.from({ length: 60 }, (_, i) => `l${i + 1}`).join('\n'); const at = (n, top = '') => code({ name: 'a.txt', old, new: top + old.replace('l15\n', 'L15\n').replace(`l${n}\n`, `L${n}\n`) });
   const r = await rig(t, { items: { x: at(15) } }); const page = await openPage(t, r);
-  await number(page, 'a.txt, line 15: L15').click(); await page.keyboard.type('hello '); await r.put({ x: at(28) }); await number(page, 'a.txt, line 28: L28').waitFor(); await page.keyboard.type('world'); assert.equal(await box(page, 'a.txt, line 15: l15').inputValue(), 'hello world');
-  await page.getByRole('button', { name: /^Show 29 unchanged/ }).click(); await number(page, 'a.txt, line 45: l45').click(); await page.keyboard.type('x'); await page.keyboard.press('Backspace'); await page.keyboard.type('y');
+  await number(page, 'a.txt, line 15: L15').click(); await page.keyboard.type('hello '); await r.put({ x: at(28, 'top\n') }); await number(page, 'a.txt, line 29: L28').waitFor(); await page.keyboard.type('world'); assert.equal(await box(page, 'a.txt, line 16: L15').inputValue(), 'hello world');
+  await r.put({ x: at(28) }); await number(page, 'a.txt, line 28: L28').waitFor(); await page.getByRole('button', { name: /^Show 29 unchanged/ }).click(); await number(page, 'a.txt, line 45: l45').click(); await page.keyboard.type('x'); await page.keyboard.press('Backspace'); await page.keyboard.type('y');
   assert.equal(await box(page, 'a.txt, line 45: l45').inputValue(), 'y'); await number(page, 'a.txt, line 60: l60').waitFor();
+});
+
+// Rule: a comment stands at the line it was written on or at none, and what goes out names that line or none.
+describe('an unsent comment, when the code around its line changes', { concurrency: 4 }, () => {
+  const MARKED = ' [written about an earlier version of it]'; const NAME = 'src/limiter.js';
+  /** The working copy against ten lines, as a diff of the lines near the changes, or as two whole texts. */
+  const BASE = ['a();', 'b();', 'c();', 'd();', 'e();', 'f();', 'g();', 'h();', 'i();', 'j();'];
+  const whole = (now, old = BASE) => code({ name: NAME, old: `${old.join('\n')}\n`, new: `${now.join('\n')}\n` });
+  const asDiff = (dir) => (now, old = BASE) => { for (const [n, l] of [['old', old], ['new', now]]) fs.writeFileSync(path.join(dir, n), `${l.join('\n')}\n`); return code({ diff: gitIn(dir)('diff', '--no-index', 'old', 'new').replaceAll('a/old', `a/${NAME}`).replaceAll('b/new', `b/${NAME}`) }); };
+  const edit = (f, from = BASE) => { const l = [...from]; f(l); return l; };
+  const WAS = edit((l) => { l[8] = 'limit();'; });
+  const tray = async (page) => { await page.getByRole('button', { name: '1 to send' }).click(); const words = await page.locator('.tray li span').first().innerText(); await page.getByRole('button', { name: '1 to send' }).click(); return words; };
+  const begin = async (t, form, line = 'line 9: limit();', was = WAS) => {
+    const r = await rig(t); const make = form === 'diff' ? asDiff(r.dir) : whole; await r.put({ x: make(was) }); const page = await openPage(t, r);
+    await number(page, `${NAME}, ${line}`).click(); await page.keyboard.type('too low');
+    const at = (id) => `x/${id}${form === 'diff' ? ':src:limiter.js' : ''}`;
+    /** After an update: the line that has the box, if any, and the message. */
+    const after = async (item) => { await r.put({ x: item, zz: { kind: 'text', data: { text: 'it is there' } } }); await page.getByText('it is there').waitFor(); const l = page.locator('main [data-ref]:has(> [data-ui] textarea)'); return await l.count() ? l.evaluateAll((all) => all.map((e) => e.dataset.label).join()) : null; };
+    const message = async () => { await page.send(); await sent(r); return r.cc.prompts()[0]; };
+    return { r, page, make, at, after, message };
+  };
+  for (const form of ['diff', 'texts']) {
+    for (const [what, now, id, line] of [['added', edit((l) => { l.unshift("'use strict';"); }, WAS), 'n10', 'line 10: limit();'], ['removed', edit((l) => { l.splice(0, 2); }, WAS), 'n7', 'line 7: limit();']]) test(`${form}: with a line ${what} above it, it stands at its line, and goes out with that address`, async (t) => {
+      const { page, make, at, after, message } = await begin(t, form); assert.equal(await after(make(now)), `${NAME}, ${line}`); assert.match(await tray(page), new RegExp(`On ${NAME}, ${line.replace('()', '\\(\\)')}`));
+      assert.equal(await message(), `On "${NAME}, ${line}" (${at(id)})${MARKED}: too low`);
+    });
+    test(`${form}: an unchanged line and a removed one keep theirs too`, async (t) => {
+      for (const [line, id, now] of [['line 8: h();', 'n9', 'line 9: h();'], ['old line 9: i();', 'o9', 'old line 9: i();']]) {
+        const { make, at, after, message } = await begin(t, form, line); assert.equal(await after(make(edit((l) => { l.unshift('new();'); }, WAS))), `${NAME}, ${now}`); assert.equal(await message(), `On "${NAME}, ${now}" (${at(id)})${MARKED}: too low`);
+      }
+    });
+    for (const [what, now] of [['changed', edit((l) => { l[8] = 'limit(2);'; }, WAS)], ['changed in its white space only', edit((l) => { l[8] = ' limit();'; }, WAS)], ['removed', edit((l) => { l.splice(8, 1); }, WAS)], ['there twice', edit((l) => { l.unshift('limit();'); }, WAS)]]) test(`${form}: with its line ${what}, it is under no line, stays in the queue and goes out with the words of its line, naming none; it is back with the line`, async (t) => {
+      const { r, page, make, after, message } = await begin(t, form); assert.equal(await after(make(now)), null); assert.match(await tray(page), /line 9: limit\(\); \(changed or removed since\)/);
+      await r.put({ x: make(WAS) }); await box(page, `${NAME}, line 9: limit();`).waitFor(); await r.put({ x: make(now) }); await box(page, `${NAME}, line 9: limit();`).waitFor({ state: 'detached' });
+      assert.equal(await message(), `On "${NAME}, line 9: limit();" (x)${MARKED}: too low`);
+    });
+    test(`${form}: one on a line that had a double is under none after a change, also when one of the two is left`, async (t) => {
+      const twice = edit((l) => { l[7] = 'limit();'; }, WAS); const { make, after, message } = await begin(t, form, 'line 9: limit();', twice);
+      assert.equal(await after(make(edit((l) => { l.splice(7, 1); }, twice))), null); assert.equal(await message(), `On "${NAME}, line 9: limit();" (x)${MARKED}: too low`);
+    });
+  }
+  test('an unchanged line of a diff is not taken for one like it that was not shown before', async (t) => {
+    const long = Array.from({ length: 40 }, (_, i) => (i === 7 || i === 29 ? 'return null;' : `l${i + 1}`)); const r = await rig(t); const make = asDiff(r.dir); await r.put({ x: make(edit((l) => { l[8] = 'x'; }, long), long) }); const page = await openPage(t, r);
+    await number(page, `${NAME}, line 8: return null;`).click(); await page.keyboard.type('why'); await r.put({ x: make(edit((l) => { l[30] = 'x'; }, long), long) });
+    await number(page, `${NAME}, line 30: return null;`).waitFor(); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 0); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${NAME}, line 8: return null;" (x)${MARKED}: why`);
+  });
+  test('the line that now has its old number takes a comment of its own, by its number and by Point', async (t) => {
+    const { page, r, make, at, after } = await begin(t, 'diff'); await after(make(edit((l) => { l.unshift('new();'); }, WAS)));
+    await number(page, `${NAME}, line 9: h();`).click(); await page.keyboard.type('fine'); assert.equal(await box(page, `${NAME}, line 10: limit();`).inputValue(), 'too low');
+    await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator(`[data-ref="${at('n10')}"]`).getByText('limit();', { exact: true }).click(); await page.keyboard.type('really'); await page.getByRole('button', { name: 'Done' }).click();
+    await after(make(edit((l) => { l.unshift('newer();', 'new();'); }, WAS))); await page.send(); await sent(r);
+    assert.equal(r.cc.prompts()[0], [`On "${NAME}, line 11: limit();" (${at('n11')})${MARKED}: too low`, `On "${NAME}, line 10: h();" (${at('n10')})${MARKED}: fine`, `On "limit();" in ${NAME}, line 11: limit(); (${at('n11')})${MARKED}: really`].join('\n'));
+  });
+  test('in a tab that is closed meanwhile, it goes out naming no line', async (t) => {
+    const Own = `import { Card, Draw, useAddress } from '@surface/kit';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@surface/ui';
+import CodeDiff from '@surface/components/CodeDiff';
+export default ({ data }) => <Card title="It"><Tabs defaultValue="a"><TabsList><TabsTrigger value="a">Code</TabsTrigger><TabsTrigger value="b">Notes</TabsTrigger></TabsList><TabsContent value="a"><CodeDiff data={data} /></TabsContent><TabsContent value="b">Other</TabsContent></Tabs></Card>;`;
+    const own = (now) => ({ kind: 'own', data: whole(now).data }); const r = await rig(t); await r.put({ x: own(WAS) }, { components: { Own } }); const page = await openPage(t, r);
+    await number(page, `${NAME}, line 9: limit();`).click(); await page.keyboard.type('too low'); await page.getByRole('tab', { name: 'Notes' }).click(); await r.put({ x: own(edit((l) => { l.unshift('new();'); }, WAS)), zz: { kind: 'text', data: { text: 'it is there' } } }); await page.getByText('it is there').waitFor();
+    await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${NAME}, line 9: limit();" (x)${MARKED}: too low`);
+  });
 });

@@ -127,11 +127,12 @@ test('a drag that an update cut short moves no card later, when text is dropped 
   await page.waitForTimeout(200); assert.equal(await lane(page, 'Export').inputValue(), 'Busy'); await queued(page, 1);
 });
 
-test('a lane that is gone stays the pick until the user chooses another', async (t) => {
+test('a move to a lane that is gone is none: the card is back, the page says so, nothing of it is sent, and it is there again with the lane', async (t) => {
   const { r, page } = await open(t, board()); await lane(page, 'Export').selectOption('Busy');
   await r.put({ x: board({ search: { lane: 'todo' } }, [LANES[0], LANES[2]], CARDS.map((c) => (c.id === 'search' ? { ...c, lane: 'todo' } : c))) });
   await page.getByRole('group', { name: 'Busy' }).waitFor({ state: 'detached' });
-  assert.equal(await lane(page, 'Export').inputValue(), 'Busy'); await queued(page, 1);
+  assert.equal(await lane(page, 'Export').inputValue(), ''); await page.getByText('“Busy” is no longer a lane').waitFor(); await queued(page, 0); await page.getByRole('group', { name: 'To do' }).getByLabel('Lane of Export').waitFor();
+  await r.put({ x: board() }); await page.getByRole('group', { name: 'Busy' }).getByLabel('Lane of Export').waitFor(); assert.equal(await lane(page, 'Export').inputValue(), 'Busy'); await queued(page, 1); assert.equal(await page.getByText('is no longer a lane').count(), 0);
   await lane(page, 'Export').selectOption('To do'); await queued(page, 0);
 });
 

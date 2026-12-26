@@ -79,6 +79,7 @@ export default function Verdict({ data }) {
 ```
 
 - Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
+- To open something over the surface, or in a panel at its edge, use `@surface/components/Dialog`: look up `dialog`.
 - Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.
 - Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
 - `@surface/ui` holds shadcn/ui components in the page's look. `search_library` with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source it shows is yours to change: send your version in `components`, under its name, or another if that is taken.

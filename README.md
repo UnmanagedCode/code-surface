@@ -2,7 +2,7 @@
 
 A **surface** is one full-screen page shaped to a single job, on which the user works with one [code-conductor](https://github.com/UnmanagedCode/code-conductor) ("cc") conductor session instead of in its chat. The conductor chooses what to show and in what form; the user answers, comments and approves on the page. What proves useful is saved, with the user's consent, to a library for the next job.
 
-It is a cc plugin: a page (React), a backend (Node), four tools for conductor sessions, and a convention with a skill that tells a conductor how to use them.
+It is a cc plugin: a page (React), a backend (Node), tools for conductor sessions, and a convention with a skill that tells a conductor how to use them.
 
 - [docs/features.md](docs/features.md): what the user sees and can do.
 - [docs/protocol.md](docs/protocol.md): routes, messages, refusal codes and formats.
@@ -13,7 +13,7 @@ It is a cc plugin: a page (React), a backend (Node), four tools for conductor se
 
 1. [Install](#install) the plugin in cc.
 2. Say "use a surface for this" in any conductor session. The conductor picks a template that fits, puts the first items up and gives you a link. **Surface** in cc's Apps menu lists all surfaces.
-3. Pick, fill in, comment and approve on the page, then **Send**. All of it goes to the conductor as one message of yours.
+3. Pick, fill in and comment on the page, then **Send**: all of it goes to the conductor as one message of yours. **Approve** or **Send back** decides a plan at once, and takes along what you have not sent.
 
 ## Install
 

@@ -1,5 +1,5 @@
 // The app's one WebSocket to code-conductor: acked frames as the user, and session events in.
-// Adapted from code-live's src/ccLink.js. Reconnects with capped backoff; nothing is resent.
+// Reconnects with capped backoff; nothing is resent.
 import { EventEmitter } from 'node:events';
 import { refusal } from './refusals.js';
 

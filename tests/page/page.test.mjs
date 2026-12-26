@@ -365,6 +365,15 @@ test('positioned free HTML takes no tap from a comment button, and the page\'s o
   }
 });
 
+test('the comment button of a question stands above its options and the box for another answer, and covers neither', async (t) => {
+  const r = await rig(t, { items: { q: choice() } });
+  for (const width of [1100, 390]) {
+    const item = (await openPage(t, r, { width })).locator('.part[data-ref="q"]'); const place = (l) => l.evaluate((e) => { const { top, bottom } = e.getBoundingClientRect(); return { top, bottom }; });
+    const button = await place(item.locator('.comment-btn'));
+    for (const control of [...await item.locator('.option').all(), item.getByPlaceholder('Something else…')]) assert.ok((await place(control)).top >= button.bottom);
+  }
+});
+
 test('the list of what is to be sent names a question and what was picked, at both widths', async (t) => {
   const r = await rig(t, { items: { q: choice() } });
   for (const width of [1100, 390]) {

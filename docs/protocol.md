@@ -22,7 +22,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 
 - **The stream** sends `event: state` with the whole state, at once and whenever it changes. Its type is `ServerState` in `frontend/src/state/page.ts`. Comment lines (`: ping`) keep it open.
 - **`build`** in the state is the id of the built page. A page with another id reloads.
-- **A page** is known by an id it makes itself, in `page` of every request. One that is silent for too long is dropped (`GONE_MS`, `src/pages.js`).
+- **A page** is known by an id it makes itself, in `page` of every request. It says goodbye when it leaves, and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
 ### Writing
 
@@ -74,7 +74,7 @@ Every draft has:
 | `INVALID` | The request is malformed, or there is nothing to send |
 | `NO_SURFACE` | There is no such surface |
 | `HAS_SURFACE` | The session works on another surface |
-| `SESSION` | The session is not running, or this surface is not the one that follows it |
+| `SESSION` | The session is not running, this surface is not the one that follows it, or the surface is finished |
 | `STALE` | What it is about has changed. Nothing was done |
 | `REFUSED` | cc refused |
 | `OFFLINE` | cc cannot be reached. Nothing was sent |
@@ -93,8 +93,9 @@ The tools with their fields and descriptions are in [conductor.plugin.json](../c
 | `FINISHED` | The surface is finished |
 | `OTHER_SESSION` | Another running session works on the surface; `details.session` names it |
 | `WORKSHOP_FAILED` | The workshop itself failed, not the component |
-| `UNREACHABLE` | Another System could not run the command that reads a file |
 | `TOOL_UNKNOWN` | There is no such tool |
+
+A file that cannot be read, such as one on a System that is not reachable, is no refusal: the update holds, and the answer names it in `problems`.
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 

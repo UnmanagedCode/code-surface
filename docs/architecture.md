@@ -13,7 +13,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | Path | Holds |
 |---|---|
 | `server.js` | Routes, the content policy, starting it all |
-| `src/mcpTools.js` | The four tools and who may call them |
+| `src/mcpTools.js` | The tools and who may call them |
 | `src/updates.js` | Applying a change: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
 | `src/surfaces.js` | Following sessions, plan blocks, and what the parts below share |
@@ -130,7 +130,7 @@ Entries of the library that come with the plugin: one directory each in `library
 
 - **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. Its source is printed with every lookup, so it is kept short.
 - **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
-- **Lookup** (`find`, `library.component` in `src/library.js`): the project's entry, the one for all projects, the one that comes with the plugin, the built-in kind.
+- **Lookup** is `find` and `library.component` in `src/library.js`; the order is in [features.md](features.md#library).
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
 - **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
 - **`check`** names the entry and what to send instead. It judges a worker's file too, where stray `fields` are ignored.
@@ -144,7 +144,6 @@ Entries of the library that come with the plugin: one directory each in `library
 - A kind that a file names and the surface does not have yet is taken from the library (`lacks`, `src/updates.js`). The item keeps the time it was sent, so this is no update by the conductor.
 - Changed content is drawn in the workshop first. If it fails, the page keeps the last content that worked, and the conductor hears of it once the file has stayed that way for a moment.
 - A picture is served only at an address made from a file that the surface names.
-- A page says goodbye when it leaves and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
 ## In step with cc
 
@@ -252,7 +251,6 @@ Input and components:
 - In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.
 
 Marks:
-- "Changed" is not shared between devices.
 - A change in a closed tab or fold counts as seen with its item.
 - Changed content of a component that another one imports is not noticed, nor is it shown where in `html`, a diagram or a picture the change is.
 - What was moved or removed gives its item the pill, and no place in it a bar.

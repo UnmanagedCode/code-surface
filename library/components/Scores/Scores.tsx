@@ -34,7 +34,7 @@ const STAYS = `${CELL} sticky top-0 z-2 border-b bg-card pt-2.5 @4xl:left-0`;
 export default function Scores({ data, title }) {
   const at = useAddress(); const closed = useSurface((s) => s.finished);
   const { valueOf, enter } = useValues();
-  const unsent = new Set(useQueue().entries.filter((e) => !closed && e.section === 'fields').map((e) => e.key));
+  const unsent = new Set(useQueue().entries.filter((e) => e.section === 'fields').map((e) => e.key));
   const { max, criteria, options } = data;
   // What the data gives, for every read and change of a value: without it, what was sent does not show.
   const weightOf = (c) => ({ id: `${at}/${c.id}`, label: `Weight of ${c.label}`, start: c.weight ?? 1, upTo: 10 });

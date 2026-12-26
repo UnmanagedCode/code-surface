@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAddress } from '@surface/kit';
 import * as drafts from '@/state/drafts';
-import { draftAt, enter, useFinished, useShown, type Shown } from '@/state/entries';
+import { draftAt, drawsFields, enter, useFinished, useShown, type Shown } from '@/state/entries';
 export const about = {
   description: 'Fixed HTML; scripts do not run. An input with `data-field` comes with the next message, named by its label.',
   example: { html: '<label>Size <input data-field="size"></label>' },
@@ -49,8 +49,8 @@ export default function Html({ data }: { data: any }) {
     for (const f of all) f.disabled = closed;
     sync();
     root.addEventListener('input', onInput); root.addEventListener('change', onInput);
-    const off = drafts.subscribe(sync);
-    return () => { off(); root.removeEventListener('input', onInput); root.removeEventListener('change', onInput); };
+    const off = drafts.subscribe(sync); const end = drawsFields(all.map(at));
+    return () => { off(); end(); root.removeEventListener('input', onInput); root.removeEventListener('change', onInput); };
   }, [data.html, ref, closed]);
   // Contained by an element that its styles cannot reach, so that nothing in it can be drawn outside of the card.
   return <div className="overflow-x-auto [contain:layout_paint]"><div ref={host} /></div>;

@@ -123,6 +123,22 @@ test('words are marked when an entry that their address names changed, not when 
   }
 });
 
+test('words on an entry are marked when a group or part that it lies in changed itself, not when another entry in there did', async (t) => {
+  const groups = (v = {}) => ({ kind: 'own', data: { groups: [{ id: 'g', title: v.g ?? 'Keep', cards: [{ id: 'one', text: v.one ?? '' }, { id: 'two', text: v.two ?? '' }, ...(v.more ?? [])], groups: [{ id: 'h', title: v.h ?? 'Inner', cards: [{ id: 'deep', text: '' }, { id: 'next', text: v.next ?? '' }] }] }] } });
+  const parts = (v = {}) => ({ kind: 'page', data: { parts: [{ id: 'p', title: v.p ?? 'What to keep', kind: 'own', data: { note: v.note ?? '', rows: [{ id: 'o', name: 'Logs' }, { id: 'n', name: v.n ?? 'B' }] } }, { id: 'q', title: v.q ?? 'Beside', kind: 'text', data: { text: '' } }] } });
+  const CASES = [
+    [groups, { g: 'Delete' }, ['x/g/one', 'x/g/h/deep']], [groups, { h: 'Other' }, ['x/g/h/deep']], [groups, { one: 'new' }, ['x/g/one']],
+    [groups, { two: 'new' }, []], [groups, { more: [{ id: 'three' }] }, []], [groups, { next: 'new' }, []],
+    [parts, { p: 'What to delete' }, ['x/p/o']], [parts, { note: 'Delete them' }, ['x/p/o']], [parts, { n: 'C' }, []], [parts, { q: 'Other' }, []],
+  ];
+  const r = await rig(t); await r.put({ x: groups() }, OWN);
+  for (const [item, patch, changed] of CASES) {
+    await r.put({ x: item() }); const comments = (item === groups ? ['x/g/one', 'x/g/h/deep'] : ['x/p/o']).map((ref) => ({ ref, label: ref, text: 'yes', ...r.words(ref) })); await r.put({ x: item(patch) });
+    assert.equal((await r.submit({ comments })).ok, true);
+    assert.deepEqual(r.cc.prompts().at(-1).split('\n').filter((l) => l.includes(MARKED)).map((l) => l.match(/\((.+?)\)/)[1]), changed, JSON.stringify(patch));
+  }
+});
+
 test('a tick in a list of an own component is refused when anything around it changed: a title, a prompt, a scale, another entry', async (t) => {
   const list = (v = {}) => ({ kind: 'own', title: v.title ?? 'Keep these', data: { prompt: v.prompt ?? 'Keep?', max: v.max ?? 10, rows: [{ id: 'logs', name: 'Logs' }, { id: 'b', name: v.beside ?? 'B' }], questions: [{ id: 'q1', prompt: v.inner ?? 'Keep?', options: [{ id: 'logs' }] }] } });
   const page = (title) => ({ kind: 'page', data: { parts: [{ id: 'p', title, kind: 'own', data: { rows: [{ id: 'logs' }] } }] } });
@@ -136,9 +152,9 @@ test('a tick in a list of an own component is refused when anything around it ch
 
 test('words written before the conductor asked do not settle what it asked, though their own entry is the same', async (t) => {
   const board = (extra, ask) => ({ kind: 'own', ...(ask ? { needs_you: ask } : {}), data: { cards: [{ id: 'a' }, ...extra], groups: [{ id: 'g', say: extra.length ? 'Ok?' : '', cards: [{ id: 'one' }] }] } });
-  for (const [ref, ask, at] of [['x/a', true, 'x'], ['x/g/one', ['g'], 'x/g']]) {
+  for (const [ref, ask, at, mark] of [['x/a', true, 'x', ''], ['x/g/one', ['g'], 'x/g', MARKED]]) { // the group says something else now
     const r = await rig(t); await r.put({ x: board([]) }, OWN); const c = { ref, label: 'A', text: 'hm', ...r.words(ref) }; await r.put({ x: board([{ id: 'c' }], ask) });
-    await r.submit({ comments: [c] }); assert.deepEqual([r.cc.prompts(), r.view().needs], [[`On "A" (${ref}): hm`], [at]]);
+    await r.submit({ comments: [c] }); assert.deepEqual([r.cc.prompts(), r.view().needs], [[`On "A" (${ref})${mark}: hm`], [at]]);
     await r.submit({ comments: [{ ...c, ...r.words(ref) }] }); assert.deepEqual(r.view().needs, []);
   }
 });

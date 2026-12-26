@@ -26,7 +26,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | Mark | Means | Ends |
 |---|---|---|
 | **Waiting on you**: filled, with a frame. A part too low for the words has the frame only | A question to answer, a plan to decide, or something the conductor marked | When you have sent an answer, a decision, or for what the conductor marked anything about it. A comment on a question does not answer it |
-| **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting. It stands as long as what you entered shows, also when the conductor changed its subject meanwhile. If the conductor asked something since, that goes before it | With the send |
+| **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting. It stands as long as what you entered shows, also when the conductor changed its subject meanwhile. If the conductor asked something since, that goes before it. A comment made with **Point** on words in a part is only in **N to send** | With the send |
 | **New**, **Changed**: outlined, and a bar beside the paragraph, step, option, section or row | It is not as you last saw it in this browser. Several updates while you were away add up | The count goes down once you have had it on screen for a moment. The mark stays while you read, until that item is updated, you send something, or you leave the page |
 
 - On a table row, what waits has the frame alone.
@@ -43,7 +43,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 - If it is unknown whether a send arrived, there is no **Send again**: the page says to check the session, and keeps what you entered.
 - cc's own bar above the page is always there: **Close plugin** or **Dock to side** leads to the chat, also when a surface has no way to write.
 - A pick or tick on something that changed since, or whose title, question or list did, is no longer shown as made; a notice names it. Make it again if it still holds, or **Discard** it.
-- What you typed always goes out. If its subject changed or was removed since (the card, field or option itself, not another one beside it; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
+- What you typed always goes out. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
 - A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
 - A finished surface shows files as long as they exist: once one is gone, a restart of the plugin leaves a note in its place.
 - A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.

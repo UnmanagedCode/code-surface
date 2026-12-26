@@ -193,6 +193,23 @@ export default ({ data }) => <>{data.prompt}{data.rows.map((r) => <Part key={r.i
   });
 });
 
+// Rule: "Not sent yet" stands only where what was entered is on the page; else the page says what it would say without it.
+describe('an entered value whose input is no longer drawn leaves the item to say that it changed or waits', { concurrency: 4 }, () => {
+  const OLD = 'one\ntwo\nthree\n'; const diff = (more) => ({ kind: 'code-diff', title: 'It', data: { name: 'a.txt', old: OLD, new: OLD + more } });
+  const html = (id) => ({ kind: 'html', title: 'It', data: { html: `<label>Size <input data-field="${id}"></label>` } });
+  const GONE = {
+    'a line of code': [diff('four\nfive\n'), async (p) => { await p.getByRole('button', { name: 'Comment on a.txt, line 5: five' }).click(); await p.keyboard.type('why'); }, diff('four\n')],
+    'a field in HTML': [html('size'), (p) => p.locator('[data-field=size]').fill('9'), html('other')],
+    'a text field, by a text': [{ kind: 'comment', title: 'It', data: { prompt: 'Why?' } }, (p) => p.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'), { ...text('something else'), title: 'It' }],
+    'a question, by a text': [{ ...choice(), title: 'It' }, (p) => p.getByLabel('Your own words on Which store?').fill('Redis'), { ...text('something else'), title: 'It' }],
+  };
+  for (const [what, [before, make, after]] of Object.entries(GONE)) for (const [says, more] of [['Changed', {}], ['Waiting on you', { needs_you: true }]]) test(`${what}: ${says}`, async (t) => {
+    const r = await rig(t); await r.put({ x: before }); const page = await openPage(t, r); const pill = page.locator('.item[data-ref=x] .mark').first(); const is = (words) => until(words, async () => await pill.count() && await pill.innerText() === words);
+    await make(page); await is('Not sent yet'); await r.put({ x: { ...after, ...more } }); await is(says); await page.getByRole('button', { name: '1 to send' }).waitFor();
+    if (!more.needs_you) { await r.put({ x: before }); await is('Not sent yet'); }
+  });
+});
+
 // Rule: a component may do what it likes with the data it is given; what other parts get stays.
 test('a component that sorts or extends what it was given works like any other', async (t) => {
   const Rank = `export default ({ data }) => { data.title = 'changed'; return <ul>{data.rows.sort((a, b) => b.score - a.score).map((r) => <li key={r.id}>{r.name}</li>)}</ul>; };`;

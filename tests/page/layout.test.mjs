@@ -133,6 +133,15 @@ test('on a finished surface nothing can be entered and nothing unsent shows; reo
   await page.send(); await until('the message', () => r.cc.prompts().length); for (const w of ['why!', 'size!', 'row!', 'own!', 'words!', 'Files', 'Own tick', 'Ticked']) assert.ok(r.cc.prompts()[0].includes(w), w);
 });
 
+test("on a finished surface an agent's own list of the queue and the word of a refused send name nothing unsent; both are back after Reopen", async (t) => {
+  const Queue = `import { useQueue } from '@surface/kit';\nexport default () => { const { text, entries } = useQueue(); return <p data-testid="queue">{[text, ...entries.map((e) => e.label + ': ' + e.says)].join(' | ')}</p>; };`;
+  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } } } }); await r.put({ o: { kind: 'queue' } }, { components: { Queue } }); const page = await openPage(t, r); const queue = page.getByTestId('queue'); const alert = page.getByRole('alert');
+  await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await page.box.fill('hello'); const all = 'hello | Message: hello | Why?: because'; await until('the queue', async () => await queue.innerText() === all);
+  r.cc.hooks.prompt = () => 'refuse'; await page.send(); await alert.getByText('because').waitFor();
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual([(await queue.innerText()).trim(), await alert.count(), await page.getByText('because').count()], ['', 0, 0]);
+  await page.getByRole('button', { name: 'Reopen' }).click(); await alert.getByText('because').waitFor(); assert.equal(await queue.innerText(), all);
+});
+
 test('a list or an object where text is expected is drawn in words, never as code', async (t) => {
   const v = { list: ['alpha', 'beta'], object: { min: 1, max: { hour: 5, sure: true } } };
   const r = await rig(t);

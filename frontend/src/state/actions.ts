@@ -54,6 +54,7 @@ export type Standing = { id: number; message: string; unsure: boolean; entries: 
  *  as it does after any message, does not make it arrive. */
 const missing = (d: Decision) => { const p = getState().plans[d.item]; return p?.toolUseId === d.toolUseId && p.key === d.key && !p.decided; };
 function standing(r: Refusal, all: Entry[]): Standing | null {
+  if (getState().finished && (r.at.length || r.plan)) return null; // it names what was not sent; it is there again after Reopen
   const entries = all.filter((e) => has(r.at, e)); const held = entries.filter((e) => e.held);
   const what = !r.plan ? 'Send' : r.plan.action === 'approve' ? 'Approve' : 'Send back';
   const decision = r.plan && !r.over && missing(r.plan) ? { label: what, says: getState().items[itemOf(r.plan.item)]?.title ?? r.plan.item } : undefined;

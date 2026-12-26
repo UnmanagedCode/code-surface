@@ -20,10 +20,12 @@ const around = (ref) => ref.slice(0, Math.max(0, ref.lastIndexOf('/')));
 const nearest = (keys, ref) => { let at = String(ref); while (at && !Object.hasOwn(keys ?? {}, at)) at = around(at); return at; };
 /** The content key of the element at an address, or of the nearest one around it that has a key (`keysOf`, src/items.js). */
 export const keyAt = (keys, ref) => { const at = nearest(keys, ref); return at ? keys[at] : undefined; };
-/** The entries that an address names, with their keys in `entries`: the nearest one at or around it first, then for each id beyond that the entry of
- *  this id beside it or further out. So `scores/sqlite/speed` names the option `scores/sqlite` and the criterion `scores/speed`. */
+/** The entries that an address names, with their keys in `entries`: the nearest one at or around it first; those it lies in, by their own content
+ *  (`<address>/`), so that a change beside it does not count; and for each id beyond it the entry of this id beside it or further out. So
+ *  `board/group/card` names the card and the group, and `scores/sqlite/speed` the option `scores/sqlite` and the criterion `scores/speed`. */
 export function namedBy(entries, ref) {
   const at = nearest(entries, ref); const out = at ? { [at]: entries[at] } : {};
+  for (let outer = around(at); outer; outer = around(outer)) if (Object.hasOwn(entries, `${outer}/`)) out[`${outer}/`] = entries[`${outer}/`];
   for (const id of at ? String(ref).slice(at.length + 1).split('/') : []) {
     for (let from = around(at); id && from; from = around(from)) if (Object.hasOwn(entries, `${from}/${id}`)) { out[`${from}/${id}`] = entries[`${from}/${id}`]; break; }
   }
@@ -31,13 +33,15 @@ export function namedBy(entries, ref) {
 }
 /** Whether words were written about something that has changed or gone since: an entry that their address named (`about`), or in a draft without that, the element. */
 export const isOutdated = (d, { keys, entries }) => (d.about ? Object.entries(d.about).some(([at, key]) => entries[at] !== key) : !!d.seen && d.seen !== keyAt(keys, d.ref));
+/** Whether a value in a list is an entry: it has an id that can be part of an address. */
+export const isEntry = (e) => typeof e?.id === 'string' && ID_RE.test(e.id);
 /** `[address, entry]` of each entry with an id in a list of the data, at any depth: its address is that of the entry around it, or `ref`, plus its id.
  *  Two lists may use the same id: then an address comes twice. The order of the keys in an object makes no difference. */
 export function entriesOf(ref, data) {
   if (!data || typeof data !== 'object') return [];
   if (!Array.isArray(data)) return Object.keys(data).sort().flatMap((k) => entriesOf(ref, data[k]));
   return data.flatMap((e) => {
-    if (typeof e?.id !== 'string' || !ID_RE.test(e.id)) return entriesOf(ref, e);
+    if (!isEntry(e)) return entriesOf(ref, e);
     return [[`${ref}/${e.id}`, e], ...entriesOf(`${ref}/${e.id}`, e)];
   });
 }

@@ -1,6 +1,6 @@
 // What the user enters on an item: a draft that carries the content key of its element as it was on screen.
 // A pick or tick counts only for that version. What was typed stays and always goes out, marked if its element has changed.
-import { useContext } from 'react';
+import { useContext, useLayoutEffect, useRef } from 'react';
 import { OnScreen } from '@/runtime/host';
 import { isOutdated, itemOf, keyAt, namedBy } from '../../../shared/names.js';
 import * as drafts from './drafts';
@@ -22,10 +22,24 @@ export const isForNow = (section: Section, d: Draft): boolean => {
   const { items, sentAt } = getState(); const name = itemOf(d.ref);
   return isSame(d, shownNow(d)) || (!isDecision(section) && !!items[name] && d.itemAt === sentAt[name]);
 };
-/** Whether it shows on the page: a decision while it holds, words as long as what they are about is there. */
+
+// ── What is drawn: whoever shows drafts says which, by section and id, as long as it is on the page ──
+const drawn = new Set<Set<string>>();
+const watchers = new Set<() => void>();
+export const watchDrawn = (fn: () => void) => { watchers.add(fn); return () => { watchers.delete(fn); }; };
+const spot = (section: Section, id: string) => `${section}:${id}`;
+const all = () => { const p = drafts.pending(); return (['comments', 'answers', 'ticks', 'fields'] as const).flatMap((section) => p[section].map((d) => spot(section, d.key))); };
+/** Says that these are drawn; the result ends it. */
+export function draws(spots: Set<string>): () => void {
+  const tell = () => { if (all().some((x) => spots.has(x))) for (const fn of watchers) fn(); };
+  drawn.add(spots); tell();
+  return () => { drawn.delete(spots); tell(); };
+}
+/** Whether it shows on the page: its input is drawn, and a decision still holds. An entry of an own component counts as long as it is there, since
+ *  the component may draw one at a time, as a chart does with its points, and mark the others by this. */
 export const isShown = (section: Section, d: Draft): boolean => {
-  const now = shownNow(d);
-  return isDecision(section) || !d.about ? !isOld(section, d, now) : Object.keys(d.about).every((at) => Object.hasOwn(now.entries, at));
+  const now = shownNow(d); const isOwn = Object.hasOwn(now.entries, d.key) && !Object.hasOwn(now.keys, d.key);
+  return (isOwn || [...drawn].some((spots) => spots.has(spot(section, d.key)))) && !(isDecision(section) && isOld(section, d, now));
 };
 /** What the page shows of a draft. A finished surface shows how things ended, so nothing that was not sent; the drafts are there again after Reopen. */
 export const draftAt = (section: Section, id: string) => (getState().finished && section !== 'ui' ? undefined : drafts.get(section, id));
@@ -51,13 +65,26 @@ export function enter(section: Section, id: string, v: any, shown: Shown) {
 export function useEntry(section: Section, id: string) {
   const shown = useShown(id); useFinished();
   const d = useStable(drafts.subscribe, () => draftAt(section, id));
+  useLayoutEffect(() => (section === 'ui' ? undefined : draws(new Set([spot(section, id)]))), [section, id]);
   const old = section !== 'ui' && isOld(section, d && { ...d, ref: d.ref ?? id }, shown) ? d : undefined;
   return { value: old && isDecision(section) ? undefined : d, old, set: (v: any) => enter(section, id, v, shown) };
 }
+/** For a hook whose component asks for fields one by one: each that it names here while it is drawn. */
+export function useDrawnFields(): (id: string) => void {
+  const now = new Set<string>(); const last = useRef<{ spots: string; end: () => void } | null>(null);
+  useLayoutEffect(() => {
+    const spots = [...now].join('\n');
+    if (last.current?.spots === spots) return;
+    last.current?.end(); last.current = { spots, end: draws(now) };
+  });
+  useLayoutEffect(() => () => { last.current?.end(); last.current = null; }, []);
+  return (id) => { now.add(spot('fields', id)); };
+}
+export const drawsFields = (ids: string[]) => draws(new Set(ids.map((id) => spot('fields', id))));
 /** Ticks on rows of this table that have changed or gone since. */
 export function useOldTicks(table: string): (Draft & { key: string })[] {
   const shown = useShown(table);
   return useStable(drafts.subscribe, () => drafts.pending().ticks.filter((d) => d.ref.startsWith(`${table}/`) && isOld('ticks', d as any, shown))) as any;
 }
-/** What a Send would carry now. On a finished surface the message is not shown as being written. */
-export const usePending = () => { const finished = useFinished(); return useStable(drafts.subscribe, () => (finished ? { ...drafts.pending(), text: '' } : drafts.pending())); };
+/** What a Send would carry now. */
+export const usePending = () => useStable(drafts.subscribe, drafts.pending);

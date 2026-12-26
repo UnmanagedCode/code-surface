@@ -4,7 +4,7 @@ import { useContext } from 'react';
 import { Address } from '@/runtime/host';
 import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { draftAt, enter as enterDraft, useFinished, useShown } from './entries';
+import { draftAt, enter as enterDraft, useDrawnFields, useFinished, useShown } from './entries';
 import { getState, useStable, useSurface } from './page';
 
 /** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer.
@@ -44,12 +44,12 @@ export function sentValues(fields: { key: string; rev: string; [k: string]: any 
 
 /** For components: see `@surface/kit`. */
 export function useValues() {
-  const own = useContext(Address); const on = useShown(own); useFinished();
+  const own = useContext(Address); const on = useShown(own); const draw = useDrawnFields(); useFinished();
   useStable(drafts.subscribe, () => { const mine = (section: 'fields' | 'ui') => Object.entries(drafts.all(section)).filter(([id]) => itemOf(id.replace(PREFIX, '')) === itemOf(own)); return [mine('fields'), mine('ui')]; });
   useSurface((s) => s.sentAt[itemOf(own)]);
   return {
     valueOf: (id: string, ...given: [start?: unknown]): string => {
-      const from = text(given[0]); const d = draftAt('fields', id);
+      const from = text(given[0]); const d = draftAt('fields', id); draw(id);
       if (given.length) starts.set(here(id), from); // a read without it says nothing about the data
       return d && drafts.filled(d.value) ? shown(String(d.value)) : without(id, from);
     },

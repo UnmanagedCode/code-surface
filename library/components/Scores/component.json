@@ -1,0 +1,16 @@
+{
+  "description": "Options scored against weighted criteria, with a total for each: a scoring table or decision matrix, to compare, rank and choose between alternatives. `max` is the highest score, 2 to 10; a `weight` is 0 to 10, 1 if left out; a score left out is for the user to give. The user changes scores and weights and sees the totals at once. What the user changes comes with the next message; send the item again with it. A preset they leave alone is not sent: it stands.",
+  "example": {
+    "max": 5,
+    "criteria": [
+      { "id": "speed", "label": "Speed", "weight": 3 },
+      { "id": "ops", "label": "Upkeep", "weight": 1 },
+      { "id": "move", "label": "Effort to move", "weight": 2 }
+    ],
+    "options": [
+      { "id": "sqlite", "title": "SQLite", "scores": { "speed": 5, "ops": 4, "move": 3 } },
+      { "id": "files", "title": "JSON files", "scores": { "speed": 2, "move": 5 } },
+      { "id": "postgres", "title": "Postgres", "scores": { "speed": 5, "ops": 2, "move": 1 } }
+    ]
+  }
+}

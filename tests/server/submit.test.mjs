@@ -123,8 +123,9 @@ test('words go out marked when what they were written about has changed or gone,
   assert.equal(r.said('q'), null, 'the new question is not answered by it');
 });
 
+/** A plan that waits. No reminder comes while a test runs: it would count as something sent, and depend on how fast the test is. */
 async function planned(t) {
-  const r = await rig(t);
+  const r = await rig(t, { options: { graceMs: 600_000 } });
   r.cc.row.mode = 'plan';
   let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
   await until('the plan', () => r.view().plans.p);

@@ -57,7 +57,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
           store.patchMeta(s, { session: sid });
-          if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor']) delete st[k]; });
+          if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
         }
         surfaces.tell(s, broken);
         surfaces.spoke(s, place);

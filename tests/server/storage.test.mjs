@@ -60,3 +60,11 @@ test('a version that no longer compiles is told once, however often a page opens
     assert.equal(told.length, 1, told.join('\n')); assert.match(told[0], /'left-out' cannot be imported/);
   }
 });
+
+test('a session that takes over a surface hears of a version that no longer compiles, though the one before it was told', async (t) => {
+  const r = await rig(t); await r.put(item, { components: { Price: good } }); await outdated(r, "import x from 'left-out';\nexport default () => <b>{x}</b>;");
+  const put = async (words, sessionId) => (await r.tool('update_surface', { surface: 'demo', items: { a: text(words) } }, { sessionId })).problems;
+  assert.match((await put('one', 'sess1')).join(), /'left-out' cannot be imported/); assert.deepEqual(await put('two', 'sess1'), []);
+  r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' }); r.cc.set({ status: 'exited' });
+  assert.match((await put('three', 'sess2')).join(), /'left-out' cannot be imported/); assert.deepEqual(await put('four', 'sess2'), []);
+});

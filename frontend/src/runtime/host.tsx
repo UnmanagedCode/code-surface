@@ -51,7 +51,7 @@ export const isBare = (kind?: string) => !!kind && !!builtIn.get(componentOf(kin
 export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
   const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
   if (!m) return { problem: `There is no component called "${kind}".` };
-  if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export.` };
+  if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export, so it draws nothing by itself. Import the parts it exports from '@surface/components/${componentOf(kind)}' in a component of your own.` };
   const problem = m.check?.(data) ?? ((strict && m.fields && strayFields(data, m.fields).join(' ')) || null);
   return problem ? { problem: String(problem) } : { View: m.default, data };
 }

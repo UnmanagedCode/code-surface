@@ -92,8 +92,8 @@ export function Surface({ name }: { name: string }) {
           A browser scrolls to the caret of a field, not to all of it: the scroll padding leaves room for the rest. */}
       <main className="min-h-0 flex-1 scroll-py-16 overflow-y-auto">{rows && <Rows.Provider value={rows}>{s.order.map((id) => <Item key={id} name={id} />)}</Rows.Provider>}</main>
       <div data-dock="bottom" className="relative z-2 flex-none" />
-      {/* As large as the screen, so that what is in it counts as on screen (state/marks.ts). It takes no press itself: only what is docked in it does. */}
-      <div data-dock="over" className="pointer-events-none fixed inset-0 z-3 [&>*>*]:pointer-events-auto" />
+      {/* As large as the screen, so that what is in it counts as on screen (state/marks.ts). While it holds something, the rest of the canvas takes no input (components/Dock.tsx). */}
+      <div data-dock="over" className="fixed inset-0 z-3 empty:hidden" />
     </div>
     <Message />
     {s.pointed && <PointedBox key={s.pointed} id={s.pointed} close={() => setState({ pointed: null })} />}

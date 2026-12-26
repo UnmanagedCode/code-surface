@@ -23,7 +23,7 @@ export { Draw, useLibrary };
  *  An entry of `parts` has its title and comment button already: a `Card` with the same title or none draws only what it holds there. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it.
- *  `<Dock edge="over">` lays it over the whole surface, and nothing under it takes input while it is there: draw it only while it is open, and place it with `fixed`. For a dialog or a panel, `@surface/components/Dialog` does that. */
+ *  `<Dock edge="over">` lays it over the whole surface, and nothing under it takes input while the `Dock` is there, even an empty one: write `{open && <Dock edge="over">…</Dock>}`, and place what it holds with `fixed`. For a dialog or a panel, `@surface/components/Dialog` does that. */
 export { Dock } from '@/components/Dock';
 /** `<SendStatus />` says what became of what the user sent: refused and why, with a way to send it after all, or on its way.
  *  Put it where the user presses. One in a `Dock` speaks for the whole surface, and the others then show nothing. Without any, the page shows a refusal over its bottom edge. */

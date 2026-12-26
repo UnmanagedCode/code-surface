@@ -34,8 +34,8 @@ export function DialogContent({ side, children, showCloseButton = true, onOpenAu
 }
 function Frame({ side, showCloseButton, opener, body, backdrop, above, className, children, onKeyDown, ...props }) {
   useState(() => { opener.current = globalThis.document?.activeElement; }); // before anything in here can take the focus
-  // Radix keeps Tab in the frame, but it must reach what lies above.
-  const onKey = (e) => { if (!above || e.key !== 'Tab') onKeyDown?.(e); };
+  // Radix keeps Tab in the frame, but not backwards from the content, which has the focus at first; and Tab must reach what lies above.
+  const onKey = (e) => { if (e.key === 'Tab' && e.shiftKey && (e.target === body.current || e.target === e.currentTarget)) e.preventDefault(); else if (!above || e.key !== 'Tab') onKeyDown?.(e); };
   return <Dock edge="over">
     <div ref={backdrop} data-state={props['data-state']} className={cn('fixed inset-0 z-50 bg-black/40 data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0', FADE)} />
     <div {...props} onKeyDown={onKey} className={cn('fixed z-50 flex flex-col bg-background shadow-xl outline-none', FADE, side ? RIGHT : MIDDLE, className)}>

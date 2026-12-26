@@ -168,6 +168,41 @@ export default () => <Dialog><DialogTrigger>Open</DialogTrigger><DialogContent><
     await page.mouse.click(5, 5); await gone(page, 'Lower'); assert.equal(await page.locator('.canvas [inert], .canvas[inert]').count(), 0);
   });
 
+  /** One opened from within another; both are kept open over a new version of the component. */
+  const NESTED = (words = 'More words') => `import { useKept } from '@surface/kit';\n${IMPORTS}
+export default function Nested() { const [low, setLow] = useKept('low', false); const [up, setUp] = useKept('up', false); return <Dialog open={low} onOpenChange={setLow}><DialogTrigger>Open</DialogTrigger><DialogContent><DialogTitle>Lower</DialogTitle><p>${words}</p><Button>Other</Button>
+  <Dialog open={up} onOpenChange={setUp}><DialogTrigger>More</DialogTrigger><DialogContent><DialogTitle>Upper</DialogTitle><p>Upper words</p><Button onClick={() => { setUp(false); setLow(false); }}>Close both</Button></DialogContent></Dialog></DialogContent></Dialog>; }`;
+  const both = async (t, source = NESTED()) => {
+    const r = await rig(t); await r.put({ x: { kind: 'nested' } }, { components: { Nested: source } }); const page = await openPage(t, r);
+    await button(page, 'Open').click(); await dialog(page, 'Lower').waitFor(); await settled(page); await button(page, 'More').click(); await dialog(page, 'Upper').waitFor(); await settled(page); return { r, page };
+  };
+  const usable = async (page) => { await gone(page, 'Upper'); await gone(page, 'Lower'); assert.equal(await page.locator('.canvas [inert]').count(), 0); await page.box.click(); await page.keyboard.type('still works'); assert.equal(await page.box.inputValue(), 'still works'); };
+
+  test('two dialogs that go together leave the page usable: closed by one button, with their item, and by a new version', async (t) => {
+    const one = await both(t); await button(one.page, 'Close both').click(); await usable(one.page); await button(one.page, 'Open').click(); await dialog(one.page, 'Lower').waitFor();
+    const two = await both(t); await two.r.put({ x: null }); await usable(two.page);
+    const plain = (words) => NESTED(words).replaceAll(/useKept\('\w+', false\)/g, 'useState(false)');
+    const three = await both(t, plain()); await three.r.put(undefined, { components: { Nested: plain('Other words') } }); await usable(three.page);
+  });
+
+  test('two dialogs kept open over a new version still lie in their order, and close one by one', async (t) => {
+    const { r, page } = await both(t); await r.put(undefined, { components: { Nested: NESTED('Other words') } }); await page.getByText('Other words').waitFor(); await settled(page);
+    assert.equal(await dialog(page, 'Upper').count(), 1, 'the upper one takes input'); await page.keyboard.press('Escape'); await gone(page, 'Upper'); assert.equal(await dialog(page, 'Lower').count(), 1);
+    await page.keyboard.press('Escape'); await usable(page);
+  });
+
+  test('Shift+Tab keeps the focus in the upper dialog, right after opening and after a click on its text, and Escape gives it back', async (t) => {
+    const { page } = await both(t); const back = async (name, text) => {
+      const d = dialog(page, name); const held = () => d.evaluate((e) => e.contains(document.activeElement));
+      await until('the focus', held); await page.keyboard.press('Shift+Tab'); assert.equal(await held(), true, `${name}: right after opening`);
+      for (const at of ['text', 'close']) { if (at === 'text') await page.getByText(text).click(); else await d.getByRole('button', { name: 'Close', exact: true }).focus(); for (let i = 0; i < 4; i++) { await page.keyboard.press('Shift+Tab'); assert.equal(await held(), true, `${name}: from the ${at}`); } }
+      await page.getByText(text).click(); await page.keyboard.press('Shift+Tab');
+    };
+    await back('Upper', 'Upper words'); await page.keyboard.press('Escape'); await gone(page, 'Upper'); await until('the focus on its opener', async () => await focused(page) === 'More');
+    await page.keyboard.press('Escape'); await gone(page, 'Lower'); await until('the focus on the page', async () => await focused(page) === 'Open');
+    await page.keyboard.press('Enter'); await dialog(page, 'Lower').waitFor(); await back('Lower', 'More words'); await page.keyboard.press('Escape'); await gone(page, 'Lower'); await until('the focus on the page again', async () => await focused(page) === 'Open');
+  });
+
   test('the item removed while its dialog is open leaves the page usable', async (t) => {
     const { r, page } = await start(t); await button(page, 'Edit').click(); await dialog(page).waitFor(); await r.put({ x: null }); await gone(page); await page.box.fill('still works'); assert.equal(await page.locator('.canvas [inert]').count(), 0);
   });

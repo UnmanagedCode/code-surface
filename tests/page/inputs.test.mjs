@@ -140,6 +140,112 @@ test('a change beside what was ticked, answered or typed asks nothing of the use
   assert.ok(!r.cc.prompts()[0].includes('['), r.cc.prompts()[0]);
 });
 
+// Rule: what was entered on an entry belongs to that entry: another one that changes makes it no older. A value of `useValues` that still shows is said to be unsent, whatever changed.
+describe('what is entered on one entry of a list', { concurrency: 4 }, () => {
+  const LANES = `import { Part, useAddress, useValues } from '@surface/kit';
+const Lane = ({ c }) => { const at = useAddress(); const { valueOf, enter } = useValues(); return <select aria-label={'Lane of ' + c.name} value={valueOf(at, c.lane)} onChange={(e) => enter(at, c.name, e.target.value, c.lane)}><option>To do</option><option>Done</option></select>; };
+export default ({ data }) => data.cards.map((c) => <Part key={c.id} id={c.id} label={c.name} data-testid={c.id}>{c.name} {c.text}<Lane c={c} /></Part>);`;
+  const cards = (a, b) => ({ kind: 'lanes', data: { cards: [{ id: 'a', name: 'Login', text: a, lane: 'To do' }, { id: 'b', name: 'Search', text: b, lane: 'To do' }] } });
+  const begin = async (t) => {
+    const r = await rig(t); await r.put({ x: cards('one', 'one') }, { components: { Lanes: LANES } }); const page = await openPage(t, r);
+    const card = page.getByTestId('a'); const pill = card.getByText('Not sent yet'); const lane = page.getByLabel('Lane of Login'); await lane.selectOption('Done'); await pill.waitFor();
+    const comment = async () => { await page.getByRole('button', { name: 'Comment on Login' }).click(); await page.keyboard.type('first'); };
+    return { r, page, card, pill, lane, comment };
+  };
+  test('stays as it is when only another entry changes: the pill stays, nothing is called outdated, and it goes out unmarked', async (t) => {
+    const { r, page, card, pill, comment } = await begin(t); await comment();
+    await r.put({ x: cards('one', 'two') }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await pill.count(), await card.getByText('This changed since').count()], [1, 0]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'On "Login" (x/a): first\n\n"Login" (x/a): Done');
+  });
+  test('is outdated when that entry changes; its value still shows, and is still said to be unsent', async (t) => {
+    const { r, page, card, pill, lane, comment } = await begin(t); await comment();
+    await r.put({ x: cards('two', 'one') }); await page.getByText('Login two').waitFor(); await card.getByText('This changed since').waitFor();
+    assert.deepEqual([await lane.inputValue(), await pill.count()], ['Done', 1]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], `On "Login" (x/a)${MARKED}: first\n\n"Login" (x/a)${MARKED}: Done`);
+  });
+  const waiting = (page) => page.getByRole('button', { name: /^1 waiting on you/ });
+  test('says that a value is unsent also when the entry changed and waits on the user, who still sees the count', async (t) => {
+    const { r, page, card, pill, lane } = await begin(t); await r.put({ x: { ...cards('two', 'one'), needs_you: ['a'] } }); await page.getByText('Login two').waitFor();
+    assert.deepEqual([await lane.inputValue(), await pill.count(), await waiting(page).count()], ['Done', 1, 1]);
+    await page.send(); await card.getByText('Waiting on you').waitFor(); // it was entered before the conductor asked
+  });
+  test('does not hide that the item was asked about since', async (t) => {
+    const { r, page, pill } = await begin(t); await r.put({ x: { ...cards('one', 'two'), needs_you: true } }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await pill.count(), await waiting(page).count()], [1, 1]);
+    await page.send(); await until('the message', () => r.cc.prompts().length); await pill.waitFor({ state: 'detached' }); assert.deepEqual([r.view().needs, await waiting(page).count()], [['x'], 1]);
+  });
+  for (const asks of [true, false]) test(`is said nowhere on the page once its entry is gone, only in the queue${asks ? ', and hides no question' : ''}`, async (t) => {
+    const { r } = await begin(t); const framed = LANES.replace('Part, useAddress', 'Card, Part, useAddress').replace('=> data.cards.map(', '=> <Card>{data.cards.map(').replace(/;$/, '}</Card>;');
+    await r.put({ x: cards('one', 'one') }, { components: { Lanes: framed } }); const page = await openPage(t, r); await page.getByLabel('Lane of Login').selectOption('Done'); await page.getByText('Not sent yet').first().waitFor();
+    const left = cards('one', 'two'); left.data.cards.shift(); await r.put({ x: { ...left, ...(asks ? { needs_you: true } : {}) } }); await page.getByText('Search two').waitFor();
+    assert.deepEqual([await page.getByText('Not sent yet').count(), await page.locator('main').getByText('Waiting on you').count(), await waiting(page).count()], asks ? [0, 1, 1] : [0, 0, 0]);
+    await page.getByRole('button', { name: '1 to send' }).waitFor();
+  });
+  test('a tick is not shown as made under a question that changed, and is refused', async (t) => {
+    const Ask = `import { Part, useAddress, useDraft } from '@surface/kit';
+const Row = ({ r }) => { const at = useAddress(); const [on, set] = useDraft('ticks', at); return <input type="checkbox" aria-label={r.name} checked={!!on} onChange={() => set(on ? null : { ref: at, label: r.name })} />; };
+export default ({ data }) => <>{data.prompt}{data.rows.map((r) => <Part key={r.id} id={r.id} label={r.name}><Row r={r} /></Part>)}</>;`;
+    const ask = (prompt) => ({ kind: 'ask', data: { prompt, rows: [{ id: 'logs', name: 'Logs' }] } });
+    const r = await rig(t); await r.put({ x: ask('KEEP?') }, { components: { Ask } }); const page = await openPage(t, r); const tick = page.getByLabel('Logs', { exact: true }); await tick.check();
+    await r.put({ x: ask('DELETE?') }); await page.getByText('DELETE?').waitFor(); assert.equal(await tick.isChecked(), false);
+    await page.send(); await page.getByRole('alert').getByText('Nothing was sent').waitFor(); assert.deepEqual(r.cc.prompts(), []);
+  });
+});
+
+// Rule: "Not sent yet" stands only where what was entered is on the page; else the page says what it would say without it.
+describe('an entered value whose input is no longer drawn leaves the item to say that it changed or waits', { concurrency: 4 }, () => {
+  const OLD = 'one\ntwo\nthree\n'; const diff = (more) => ({ kind: 'code-diff', title: 'It', data: { name: 'a.txt', old: OLD, new: OLD + more } });
+  const html = (id) => ({ kind: 'html', title: 'It', data: { html: `<label>Size <input data-field="${id}"></label>` } });
+  const GONE = {
+    'a line of code': [diff('four\nfive\n'), async (p) => { await p.getByRole('button', { name: 'Comment on a.txt, line 5: five' }).click(); await p.keyboard.type('why'); }, diff('four\n')],
+    'a field in HTML': [html('size'), (p) => p.locator('[data-field=size]').fill('9'), html('other')],
+    'a text field, by a text': [{ kind: 'comment', title: 'It', data: { prompt: 'Why?' } }, (p) => p.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'), { ...text('something else'), title: 'It' }],
+    'a question, by a text': [{ ...choice(), title: 'It' }, (p) => p.getByLabel('Your own words on Which store?').fill('Redis'), { ...text('something else'), title: 'It' }],
+  };
+  for (const [what, [before, make, after]] of Object.entries(GONE)) for (const [says, more] of [['Changed', {}], ['Waiting on you', { needs_you: true }]]) test(`${what}: ${says}`, async (t) => {
+    const r = await rig(t); await r.put({ x: before }); const page = await openPage(t, r); const pill = page.locator('.item[data-ref=x] .mark').first(); const is = (words) => until(words, async () => await pill.count() && await pill.innerText() === words);
+    await make(page); await is('Not sent yet'); await r.put({ x: { ...after, ...more } }); await is(says); await page.getByRole('button', { name: '1 to send' }).waitFor();
+    if (!more.needs_you) { await r.put({ x: before }); await is('Not sent yet'); }
+  });
+});
+
+test('own words on a question stay its answer when the part around it is edited, and nothing calls them outdated', async (t) => {
+  const inside = (intro) => ({ kind: 'page', data: { parts: [{ id: 'p', kind: 'compare', data: { intro, options: [{ id: 'a', title: 'A' }], parts: [{ id: 'q', ...choice() }] } }] } });
+  const r = await rig(t, { items: { x: inside('One.') } }); const page = await openPage(t, r); await page.getByLabel('Files', { exact: true }).click(); await page.getByLabel('Your own words on Which store?').fill('Redis');
+  await r.put({ x: inside('Two.') }); await page.getByText('Two.').waitFor(); assert.equal(await page.getByText('This changed since').count(), 0);
+  await page.send(); await page.getByText('You answered:').waitFor(); assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (x/p/q): Files. Note: Redis'); assert.equal(r.said('x/p/q'), 'Files (Redis)');
+});
+
+// Rule: what was entered answers what the conductor asked, whether its input is open or not.
+describe('an answer that is no longer drawn still answers: nothing waits, and sending it settles the ask', { concurrency: 3 }, () => {
+  const FIELD = `const Name = () => { const ref = useAddress() + '/name'; const [d, set] = useDraft('fields', ref); return <input aria-label="Name" value={d?.value ?? ''} onChange={(e) => set(e.target.value ? { label: 'Name', value: e.target.value } : null)} />; };`;
+  const HIDES = {
+    'a dialog that is closed': [`import { Card, useAddress, useDraft } from '@surface/kit';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@surface/components/Dialog';
+${FIELD}
+export default ({ title }) => <Card title={title}><Dialog><DialogTrigger>Edit</DialogTrigger><DialogContent><DialogTitle>Who</DialogTitle><Name /></DialogContent></Dialog></Card>;`,
+    (p) => p.getByRole('button', { name: 'Edit', exact: true }).click(), (p) => p.keyboard.press('Escape')],
+    'a tab that is left': [`import { Card, useAddress, useDraft } from '@surface/kit';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@surface/ui';
+${FIELD}
+export default ({ title }) => <Card title={title}><Tabs defaultValue="b"><TabsList><TabsTrigger value="a">First</TabsTrigger><TabsTrigger value="b">Second</TabsTrigger></TabsList><TabsContent value="a"><Name /></TabsContent><TabsContent value="b">Other</TabsContent></Tabs></Card>;`,
+    (p) => p.getByRole('tab', { name: 'First' }).click(), (p) => p.getByRole('tab', { name: 'Second' }).click()],
+  };
+  const waits = (page) => page.locator('.mark[data-is=waiting], .count[data-is=waiting]').count(); /* the pill and the count */ const field = (page) => page.getByLabel('Name', { exact: true });
+  for (const [what, [Own, open, close]] of Object.entries(HIDES)) test(what, async (t) => {
+    const r = await rig(t); assert.deepEqual((await r.put({ x: { kind: 'own', title: 'Who does it', needs_you: true } }, { components: { Own } })).problems, []); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
+    await open(page); await field(page).fill('Ada'); await until('it to wait no more', async () => await waits(page) === 0); assert.equal(await page.getByText('Not sent yet').count(), 1);
+    await close(page); await field(page).waitFor({ state: 'detached' }); assert.deepEqual([await waits(page), await page.getByText('Not sent yet').count()], [0, 0]); await page.getByRole('button', { name: '1 to send' }).waitFor();
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], '"Name" (x/name): Ada'); assert.deepEqual(r.view().needs, []);
+  });
+  test('a comment made with Point on words', async (t) => {
+    const r = await rig(t, { items: { x: { ...text('some words here'), needs_you: true } } }); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
+    await page.getByRole('button', { name: 'Point' }).click(); await page.getByText('some words here').click(); await page.getByLabel('Your comment', { exact: true }).fill('why?'); await page.getByRole('button', { name: 'Done' }).click();
+    await until('it to wait no more', async () => await waits(page) === 0); await page.send(); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.view().needs, []);
+  });
+});
+
 // Rule: a component may do what it likes with the data it is given; what other parts get stays.
 test('a component that sorts or extends what it was given works like any other', async (t) => {
   const Rank = `export default ({ data }) => { data.title = 'changed'; return <ul>{data.rows.sort((a, b) => b.score - a.score).map((r) => <li key={r.id}>{r.name}</li>)}</ul>; };`;

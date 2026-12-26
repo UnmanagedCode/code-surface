@@ -19,7 +19,7 @@ export const ItemView = memo(function ItemView({ name, item, css, onDrawn }: { n
   }, [item.components, ready, css, tries]);
   useEffect(() => { if (ready) onDrawn?.(); }, [ready]);
   const surface = useSurface((s) => s.name);
-  const context = useMemo(() => ({ surface, name, keys: item.keys }), [surface, name, item]);
+  const context = useMemo(() => ({ surface, name, keys: item.keys, entries: item.entries }), [surface, name, item]);
   if (item.waiting) return <p className="stand-in text-sm text-muted-foreground">{finished && item.absent ? 'The file for this is no longer there.' : 'Waiting for a file to be written.'}</p>;
   if (!ready) return <Loading />;
   return <OnScreen.Provider value={context}><Versions.Provider value={item.components}><Draw kind={item.kind} data={item.data} title={item.title} /></Versions.Provider></OnScreen.Provider>;

@@ -3,7 +3,7 @@ import { hash } from './items.js';
 import { DECIDED } from './open.js';
 
 export function createView({ store, updates, link, tracked, finished, open }) {
-  const { allKeys, keysNow, planProblem, needs } = open;
+  const { allKeys, keysNow, entriesNow, planProblem, needs } = open;
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
     const done = finished(s); const plans = {};
@@ -25,13 +25,13 @@ export function createView({ store, updates, link, tracked, finished, open }) {
   /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
   function shown(s, name, item) {
     const { kind, title, data, waiting, absent, sources } = item;
-    return { kind, title, data, keys: keysNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
+    return { kind, title, data, keys: keysNow(s, name, item), entries: entriesNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
   }
   /** A template's example items are drawn as the parts of one page. */
   function proposalView(p) {
     const spec = !p.example ? null : p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
     return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
-      parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, components: p.components } };
+      parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, entries: {}, components: p.components } };
   }
   return view;
 }

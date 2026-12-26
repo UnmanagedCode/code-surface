@@ -114,11 +114,12 @@ test('long lines and names wrap: nothing scrolls sideways and every control is o
   }
 });
 
-test('on a finished surface what was written still shows, no line takes a comment, and a fold still opens', async (t) => {
+test('on a finished surface no unsent comment shows until Reopen, no line takes one, and a fold still opens', async (t) => {
   const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r); const line = 'a.txt, line 9: NINE'; assert.equal(await page.getByText('Tap a line number').count(), 1);
   await number(page, line).click(); await box(page, line).fill('loud'); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
-  assert.equal(await box(page, line).inputValue(), 'loud'); assert.ok(await box(page, line).isDisabled()); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).click(); await number(page, 'a.txt, line 1: one').waitFor();
+  assert.equal(await box(page, line).count(), 0); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).click(); await number(page, 'a.txt, line 1: one').waitFor();
   assert.equal(await page.locator('[data-line]:enabled').count(), 0); assert.equal(await page.getByText('Tap a line number').count(), 0);
+  await page.getByRole('button', { name: 'Reopen' }).click(); await box(page, line).waitFor(); assert.equal(await box(page, line).inputValue(), 'loud');
 });
 
 test('a comment stays with its file when the next diff has others before it, and so does what was unfolded; no two files share an address', async (t) => {

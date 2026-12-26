@@ -1,6 +1,6 @@
 // What an item is, and what can be read from one: its questions, plans, files and the components that draw it.
 import { createHash } from 'node:crypto';
-import { componentOf, ID_RE, isBuiltIn, NAME_RE } from '../shared/names.js';
+import { componentOf, entriesOf, ID_RE, isBuiltIn, isEntry, NAME_RE } from '../shared/names.js';
 
 export const hash = (s) => createHash('sha256').update(typeof s === 'string' ? s : JSON.stringify(s)).digest('hex').slice(0, 12);
 export const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -87,7 +87,7 @@ export function eachPart(name, item, visit) {
 }
 /**
  * Address → content key, for an item, its parts and the rows of its tables. A key changes exactly when what is shown there
- * may look different, so it tells whether something was entered on what is there now.
+ * may look different, so it tells whether a decision was made on what is there now.
  */
 export function keysOf(name, item, components = {}) {
   const out = {};
@@ -96,6 +96,19 @@ export function keysOf(name, item, components = {}) {
     if (kind === 'table' && Array.isArray(data.rows) && Array.isArray(data.columns)) for (const row of data.rows) if (isObject(row)) out[`${ref}/${row.id}`] = hash([title, data.columns, data.columns.map((c) => row[c?.id]), components]);
   });
   return out;
+}
+/** A value without the entries in it. */
+const ownOf = (v) => (Array.isArray(v) ? v.filter((e) => !isEntry(e)).map(ownOf) : isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, ownOf(x)])) : v);
+/** The same, and for every other entry with an id in the data a key that changes with that entry alone. One that holds other entries has a second key,
+ *  at `<address>/`, of its own content without them. They tell whether words are about what is there now. */
+export function entryKeysOf(name, item, components = {}) {
+  const out = {};
+  const all = entriesOf(name, item.data); const holders = new Set(all.map(([ref]) => ref.slice(0, ref.lastIndexOf('/'))));
+  for (const [ref, entry] of all) {
+    out[ref] = hash([out[ref], entry, components]);
+    if (holders.has(ref)) out[`${ref}/`] = hash([out[`${ref}/`], ownOf(entry), components]);
+  }
+  return { ...out, ...keysOf(name, item, components) };
 }
 /** The titles in an item. ref → title. */
 export function titlesOf(name, item) {

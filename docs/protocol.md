@@ -59,6 +59,7 @@ Every draft has:
 | `label` | What the page calls it |
 | `rev` | The id of its last edit. One that has gone out is left out |
 | `seen` | The content key of the element when it was entered |
+| `about` | For `comments` and `fields`: address → content key, of the entries that `ref` names. When one has changed or gone, the words go out marked. Without it, `seen` decides that |
 | `itemAt` | When the conductor had sent the item it was entered on |
 | `key` | Its key in the queue of the page |
 

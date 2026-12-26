@@ -194,6 +194,15 @@ test('a long unit leaves the control its width and stays in the card', async (t)
   }
 });
 
+test('a finished surface shows what was sent or what the data says, and no unsent value; that is there again after Reopen', async (t) => {
+  const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); const shows = async () => [await at(page, 'Owner').inputValue(), await at(page, 'Store').inputValue(), await at(page, 'Budget').inputValue()];
+  await at(page, 'Owner').fill('Ada'); await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor();
+  await at(page, 'Owner').fill('Bo'); await at(page, 'Store').selectOption('Files'); await at(page, 'Budget').press('ArrowRight'); assert.deepEqual(await shows(), ['Bo', 'Files', '5']);
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual(await shows(), ['Ada', '', '4']);
+  await page.reload(); await page.getByText('This surface is finished').waitFor(); await at(page, 'Owner').waitFor(); assert.deepEqual(await shows(), ['Ada', '', '4']);
+  await page.getByRole('button', { name: 'Reopen' }).click(); await queued(page, 3); assert.deepEqual(await shows(), ['Bo', 'Files', '5']);
+});
+
 test('on a finished surface its fields are off', async (t) => {
   const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
   for (const f of FIELDS) assert.ok(await at(page, f.label).isDisabled(), f.label);

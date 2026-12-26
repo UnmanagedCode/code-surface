@@ -3,7 +3,7 @@ import DOMPurify from 'dompurify';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useAddress } from '@surface/kit';
 import * as drafts from '@/state/drafts';
-import { enter, useFinished, useKeys } from '@/state/entries';
+import { draftAt, drawsFields, enter, useFinished, useShown, type Shown } from '@/state/entries';
 export const about = {
   description: 'Fixed HTML; scripts do not run. An input with `data-field` comes with the next message, named by its label.',
   example: { html: '<label>Size <input data-field="size"></label>' },
@@ -26,7 +26,7 @@ function show(f: Field, value: string | null) {
 }
 export default function Html({ data }: { data: any }) {
   const ref = useAddress(); const host = useRef<HTMLDivElement>(null);
-  const closed = useFinished(); const now = useRef({}); now.current = useKeys(ref);
+  const closed = useFinished(); const on = useShown(ref); const now = useRef<Shown>(on); now.current = on;
   useLayoutEffect(() => {
     const root = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: 'open' });
     // The page's own look; classes and theme colours work in here too.
@@ -38,7 +38,7 @@ export default function Html({ data }: { data: any }) {
     const all = [...root.querySelectorAll<Field>(FIELDS)]; const at = (f: Field) => `${ref}/${f.dataset.field}`;
     const shown = new Map<Field, string | null>();
     // A draft that changed elsewhere: sent, removed from the list, or edited in another tab.
-    const sync = () => { for (const f of all) { const v = drafts.get('fields', at(f))?.value ?? null; if (shown.get(f) !== v) { shown.set(f, v); show(f, v); } } };
+    const sync = () => { for (const f of all) { const v = draftAt('fields', at(f))?.value ?? null; if (shown.get(f) !== v) { shown.set(f, v); show(f, v); } } };
     const onInput = (e: Event) => {
       const f = (e.target as Element).closest<Field>(FIELDS);
       if (!f || (f.type === 'radio' && !f.checked)) return;
@@ -49,8 +49,8 @@ export default function Html({ data }: { data: any }) {
     for (const f of all) f.disabled = closed;
     sync();
     root.addEventListener('input', onInput); root.addEventListener('change', onInput);
-    const off = drafts.subscribe(sync);
-    return () => { off(); root.removeEventListener('input', onInput); root.removeEventListener('change', onInput); };
+    const off = drafts.subscribe(sync); const end = drawsFields(all.map(at));
+    return () => { off(); end(); root.removeEventListener('input', onInput); root.removeEventListener('change', onInput); };
   }, [data.html, ref, closed]);
   // Contained by an element that its styles cannot reach, so that nothing in it can be drawn outside of the card.
   return <div className="overflow-x-auto [contain:layout_paint]"><div ref={host} /></div>;

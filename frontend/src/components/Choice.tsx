@@ -40,7 +40,7 @@ export default function Choice({ data }: { data: any }) {
     <div key={key} className="clear-right grid grid-cols-1 gap-2">{data.options.map((o: any) => <Option key={o.id} at={`${ref}/${o.id}`} className={cn('option flex cursor-pointer gap-2.5 rounded-lg border px-3 py-2.5', picked.includes(o.id) && 'border-primary bg-accent')} label={o.label}>
       <input className="mt-1 size-4.5 flex-none accent-primary" type={data.multi ? 'checkbox' : 'radio'} name={ref} checked={picked.includes(o.id)} disabled={closed} onChange={() => {}} onClick={() => pick(o.id)} />
       <span className="min-w-0"><strong className="font-semibold">{o.label}</strong>{o.recommended && <> <Tag tone="ok">Recommended</Tag></>}{o.description && <Md text={o.description} className="text-sm text-muted-foreground" />}</span></Option>)}</div>
-    {!closed && <Input className="mt-2" type="text" placeholder={picked.length ? 'Add a note (optional)' : 'Something else…'} aria-label={`Your own words on ${data.prompt}`} value={own.value?.value ?? ''} onChange={(e) => own.set(e.target.value ? { ref, label: data.prompt, value: e.target.value } : null)} />}
+    {!closed && <Input className="mt-2" type="text" placeholder={picked.length ? 'Add a note (optional)' : 'Something else…'} aria-label={`Your own words on ${data.prompt}`} value={own.value?.value ?? ''} onChange={(e) => own.set(e.target.value ? { ref, label: data.prompt, value: e.target.value, answer: true } : null)} />}
     <Aged old={own.old} />
   </div>;
 }

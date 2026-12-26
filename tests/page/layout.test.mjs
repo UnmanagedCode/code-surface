@@ -116,20 +116,30 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
   await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('[data-dock] footer').waitFor();
 });
 
-test('on a finished surface nothing can be entered; reopened, it takes input again and has the drafts', async (t) => {
-  const own = `import { useAddress, useDraft } from '@surface/kit';\nexport default () => { const ref = useAddress(); const [d, set] = useDraft('fields', ref); return <input aria-label="Own" value={d?.value ?? ''} onChange={(e) => set({ ref, label: 'Own', value: e.target.value })} />; };`;
-  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } }, tab: { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Row' }] } }, h: { kind: 'html', data: { html: '<input data-field="size"><input type="checkbox" data-field="ok">' } } } });
+test('on a finished surface nothing can be entered and nothing unsent shows; reopened, it takes input again and has the drafts', async (t) => {
+  const own = `import { useAddress, useDraft } from '@surface/kit';\nexport default () => { const ref = useAddress(); const [d, set] = useDraft('fields', ref); const [on, tick] = useDraft('ticks', ref + '/t'); return <><input aria-label="Own" value={d?.value ?? ''} onChange={(e) => set({ ref, label: 'Own', value: e.target.value })} /><input type="checkbox" aria-label="Own tick" checked={!!on} onChange={() => tick(on ? null : { ref, label: 'Own tick' })} /></>; };`;
+  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } }, tab: { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'Row' }] } }, h: { kind: 'html', data: { html: '<input data-field="size"><input type="checkbox" data-field="ok">' } }, q: { kind: 'choice', data: { prompt: 'Which?', options: [{ id: 'f', label: 'Files' }] } } } });
   await r.put({ o: { kind: 'own' } }, { components: { Own: own } });
-  const page = await openPage(t, r); const fields = { why: page.getByRole('textbox', { name: 'Why?', exact: true }), size: page.locator('[data-field=size]'), row: page.getByLabel('Your comment on Row'), own: page.getByLabel('Own') }; const boxes = [page.getByLabel('Tick Row'), page.locator('[data-field=ok]')];
+  const page = await openPage(t, r); const fields = { why: page.getByRole('textbox', { name: 'Why?', exact: true }), size: page.locator('[data-field=size]'), row: page.getByLabel('Your comment on Row'), own: page.getByLabel('Own', { exact: true }), words: page.getByLabel('Your own words on Which?') }; const boxes = [page.getByLabel('Tick Row'), page.locator('[data-field=ok]'), page.getByLabel('Own tick'), page.getByLabel('Files')];
   await page.getByRole('button', { name: 'Comment on Row' }).click();
   for (const [k, f] of Object.entries(fields)) await f.fill(k); for (const b of boxes) await b.click();
   await page.getByRole('button', { name: 'Point' }).click(); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
-  for (const f of [fields.why, fields.size, fields.row, ...boxes]) assert.ok(await f.isDisabled());
-  await fields.own.fill('changed').catch(() => {}); assert.equal(await fields.own.inputValue(), 'own', "an agent's own field takes nothing either");
+  for (const f of [fields.why, fields.size, boxes[0], boxes[1], boxes[3]]) assert.ok(await f.isDisabled());
+  assert.deepEqual([await fields.why.inputValue(), await fields.size.inputValue(), await fields.own.inputValue(), await fields.row.count(), await fields.words.count(), await page.locator('main :checked').count(), await page.getByText('Not sent yet').count()], ['', '', '', 0, 0, 0, 0]);
+  await fields.own.fill('changed').catch(() => {}); assert.equal(await fields.own.inputValue(), '', "an agent's own field takes nothing either");
   await page.getByText('Row', { exact: true }).click(); assert.equal(await page.getByLabel('Your comment', { exact: true }).count(), 0, 'pointing ended too');
   await page.getByRole('button', { name: 'Reopen' }).click(); await page.locator('[data-dock] footer').waitFor();
   for (const [k, f] of Object.entries(fields)) { assert.equal(await f.inputValue(), k); await f.fill(`${k}!`); } for (const b of boxes) assert.ok(await b.isChecked());
-  await page.send(); await until('the message', () => r.cc.prompts().length); for (const w of ['why!', 'size!', 'row!', 'own!', 'Ticked']) assert.ok(r.cc.prompts()[0].includes(w), w);
+  await page.send(); await until('the message', () => r.cc.prompts().length); for (const w of ['why!', 'size!', 'row!', 'own!', 'words!', 'Files', 'Own tick', 'Ticked']) assert.ok(r.cc.prompts()[0].includes(w), w);
+});
+
+test("on a finished surface an agent's own list of the queue and the word of a refused send name nothing unsent; both are back after Reopen", async (t) => {
+  const Queue = `import { useQueue } from '@surface/kit';\nexport default () => { const { text, entries } = useQueue(); return <p data-testid="queue">{[text, ...entries.map((e) => e.label + ': ' + e.says)].join(' | ')}</p>; };`;
+  const r = await rig(t, { items: { c: { kind: 'comment', data: { prompt: 'Why?' } } } }); await r.put({ o: { kind: 'queue' } }, { components: { Queue } }); const page = await openPage(t, r); const queue = page.getByTestId('queue'); const alert = page.getByRole('alert');
+  await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await page.box.fill('hello'); const all = 'hello | Message: hello | Why?: because'; await until('the queue', async () => await queue.innerText() === all);
+  r.cc.hooks.prompt = () => 'refuse'; await page.send(); await alert.getByText('because').waitFor();
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual([(await queue.innerText()).trim(), await alert.count(), await page.getByText('because').count()], ['', 0, 0]);
+  await page.getByRole('button', { name: 'Reopen' }).click(); await alert.getByText('because').waitFor(); assert.equal(await queue.innerText(), all);
 });
 
 test('a list or an object where text is expected is drawn in words, never as code', async (t) => {

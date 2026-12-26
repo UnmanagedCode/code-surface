@@ -81,6 +81,11 @@ test('an unsent score or weight says so in its own cell until it is sent', async
   await page.send(); await sent(r); await waiting(page); assert.deepEqual(await cells(page, 'Not sent'), []);
 });
 
+test('finished, no cell shows an unsent score or says that it is not sent', async (t) => {
+  const { page } = await open(t); const was = await at(page, 'SQLite, Speed').inputValue(); await at(page, 'SQLite, Speed').selectOption(was === '1' ? '2' : '1'); assert.deepEqual(await cells(page, 'Not sent'), ['SQLite, Speed']);
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual([await at(page, 'SQLite, Speed').inputValue(), await cells(page, 'Not sent')], [was, []]);
+});
+
 test('what it cannot score is refused, with the entry and what to send instead', async (t) => {
   const r = await rig(t); const why = async (data) => (await r.tool('update_surface', { items: { x: scores(data) } })).error ?? '';
   const crit = (more) => ({ criteria: [{ ...CRITERIA[0], ...more }, CRITERIA[1]] });

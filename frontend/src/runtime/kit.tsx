@@ -132,6 +132,13 @@ export function Parts({ parts }: { parts?: { id: string; kind: string; title?: s
     {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part></Framed.Provider>)}</>;
 }
 
+/** `(line) => boolean`: whether a line of a text in your data is new since the user last looked, for a text that you draw line by line. Ask with the line as it stands in the data.
+ *  Call it in a component that stands inside the `Card` or `Part`, and give the line's element the class `fresh`, which draws the bar beside it. Put those elements directly in one with the class `md`: that tells the lines that did not change. `Md` does all this itself. */
+export function useFresh(): (line: string) => boolean {
+  const lines = useFreshLines(useContext(Address)); const fresh = useMarked() ? lines : null;
+  return (line) => !!fresh && isFresh(fresh, line);
+}
+
 const LINKS: Components = { a: ({ node: _, ...p }) => <a {...p} target="_blank" rel="noopener noreferrer" /> };
 /** Gives a block of markdown with a new line in it the class `fresh`; a list, entry by entry. */
 const markFresh = (lines: Set<string>) => (tree: any, file: unknown) => {

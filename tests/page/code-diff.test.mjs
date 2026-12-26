@@ -1,0 +1,122 @@
+// Rule: a code comparison shows what git would, whatever it is made from; a comment on a line goes out with file, line and code;
+// and what cannot be read is refused with what to send instead.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { until } from '../rig.mjs';
+import { browser, openPage, rig } from './browser.mjs';
+
+const code = (data, title = 'The change') => ({ kind: 'code-diff', title, data });
+const OLD = 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n';
+const two = (patch = {}) => code({ name: 'a.txt', old: OLD, new: OLD.replace('nine', 'NINE'), ...patch });
+const number = (page, name) => page.getByRole('button', { name: `Comment on ${name}`, exact: true });
+const box = (page, name) => page.getByLabel(`Your comment on ${name}`, { exact: true });
+/** Every line on the page as a diff writes it: its sign, then its text. */
+const drawn = (page) => page.locator('[data-line]').evaluateAll((l) => l.map((b) => { const [sign, text] = [b.nextElementSibling, b.nextElementSibling.nextElementSibling]; return (sign.textContent.replace('−', '-') || ' ') + [...text.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(''); }));
+const linesOf = (diff) => { const out = []; let inside = false; for (const l of diff.replace(/\n$/, '').split('\n')) { if (l.startsWith('diff ')) inside = false; else if (l.startsWith('@@')) inside = true; else if (inside && !l.startsWith('\\')) out.push(l); } return out; };
+/** git in a directory of the test, with no settings of this machine. */
+const gitIn = (dir) => (...args) => { try { return execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CEILING_DIRECTORIES: path.dirname(dir) } }); } catch (e) { if (e.status === 1 && args.includes('--no-index')) return e.stdout; throw e; } };
+const sent = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
+
+test('what git writes is read right: several files, a new, a deleted and a renamed one, lines that look like headers, no newline at the end', async (t) => {
+  const r = await rig(t); const dir = path.join(r.dir, 'repo'); fs.mkdirSync(dir); const git = gitIn(dir); const write = (n, s) => fs.writeFileSync(path.join(dir, n), s);
+  git('init', '-q'); write('query.sql', `-- all users\nselect *\nfrom users;\n${OLD}-- the end\n`); write('gone.txt', 'bye\n'); write('old name.txt', OLD); write('run.sh', 'ls\n'); write('pic.bin', Buffer.from([0, 1, 2])); write('last.txt', 'a\nb'); git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'one');
+  write('query.sql', `select id\nfrom users;\n${OLD}++ more\n`); fs.rmSync(path.join(dir, 'gone.txt')); fs.renameSync(path.join(dir, 'old name.txt'), path.join(dir, 'new name.txt')); fs.chmodSync(path.join(dir, 'run.sh'), 0o755); write('pic.bin', Buffer.from([0, 3])); write('last.txt', 'a\nb\n'); write('new.txt', 'hello\n'); write('empty.txt', '');
+  git('add', '-A'); const diff = git('diff', '--cached', '-M');
+  assert.ok(diff.includes('\n--- all users') && diff.includes('\n+++ more') && diff.includes('\\ No newline'), 'the output has what this test is about');
+  assert.deepEqual((await r.put({ x: { kind: 'code-diff', title: 'The change', files: { diff: r.file('all.diff', diff).file } } })).problems, []);
+  const page = await openPage(t, r); await page.getByRole('heading', { name: 'query.sql' }).waitFor();
+  assert.deepEqual(await drawn(page), linesOf(diff));
+  const heads = (await page.locator('main h3').allInnerTexts()).map((s) => s.trim()); const named = [...diff.matchAll(/^diff --git a\/.* b\/(.*)$/gm)].map((m) => m[1]);
+  assert.deepEqual(heads.map((h) => h.replace(/ \+\d+ −\d+$/, '')), named); assert.ok(heads.includes('query.sql +2 −3'));
+  for (const words of ['new file mode 100644', 'deleted file mode 100644', 'rename from old name.txt', 'rename to new name.txt', 'new mode 100755', 'Binary files a/pic.bin and b/pic.bin differ']) assert.ok(await page.getByText(words, { exact: true }).count(), words);
+  assert.equal(await page.getByText('(no newline at end of file)').count(), 1);
+});
+
+test('two texts give the lines that git gives, folded to the same context, and all of them once unfolded', async (t) => {
+  const r = await rig(t); const git = gitIn(r.dir); const page = await openPage(t, r);
+  const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`); const edit = (f) => { const l = [...long]; f(l); return `${l.join('\n')}\n`; };
+  const pairs = {
+    'changes far apart and at both ends': [edit(() => {}), edit((l) => { l[0] = 'first'; l.splice(18, 2, 'x', 'y', 'z'); l[39] = 'last'; })],
+    'only added': ['', 'a\nb\n'], 'only removed': ['a\nb\n', ''], 'a new last line end': ['a\nb', 'a\nb\n'], 'other line ends': ['a\r\nb\n', 'a\nb\n'],
+    'mixed': ['a\nb\nc\nd\ne\nf\n', 'b\nq\nd\nr\ns\nf\ng\n'],
+  };
+  for (const [what, [old, now]] of Object.entries(pairs)) {
+    r.file('old', old); r.file('new', now); const given = (u) => linesOf(git('diff', '--no-index', '--minimal', `-U${u}`, 'old', 'new')).map((l) => l.replace(/^([+-].*)\r$/, '$1␍'));
+    await r.put({ x: code({ old, new: now }, what) }); await page.getByRole('heading', { name: what }).waitFor();
+    assert.deepEqual(await drawn(page), given(3), what);
+    for (const b of await page.getByRole('button', { name: /^Show \d+ unchanged/ }).elementHandles()) await b.click();
+    assert.deepEqual(await drawn(page), given(1000), what);
+  }
+  await r.put({ x: code({ old: OLD, new: OLD }, 'The same') }); await page.getByRole('heading', { name: 'The same' }).waitFor(); await page.getByText('No difference').waitFor();
+  await r.put({ x: code({ diff: '' }, 'Nothing') }); await page.getByRole('heading', { name: 'Nothing' }).waitFor(); await page.getByText('No difference').waitFor();
+});
+
+test('what cannot be shown whole is refused, with what to send instead', async (t) => {
+  const r = await rig(t); const why = async (data) => (await r.tool('update_surface', { items: { x: code(data) } })).error ?? '';
+  for (const data of [{}, { old: 'a' }, { new: 'a' }, { old: 'a', new: 'b', diff: '' }, { old: 'a', diff: '' }]) assert.match(await why(data), /Send either "old" and "new", two texts to compare, or "diff"/, JSON.stringify(data));
+  assert.match(await why({ old: { a: 1 }, new: 'b' }), /"old" must be text\. A \.json file arrives as data: for that, send "diff"/);
+  assert.match(await why({ diff: ['a'] }), /"diff" must be text/); assert.match(await why({ diff: '', name: 'a' }), /"name" goes with "old" and "new".*leave it out/);
+  assert.match(await why({ old: 'a', new: 'b', language: 'js' }), /no field "language".*It takes/);
+  const many = (word) => Array.from({ length: 2100 }, (_, i) => `${word}${i}`).join('\n');
+  assert.match(await why({ old: many('a'), new: many('b') }), /a stretch of 2100 by 2100 lines.*Send "diff" in their place/);
+  assert.equal(await why({ old: `${many('a')}\nx`, new: `${many('a')}\ny` }), '', 'what both begin with costs nothing');
+  const head = '--- a/x\n+++ b/x\n'; const instead = /as "git diff" writes it.*or send "old" and "new"/;
+  for (const [hunk, line] of [['@@ -1,2 +1,2 @@\n-a\n+b', 3], ['@@ -1 +1 @@\n-a\n-b\n+c', 3], ['@@ -5 +5 @@\n-a\n+b\n@@ -1 +1 @@\n-a\n+b', 6]]) { const e = await why({ diff: head + hunk }); assert.match(e, new RegExp(`hunk in line ${line} of "diff"`)); assert.match(e, instead); }
+  for (const [diff, line] of [[`${head}@@ -1 +1 @@\n-a\n+b\n+c`, 6], ['Here it is:\n', 1], ['@@ -1 +1 @@\n-a\n+b', 1], ['diff --cc x\n', 1]]) { const e = await why({ diff }); assert.match(e, new RegExp(`Line ${line} of "diff" does not belong there`)); assert.match(e, instead); }
+});
+
+test('by keyboard alone: one stop for the numbers, arrows between them, and the comments go out with file, line and code', async (t) => {
+  const diff = '--- a/src/a.js\n+++ b/src/a.js\n@@ -7,2 +7,2 @@ run()\n-old();\n+new();\n same();\n--- a/b.js\n+++ b/b.js\n@@ -1 +1,2 @@\n x\n+y\n';
+  const r = await rig(t, { items: { x: code({ diff }) } }); const page = await openPage(t, r); const keys = page.keyboard;
+  const [removed, added, y] = ['src/a.js, old line 7: old();', 'src/a.js, line 7: new();', 'b.js, line 2: y'];
+  await page.getByRole('button', { name: 'Comment on The change' }).focus(); const has = (l) => until('the focus', () => l.evaluate((e) => e === document.activeElement));
+  await keys.press('Tab'); await has(number(page, removed)); await keys.press('Enter'); await has(box(page, removed)); await keys.type('why?');
+  await keys.press('Shift+Tab'); await has(number(page, removed)); await keys.press('ArrowDown'); await has(number(page, added)); await keys.press('Enter'); await has(box(page, added)); await keys.press('Shift+Tab'); await keys.press('Enter');
+  await box(page, added).waitFor({ state: 'detached' }); await has(number(page, added)); await keys.press('End'); await has(number(page, 'src/a.js, line 8: same();'));
+  await keys.press('Tab'); await has(number(page, 'b.js, line 1: x')); await keys.press('ArrowDown'); await keys.press('Enter'); await has(box(page, y)); await keys.type('good');
+  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], `On "${removed}" (x/o7): why?\nOn "${y}" (x/f2:n2): good`);
+  await box(page, y).waitFor({ state: 'detached' });
+});
+
+test('a comment is kept over a refused send, a reload, in another tab and in a fold, and says what it was on once the code has changed', async (t) => {
+  const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
+  const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r, { context }); const line = 'a.txt, line 2: two';
+  await page.getByRole('button', { name: 'Show 5 unchanged lines' }).tap(); await number(page, line).tap(); await box(page, line).fill('rename'); await page.getByRole('button', { name: 'Hide 5 unchanged lines' }).tap(); await box(page, line).waitFor({ state: 'detached' });
+  r.cc.hooks.prompt = () => 'refuse'; await page.send(); await page.getByRole('alert').waitFor(); r.cc.hooks.prompt = null;
+  const n = r.cc.prompts().length; await page.reload(); await box(page, line).waitFor(); const other = await openPage(t, r, { context }); for (const p of [page, other]) assert.equal(await box(p, line).inputValue(), 'rename');
+  await box(page, line).fill(''); await box(page, line).pressSequentially('call it 2'); // emptied on the way, it stays open
+  await r.put({ x: two({ old: `zero\n${OLD}`, new: `zero\n${OLD}`.replace('nine', 'NINE') }) }); await page.getByText(`You wrote this on “${line}”`).waitFor(); assert.equal(await box(page, 'a.txt, line 2: one').inputValue(), 'call it 2');
+  await page.send(); await sent(r, n + 1); assert.equal(r.cc.prompts().at(-1), `On "${line}" (x/n2) [written about an earlier version of it]: call it 2`);
+});
+
+test('only the lines that are new since the last look are marked, also from a diff, in a fold and in the parts of a page', async (t) => {
+  const diff = (word) => `--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n same\n-was\n+${word}\n`; const page2 = (word) => ({ kind: 'page', title: 'All', data: { parts: [{ id: 'a', kind: 'code-diff', data: { diff: diff(word) } }] } });
+  const r = await rig(t, { items: { x: two(), y: code({ diff: diff('is') }), z: page2('is'), still: code({ diff: diff('is') }) } }); const page = await openPage(t, r);
+  const marked = (item) => page.locator(`.item[data-ref=${item}] .fresh`).evaluateAll((l) => l.filter((e) => getComputedStyle(e, '::before').display !== 'none').map((e) => e.dataset.label ?? e.textContent)); assert.deepEqual(await marked('x'), []);
+  await r.put({ x: two({ old: OLD.replace('two', 'TWO'), new: OLD.replace('two', 'TWO').replace('nine', 'Nine') }), y: code({ diff: diff('will') }), z: page2('will') }); await number(page, 'a.txt, line 9: Nine').waitFor();
+  assert.deepEqual(await marked('x'), ['Show 5 unchanged lines', 'a.txt, line 9: Nine']); assert.deepEqual(await marked('y'), ['x, line 2: will']); assert.deepEqual(await marked('z'), ['x, line 2: will']); assert.deepEqual(await marked('still'), []);
+  await page.getByRole('button', { name: 'Show 5 unchanged lines' }).click(); assert.deepEqual(await marked('x'), ['a.txt, line 2: TWO', 'a.txt, line 9: Nine']);
+});
+
+test('long lines and names wrap: nothing scrolls sideways and every control is on the screen, on a small phone too', async (t) => {
+  const word = 'x'.repeat(400); const name = `src/${'deep/'.repeat(30)}${'n'.repeat(120)}.js`; const old = `${Array.from({ length: 1200 }, (_, i) => i).join('\n')}\n${word}\n`;
+  const diff = `diff --git a/${name} b/${name}\nold mode 100644\nnew mode 100755\n--- a/${name}\n+++ b/${name}\n@@ -99998,2 +99998,2 @@ ${word}\n ${word}\n-${word}\n+\t\t${word}\n`;
+  const r = await rig(t, { items: { x: code({ name, old, new: `${old}${word}y\n` }), y: code({ diff }) } });
+  for (const width of [320, 390, 1280]) {
+    const page = await openPage(t, r, { width }); const b = page.locator('[data-label*="line 99999"] [data-line], [data-label*="line 1202"] [data-line]'); await b.first().waitFor();
+    for (const x of await b.all()) await x.click(); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 3);
+    const out = await page.locator('main').evaluate((m) => [m.scrollWidth > innerWidth && 'the page scrolls', ...[...m.querySelectorAll('.item section *')].filter((e) => { const b = e.getBoundingClientRect(); const c = e.closest('section').getBoundingClientRect(); return b.width && !e.closest('.sr-only') && (b.left < c.left || b.right > c.right); }).map((e) => e.outerHTML.slice(0, 120))].filter(Boolean));
+    assert.deepEqual(out, [], `${width} px`); assert.ok((await page.getByPlaceholder('Comment on this line').first().boundingBox()).width > 200, `${width} px`); assert.ok((await b.first().boundingBox()).height >= 24);
+    await page.context().close(); // with its drafts
+  }
+});
+
+test('on a finished surface what was written still shows, no line takes a comment, and a fold still opens', async (t) => {
+  const r = await rig(t, { items: { x: two() } }); const page = await openPage(t, r); const line = 'a.txt, line 9: NINE';
+  await number(page, line).click(); await box(page, line).fill('loud'); await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor();
+  assert.equal(await box(page, line).inputValue(), 'loud'); assert.ok(await box(page, line).isDisabled()); await page.getByRole('button', { name: 'Show 5 unchanged lines' }).click(); await number(page, 'a.txt, line 1: one').waitFor();
+  assert.equal(await page.locator('[data-line]:enabled').count(), 0);
+});

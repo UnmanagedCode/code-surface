@@ -98,19 +98,21 @@ const Line = memo(function Line({ row, at, label, digits, fresh, waits, stop, on
   const [draft, setDraft] = useDraft('comments', at); const set = (v) => { onEnter(row.id); setDraft(v); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null);
   useEffect(() => { goTo.current?.current?.focus(); goTo.current = null; }, [!draft]);
   const open = () => { if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { label, text: '' }); };
-  return <div className={fresh ? 'fresh' : ''} data-ref={at} data-label={label}>
-    <div className={`flex ${LOOK[row.sign]} ${waits ? 'outline-2 -outline-offset-1 outline-warning' : ''}`}>
+  return <div className={`${fresh ? 'fresh' : ''} ${waits ? 'relative rounded-xs ring-2 ring-warning' : ''}`} data-ref={at} data-label={label}>
+    <div className={`flex ${LOOK[row.sign]}`}>
       <button ref={button} type="button" data-ui data-line disabled={closed} tabIndex={stop ? 0 : -1} onFocus={() => onStop(row.id)} onClick={open} aria-label={`Comment on ${label}`} aria-expanded={!!draft}
         className={`flex flex-none items-start gap-1.5 rounded-sm px-1 text-right tabular-nums select-none enabled:cursor-pointer ${draft ? 'bg-primary text-primary-foreground' : 'text-muted-foreground enabled:hover:bg-accent'} ${RING}`}>
         {[row.old, row.new].map((n, i) => <span key={i} style={{ width: `${digits}ch` }}>{n}</span>)}</button>
       <span className="w-5 flex-none text-center select-none">{row.sign === '-' ? '−' : row.sign}</span>
       {/* A line end of Windows shows on a changed line, where it can be the whole change. */}
-      <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:4]">{row.sign === ' ' ? row.text : row.text.replace(/\r$/, '␍')}{row.bare && <i className="text-muted-foreground select-none"> (no newline at end of file)</i>}{waits && <Mark address={at} className="static ml-2 font-sans" />}</span>
+      <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:4]">{row.sign === ' ' ? row.text : row.text.replace(/\r$/, '␍')}{row.bare && <i className="text-muted-foreground select-none"> (no newline at end of file)</i>}</span>
     </div>
     {draft && <div data-ui className="p-2 font-sans">
       {draft.label !== label && <p className="mb-1 text-sm text-muted-foreground">You wrote this on “{draft.label}”, which has changed. It goes out under that name.</p>}
       <Textarea ref={box} rows={2} disabled={closed} aria-label={`Your comment on ${label}`} placeholder="Comment on this line" value={draft.text} onChange={(e) => set({ ...draft, text: e.target.value })} />
       {!closed && <Button type="button" variant="link" size="sm" className="px-0" onClick={() => { goTo.current = button; set(null); }}>Remove</Button>}</div>}
+    {/* Outside the text, so that Point quotes the code alone; last, so that nothing above it moves when it goes. */}
+    {waits && <Mark address={at} className="static ml-2 font-sans" />}
   </div>;
 });
 

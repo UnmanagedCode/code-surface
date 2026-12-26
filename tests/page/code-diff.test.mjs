@@ -141,6 +141,15 @@ test('a line that waits on the user says so, also in an unchanged stretch, until
   await waits(3).waitFor(); await waits(15).waitFor(); assert.equal(await page.locator('main').getByText('Waiting on you').count(), 2); assert.equal(await row(25).count(), 0);
   const jump = page.getByRole('button', { name: /waiting on you/ }); await jump.click(); await jump.click(); await until('the jump', () => row(15).evaluate((e) => e === document.activeElement));
   await number(page, 'a.txt, line 15: l15').click(); await page.keyboard.type('yes'); await waits(15).waitFor({ state: 'detached' }); await page.send(); await sent(r); assert.equal(await waits(3).count(), 1);
+  // Point quotes the code without the words of the mark; a tap on the mark is about the line.
+  const point = (to) => page.getByRole('button', { name: 'Point', exact: true }).click().then(to); await point(() => row(3).getByText('L3', { exact: true }).click()); await page.keyboard.type('a'); await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], 'On "L3" in a.txt, line 3: L3 (x/n3): a');
+  await r.put({ x: { ...x, needs_you: ['n5'] } }); await waits(5).waitFor(); const b = await waits(5).boundingBox(); await point(() => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)); await page.keyboard.type('b'); await page.send(); await sent(r, 3); assert.equal(r.cc.prompts()[2], 'On "a.txt, line 5: l5" (x/n5): b');
+});
+
+test('the way that the description writes a line for `needs_you` is its address', async (t) => {
+  const { description } = JSON.parse(fs.readFileSync(new URL('../../library/components/CodeDiff/component.json', import.meta.url), 'utf8')); const [, name, id] = /in (\S+) it is `([^`]+)`/.exec(description);
+  const r = await rig(t, { items: { x: { ...code({ diff: `--- a/${name}\n+++ b/${name}\n@@ -7 +7 @@\n-a\n+b\n` }), needs_you: [id] } } }); const page = await openPage(t, r);
+  await page.locator('[data-label*="line 7: b"]').getByText('Waiting on you').waitFor();
 });
 
 test('typing goes on through an update that leaves the line unchanged, and a box that is opened moves nothing else', async (t) => {

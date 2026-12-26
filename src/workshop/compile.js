@@ -1,5 +1,6 @@
 // TSX text → one ES module whose imports are addresses the caller chooses.
 import { parseSync, transformSync } from 'rolldown/utils';
+import { componentOf, NAME_RE } from '../../shared/names.js';
 import { frame, positionOf } from './positions.js';
 
 export class CompileError extends Error {
@@ -52,5 +53,24 @@ export function compile(name, source, known) {
 const componentIn = (spec) => COMPONENT.exec(spec)?.[1] ?? null;
 /** The names that a source exports, with "default" for its default export. */
 export const exportsOf = (source) => parseSync('source.tsx', source).module.staticExports.flatMap((e) => e.entries.map((x) => x.exportName.name ?? 'default'));
-/** The components that a source imports. */
-export const usesOf = (source) => [...new Set(parseSync('source.tsx', source).module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean))];
+/** The values of `kind` that are written as a string in a `<Draw>` of the kit. */
+function drawnIn({ program, module }) {
+  const names = new Set(module.staticImports.filter((i) => i.moduleRequest.value === '@surface/kit').flatMap((i) => i.entries.filter((e) => e.importName.name === 'Draw').map((e) => e.localName.value)));
+  const kinds = [];
+  const walk = (node) => {
+    if (Array.isArray(node)) node.forEach(walk);
+    if (!node || typeof node !== 'object' || Array.isArray(node)) return;
+    if (node.type === 'JSXOpeningElement' && names.has(node.name.name)) for (const a of node.attributes) {
+      const value = a.value?.type === 'JSXExpressionContainer' ? a.value.expression : a.value;
+      if (a.name?.name === 'kind' && typeof value?.value === 'string') kinds.push(value.value);
+    }
+    Object.values(node).forEach(walk);
+  };
+  if (names.size) walk(program);
+  return kinds;
+}
+/** The components that a source imports, or draws by a kind written in it. */
+export function usesOf(source) {
+  const parsed = parseSync('source.tsx', source);
+  return [...new Set([...parsed.module.staticImports.map((i) => componentIn(i.moduleRequest.value)).filter(Boolean), ...drawnIn(parsed).filter((k) => NAME_RE.test(k)).map(componentOf)])];
+}

@@ -151,12 +151,46 @@ for (const [width, height] of [[320, 640], [390, 844], [844, 390]]) test(`at ${w
   }
 });
 
-for (const width of [1024, 1280]) test(`at ${width} px the table keeps the names while the criteria scroll, and focus lands clear of them`, async (t) => {
+for (const width of [1024, 1280]) test(`at ${width} px the table keeps the names and totals while the criteria scroll, and focus lands clear of them`, async (t) => {
   const r = await rig(t, { items: { x: many() } }); const page = await openPage(t, r, { width }); await at(page, 'SQLite, Speed').waitFor();
   assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'no sideways scrolling of the page');
   assert.ok(await whole(page, 'Maintainability'));
   await page.locator('main thead th').filter({ hasText: /^Total out of/ }).waitFor(); // the table, not the blocks
   for (const label of ['SQLite, Speed', 'SQLite, Cost in year e', 'SQLite, Upkeep', 'SQLite, Speed']) {
-    await at(page, label).focus(); assert.ok(await seen(at(page, label)), label); assert.ok(await seen(page.locator('main tbody [data-label="SQLite"]').getByText('SQLite')), `the name at ${label}`);
+    await at(page, label).focus(); assert.ok(await seen(at(page, label)), label);
+    const name = page.locator('main tbody [data-label="SQLite"]').getByText('SQLite'); const total = page.locator('main tbody tr').first().locator('strong');
+    for (const l of [name, total, page.locator('main thead th').filter({ hasText: /^Total out of/ })]) assert.ok(await seen(l), `the name and total at ${label}`);
+    const [n, t_] = [await page.locator('main tbody th').first().boundingBox(), await page.locator('main tbody td').first().boundingBox()];
+    assert.ok(t_.x >= n.x + n.width - 1, `the total beside the name at ${label}`);
   }
+});
+
+test('a table wider than its place keeps both arrows in their places, and names an empty score that is out of view and goes to it', async (t) => {
+  const criteria = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => ({ id, label: `Criterion ${id}` }));
+  const full = Object.fromEntries(criteria.map((c) => [c.id, 3]));
+  const item = scores({ criteria, options: [{ id: 'sqlite', title: 'SQLite', scores: full }, { id: 'files', title: 'Files', scores: { ...full, f: null } }] });
+  const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, { width: 1000 });
+  const empty = at(page, 'Files, Criterion f'); const go = page.getByRole('button', { name: 'Empty score out of view: Files, Criterion f' });
+  const more = page.getByRole('button', { name: /More criteria →/ }); const back = page.getByRole('button', { name: /← More criteria/ });
+  const off = async (b, is) => until(`${is}`, async () => await b.getAttribute('aria-disabled') === String(is));
+  const focused = (b) => b.evaluate((e) => e === document.activeElement);
+  await go.waitFor(); await off(back, true); await off(more, false); assert.equal(await seen(empty), false);
+  const places = async () => [await back.boundingBox(), await more.boundingBox()].map((b) => `${b.x},${b.y}`);
+  const before = await places();
+  // Pressed twice without moving the pointer, it goes on the same way.
+  const b = await more.boundingBox(); const at_ = () => page.locator('main table').evaluate((e) => e.getBoundingClientRect().left);
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); const once = await at_();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); assert.ok(await at_() <= once, 'not back'); assert.deepEqual(await places(), before);
+  await more.focus(); for (let i = 0; i < 4; i++) await page.keyboard.press('Enter');
+  await off(more, true); await off(back, false); assert.equal(await focused(more), true); assert.deepEqual(await places(), before);
+  await back.focus(); for (let i = 0; i < 4; i++) await page.keyboard.press('Enter');
+  await off(back, true); assert.equal(await focused(back), true); await go.waitFor();
+  await go.click(); await go.waitFor({ state: 'detached' });
+  assert.ok(await seen(empty)); assert.equal(await focused(empty), true);
+  await empty.selectOption('2'); await back.focus(); for (let i = 0; i < 4; i++) await page.keyboard.press('Enter');
+  assert.equal(await go.count(), 0, 'given, so it is not named');
+  const quiet = (when) => until(`nothing said ${when}`, async () => await more.count() + await back.count() + await go.count() === 0);
+  await r.put({ x: scores() }); await quiet('of a table that fits');
+  await r.put({ x: item }); await more.waitFor();
+  await page.setViewportSize({ width: 390, height: 800 }); await quiet('on a phone');
 });

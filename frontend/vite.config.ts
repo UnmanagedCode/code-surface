@@ -2,11 +2,11 @@
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { alias, here, RUNTIME, shims } from './build.ts';
+import { alias, define, here, RUNTIME, shims } from './build.ts';
 
 export default defineConfig({
   root: here, base: './', plugins: [shims('production'), react()],
-  resolve: { alias },
+  resolve: { alias }, define,
   build: {
     outDir: path.join(here, 'dist'), emptyOutDir: true, modulePreload: false, chunkSizeWarningLimit: 4000,
     rolldownOptions: {

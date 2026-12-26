@@ -15,6 +15,8 @@ export type Module = {
   /** A built-in kind that is drawn without a card around it. */
   bare?: boolean;
 };
+/** The components that come with the plugin as files (`build.ts`). */
+declare const __SHIPPED__: string[];
 export type Spec = { kind: string; data?: any; title?: string };
 
 /** The address of the element being drawn, such as "options" or "options/sqlite". */
@@ -49,8 +51,9 @@ export const isBare = (kind?: string) => !!kind && !!builtIn.get(componentOf(kin
 
 /** The component and data for a spec, or what is wrong with it. `strict`: a field that the kind does not list in its `fields` is wrong too. */
 export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
-  const m = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? moduleOf(componentOf(kind), versions) : undefined;
-  if (!m) return { problem: `There is no component called "${kind}".` };
+  const name = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? componentOf(kind) : undefined;
+  const m = name ? moduleOf(name, versions) : undefined;
+  if (!m) return { problem: `There is no component called "${kind}".${name && __SHIPPED__.includes(name) ? ` If you Draw it with a computed kind, import it: import '@surface/components/${name}';` : ''}` };
   if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export, so it draws nothing by itself. Import the parts it exports from '@surface/components/${componentOf(kind)}' in a component of your own.` };
   const problem = m.check?.(data) ?? ((strict && m.fields && strayFields(data, m.fields).join(' ')) || null);
   return problem ? { problem: String(problem) } : { View: m.default, data };

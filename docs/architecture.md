@@ -139,7 +139,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **In the browser** an error boundary around each part (`Boundary`, `runtime/host.tsx`) shows a short notice in its place. The rest of the page and all input go on, and the conductor gets the error with its place in the TSX. It is told for the surface it happened on, also when the page shows another one by the time it is sent.
 - **The kind `html`** is drawn in a shadow root with containment, so its styles reach nothing else. DOMPurify keeps only passive content.
 - **Content policy**: `csp` in `server.js` allows scripts, styles, fonts, connections, workers and frames from any https address. The page's import map gives a library that imports `react` the page's own copy. cc frames the page; no other site can.
-- **What a component uses** is what it imports from `@surface/components/<Name>` (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
+- **What a component uses** is what it imports from `@surface/components/<Name>`, and each kind written as a string in a `<Draw kind=…>` of the kit (`usesOf`, `src/workshop/compile.js`). Only that comes along from the library or into a proposal, and only that can be drawn by its kind, beside the kinds that the item's data names.
 
 ## Ready-made components
 

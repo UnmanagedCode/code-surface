@@ -191,3 +191,12 @@ test('a shipped file with an example of null is shown as parts to import, not as
     assert.ok(library.search({}).structured.matches.some((m) => m.name === 'side-panel'));
   } finally { fs.rmSync(dir, { recursive: true }); }
 });
+
+test('a kind that is not there but comes with the plugin is refused with the import line; importing it is enough', async (t) => {
+  const r = await rig(t);
+  const gate = (top = '') => `import { Draw } from '@surface/kit';\n${top}export default function Gate({ data }) { return <Draw kind={data.k} data={{ fields: [{ id: 'owner', label: 'Owner', type: 'text' }] }} />; }`;
+  const why = async (kind, top) => (await r.tool('update_surface', { items: { x: { kind: 'gate', data: { k: kind } } }, components: { Gate: gate(top) } })).error ?? '';
+  assert.match(await why('form'), /There is no component called "form"\. If you Draw it with a computed kind, import it: import '@surface\/components\/Form';/);
+  for (const other of ['nothing', 'Form']) assert.match(await why(other), new RegExp(`There is no component called "${other}"\\.(\\n|$)`), other);
+  assert.equal(await why('form', "import '@surface/components/Form';\n"), '');
+});

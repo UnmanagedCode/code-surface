@@ -3,6 +3,8 @@ import { Card, Mark, useAddress, useAttention, useDraft, useFresh, useKept, useP
 import { Button, Textarea } from '@surface/ui';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
+// Each holds 'text' (also a number), 'flag' (true or false), 'any', { one: [words] }, [a list of one of these] or fields again.
+// There is no 'number': for what must be one, write 'any' and check it in `check`.
 export const fields = { name: 'text', old: 'text', new: 'text', diff: 'text' };
 
 const MOST_PAIRS = 4_000_000; // of lines to compare: more would take longer than a drawing may

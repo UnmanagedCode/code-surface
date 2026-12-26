@@ -5,9 +5,9 @@
 // as a change was looked at, while its mark stays for the reader until `settle`, which goes item by item.
 import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
-import { componentOf, ID_RE, itemOf } from '../../../shared/names.js';
+import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { isForNow } from './entries';
+import { isForNow, isShown, watchDrawn, type Draft } from './entries';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
 /** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
@@ -32,7 +32,7 @@ const listeners = new Set<() => void>();
 const notify = () => { fresh.clear(); for (const fn of listeners) fn(); };
 const watchMarks = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 /** Whatever a mark depends on. */
-const watch = (fn: () => void) => { const off = [watchPage(fn), drafts.subscribe(fn), watchMarks(fn)]; return () => { for (const f of off) f(); }; };
+const watch = (fn: () => void) => { const off = [watchPage(fn), drafts.subscribe(fn), watchDrawn(fn), watchMarks(fn)]; return () => { for (const f of off) f(); }; };
 
 // ── What is compared ──
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -46,19 +46,14 @@ function hash(s: string): string {
 /** White space and the order of keys make no difference. */
 function printOf(name: string, { kind, title, data, components }: ItemState, at: number): Print {
   const of: Print['of'] = {}; const lines = new Set<string>();
-  const walk = (v: any, ref: string): string => {
+  const textOf = (v: any): string => {
     if (typeof v === 'string') { for (const l of v.split('\n')) if (tidy(l)) lines.add(hash(tidy(l))); return JSON.stringify(tidy(v)); }
-    if (Array.isArray(v)) return `[${v.map((e) => {
-      if (typeof e?.id !== 'string' || !ID_RE.test(e.id)) return walk(e, ref);
-      const own = `${ref}/${e.id}`; const text = walk(e, own);
-      of[own] = hash((of[own] ?? '') + text); // two lists of an item may use the same id
-      return text;
-    }).join()}]`;
-    if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${walk(v[k], ref)}`).join()}}`;
+    if (Array.isArray(v)) return `[${v.map(textOf).join()}]`;
+    if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${textOf(v[k])}`).join()}}`;
     return String(v);
   };
-  const text = walk(data, name);
-  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + text);
+  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + textOf(data));
+  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) of[ref] = hash((of[ref] ?? '') + textOf(entry));
   return { at, of, lines: lines.size > MOST_LINES ? [] : [...lines] };
 }
 const hashOf = (s: Snapshot | null, name: string) => s?.[name]?.of[name];
@@ -118,20 +113,23 @@ function newsOf(ref: string): News | null {
   if (was?.[ref] !== undefined) return 'changed';
   return ref === name || was?.[parent(ref)] !== undefined ? 'new' : null;
 }
-/** Whether something on this element or in it was entered, on what is there now, and not sent. What lies there from an earlier version answers nothing. */
-function isUnsent(ref: string): boolean {
+/** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
+function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
   const all = drafts.pending();
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && isForNow(section, d as any)));
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
-/** A plan waits until it is decided, whatever was noted on it. */
+/** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
+const isAsked = (ref: string) => { const { needs, plans } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, isForNow)); };
+/** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
+const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {
-  const { needs, plans, finished } = getState();
-  if (!finished && !plans[ref] && isUnsent(ref)) return 'unsent';
-  return needs.includes(ref) ? 'waiting' : newsOf(ref);
+  const { plans, finished } = getState();
+  if (isAsked(ref)) return isValueAt(ref) ? 'unsent' : 'waiting';
+  return !finished && !plans[ref] && hasDraft(ref, isShown) ? 'unsent' : newsOf(ref);
 }
 /** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState(); const waiting = needs.filter((r) => markOf(r) === 'waiting'); const waits = new Set(waiting.map(itemOf));
+  const { needs, order } = getState(); const waiting = needs.filter(isAsked); const waits = new Set(waiting.map(itemOf));
   return { waiting, changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 

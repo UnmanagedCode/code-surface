@@ -30,7 +30,7 @@ function BuiltIn({ children }: { children: ReactNode }) { return <Marked.Provide
 /** Component name → version hash, for the item being drawn. */
 export const Versions = createContext<Record<string, string>>({});
 /** The item around a component, in the version that is on screen: its surface, name and content keys. */
-export const OnScreen = createContext<{ surface: string; name: string; keys: Record<string, string> } | null>(null);
+export const OnScreen = createContext<{ surface: string; name: string; keys: Record<string, string>; entries: Record<string, string> } | null>(null);
 /** In the workshop, nested parts are queued here and drawn one by one, so each problem has its own address. */
 export const Queue = createContext<((spec: Spec, address: string) => void) | null>(null);
 

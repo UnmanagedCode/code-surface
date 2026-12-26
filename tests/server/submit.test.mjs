@@ -110,6 +110,80 @@ test('a pick or tick on a version that is not the one open now is refused by nam
   assert.equal((await r.submit({ answers, ticks })).ok, true);
 });
 
+const OWN = { components: { Own: 'export default () => null;' } };
+test('words are marked when an entry that their address names changed, not when another did; with no entry there, when anything around it did', async (t) => {
+  const own = (patch = {}) => ({ kind: 'own', data: { max: patch.max ?? 5, criteria: [{ id: 'speed', label: patch.speed ?? 'Speed' }, { id: 'cost', label: 'Cost' }], options: [{ id: 'sqlite', scores: { speed: patch.sqlite ?? 1 } }, { id: 'files', scores: {} }], groups: [{ id: 'g', cards: [{ id: 'one', text: patch.one ?? '' }, { id: 'two', text: '' }] }] } });
+  const REFS = ['x/speed', 'x/cost', 'x/sqlite', 'x/sqlite/speed', 'x/sqlite/cost', 'x/files/speed', 'x/g', 'x/g/one', 'x/g/two', 'x/n12', 'x'];
+  const r = await rig(t); await r.put({ x: own() }, OWN);
+  for (const [patch, changed] of [[{}, []], [{ max: 9 }, []], [{ speed: 'Cost of failure' }, ['x/speed', 'x/sqlite/speed', 'x/files/speed']], [{ sqlite: 2 }, ['x/sqlite', 'x/sqlite/speed', 'x/sqlite/cost']], [{ one: 'new' }, ['x/g', 'x/g/one']]]) {
+    await r.put({ x: own() }); const comments = REFS.map((ref) => ({ ref, label: ref, text: 'hm', ...r.words(ref) })); await r.put({ x: own(patch) });
+    assert.equal((await r.submit({ comments })).ok, true);
+    const marked = r.cc.prompts().at(-1).split('\n').filter((l) => l.includes(MARKED)).map((l) => l.match(/\((.+?)\)/)[1]);
+    assert.deepEqual(marked, [...changed, ...(Object.keys(patch).length ? ['x/n12', 'x'] : [])], JSON.stringify(patch));
+  }
+});
+
+test('words on an entry are marked when a group or part that it lies in changed itself, not when another entry in there did', async (t) => {
+  const groups = (v = {}) => ({ kind: 'own', data: { groups: [{ id: 'g', title: v.g ?? 'Keep', cards: [{ id: 'one', text: v.one ?? '' }, { id: 'two', text: v.two ?? '' }, ...(v.more ?? [])], groups: [{ id: 'h', title: v.h ?? 'Inner', cards: [{ id: 'deep', text: '' }, { id: 'next', text: v.next ?? '' }] }] }] } });
+  const parts = (v = {}) => ({ kind: 'page', data: { parts: [{ id: 'p', title: v.p ?? 'What to keep', kind: 'own', data: { note: v.note ?? '', rows: [{ id: 'o', name: 'Logs' }, { id: 'n', name: v.n ?? 'B' }] } }, { id: 'q', title: v.q ?? 'Beside', kind: 'text', data: { text: '' } }] } });
+  const CASES = [
+    [groups, { g: 'Delete' }, ['x/g/one', 'x/g/h/deep']], [groups, { h: 'Other' }, ['x/g/h/deep']], [groups, { one: 'new' }, ['x/g/one']],
+    [groups, { two: 'new' }, []], [groups, { more: [{ id: 'three' }] }, []], [groups, { next: 'new' }, []],
+    [parts, { p: 'What to delete' }, ['x/p/o']], [parts, { note: 'Delete them' }, ['x/p/o']], [parts, { n: 'C' }, []], [parts, { q: 'Other' }, []],
+  ];
+  const r = await rig(t); await r.put({ x: groups() }, OWN);
+  for (const [item, patch, changed] of CASES) {
+    await r.put({ x: item() }); const comments = (item === groups ? ['x/g/one', 'x/g/h/deep'] : ['x/p/o']).map((ref) => ({ ref, label: ref, text: 'yes', ...r.words(ref) })); await r.put({ x: item(patch) });
+    assert.equal((await r.submit({ comments })).ok, true);
+    assert.deepEqual(r.cc.prompts().at(-1).split('\n').filter((l) => l.includes(MARKED)).map((l) => l.match(/\((.+?)\)/)[1]), changed, JSON.stringify(patch));
+  }
+});
+
+test('own words answer a question by the question alone: an edited part around it does not matter, with and without a pick; a comment there is marked', async (t) => {
+  const page = (v = {}) => ({ kind: 'page', data: { parts: [{ id: 'p', title: v.title ?? 'Stores', kind: 'compare', data: { intro: v.intro ?? 'Both work.', options: [{ id: 'a', title: 'A' }], parts: [{ id: 'q', ...choice(v.prompt) }] } }] } });
+  for (const patch of [{ intro: 'Both are fine.' }, { title: 'Storage' }]) for (const [picks, says, said] of [[[], '(own answer) Redis', 'Redis'], [['files'], 'Files. Note: Redis', 'Files (Redis)']]) {
+    const r = await rig(t, { items: { x: page() } }); const at = r.words('x/p/q');
+    const body = { answers: picks.length ? [pick(picks, 'x/p/q', { seen: at.seen })] : [], fields: [{ ...words('Redis', 'x/p/q'), ...at }], comments: [{ ref: 'x/p/q', label: 'Q', text: 'hm', ...at }] };
+    await r.put({ x: page(patch) }); await r.submit(body);
+    assert.equal(r.cc.prompts()[0], `My answer to "Which store?" (x/p/q): ${says}\n\nOn "Q" (x/p/q)${MARKED}: hm`); assert.deepEqual([r.said('x/p/q'), r.view().needs], [said, []]);
+  }
+  const r = await rig(t, { items: { x: page() } }); const old = { ...words('Redis', 'x/p/q'), ...r.words('x/p/q') }; await r.put({ x: page({ prompt: 'Which cache?' }) }); await r.submit({ fields: [old] });
+  assert.equal(r.cc.prompts()[0], `"Which store?" (x/p/q)${MARKED}: Redis`); assert.equal(r.said('x/p/q'), null);
+});
+
+test('a tick in a list of an own component is refused when anything around it changed: a title, a prompt, a scale, another entry', async (t) => {
+  const list = (v = {}) => ({ kind: 'own', title: v.title ?? 'Keep these', data: { prompt: v.prompt ?? 'Keep?', max: v.max ?? 10, rows: [{ id: 'logs', name: 'Logs' }, { id: 'b', name: v.beside ?? 'B' }], questions: [{ id: 'q1', prompt: v.inner ?? 'Keep?', options: [{ id: 'logs' }] }] } });
+  const page = (title) => ({ kind: 'page', data: { parts: [{ id: 'p', title, kind: 'own', data: { rows: [{ id: 'logs' }] } }] } });
+  const r = await rig(t);
+  for (const [ref, was, is] of [['x/logs', list(), list({ title: 'Delete these' })], ['x/logs', list(), list({ prompt: 'Delete?' })], ['x/logs', list(), list({ max: 5 })], ['x/logs', list(), list({ beside: 'C' })], ['x/q1/logs', list(), list({ inner: 'Delete?' })], ['x/p/logs', page('Keep'), page('Delete')]]) {
+    await r.put({ x: was }, OWN); const ticks = [{ ref, label: 'logs', seen: r.key(ref) }]; await r.put({ x: is });
+    assert.equal((await r.submit({ ticks })).code, 'STALE', JSON.stringify(is)); assert.deepEqual(r.cc.prompts(), []);
+  }
+  await r.put({ x: list() }); assert.equal((await r.submit({ ticks: [{ ref: 'x/logs', label: 'logs' }] })).ok, true);
+});
+
+test('words written before the conductor asked do not settle what it asked, though their own entry is the same', async (t) => {
+  const board = (extra, ask) => ({ kind: 'own', ...(ask ? { needs_you: ask } : {}), data: { cards: [{ id: 'a' }, ...extra], groups: [{ id: 'g', say: extra.length ? 'Ok?' : '', cards: [{ id: 'one' }] }] } });
+  for (const [ref, ask, at, mark] of [['x/a', true, 'x', ''], ['x/g/one', ['g'], 'x/g', MARKED]]) { // the group says something else now
+    const r = await rig(t); await r.put({ x: board([]) }, OWN); const c = { ref, label: 'A', text: 'hm', ...r.words(ref) }; await r.put({ x: board([{ id: 'c' }], ask) });
+    await r.submit({ comments: [c] }); assert.deepEqual([r.cc.prompts(), r.view().needs], [[`On "A" (${ref})${mark}: hm`], [at]]);
+    await r.submit({ comments: [{ ...c, ...r.words(ref) }] }); assert.deepEqual(r.view().needs, []);
+  }
+});
+
+test('words that name no entries, as in a draft from before those had keys, hold as long as nothing around them changed', async (t) => {
+  const steps = (two) => ({ kind: 'plan', data: { items: [{ id: 'one', title: 'One' }, { id: 'two', title: two }] } });
+  const r = await rig(t, { items: { x: steps('Two') } }); const c = { ref: 'x/one', label: 'One', text: 'hm', seen: r.key('x') };
+  await r.submit({ comments: [c] }); await r.put({ x: steps('Three') }); await r.submit({ comments: [c] });
+  assert.deepEqual(r.cc.prompts(), ['On "One" (x/one): hm', `On "One" (x/one)${MARKED}: hm`]);
+});
+
+test('an answer is refused when anything in its question changed, also one option of it or in a part', async (t) => {
+  const page = (labels) => ({ kind: 'page', data: { parts: [{ id: 'q', ...choice('Which store?', ['SQLite', 'Files']) }].map((p) => ({ ...p, data: { ...p.data, options: p.data.options.map((o, i) => ({ ...o, label: labels[i] })) } })) } });
+  const r = await rig(t, { items: { x: page(['SQLite', 'Files']) } }); const seen = r.key('x/q'); await r.put({ x: page(['SQLite', 'Delete all']) });
+  assert.equal((await r.submit({ answers: [pick(['sqlite'], 'x/q', { seen })] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
+});
+
 // Rule: what the user typed or entered in a field always goes out, marked when what it is about has changed or gone.
 test('words go out marked when what they were written about has changed or gone, also along with a decision', async (t) => {
   const page = (one, two) => ({ kind: 'page', data: { parts: [{ id: 'one', kind: 'text', data: { text: one } }, ...(two ? [{ id: 'two', kind: 'text', data: { text: two } }] : [])] } });

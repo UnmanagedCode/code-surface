@@ -41,10 +41,10 @@ export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read
 
 /** What the user entered and has not sent: `{ text, setText, entries }`. `text` is the message they are writing; it is also an entry, with the section "text".
  *  An entry is `{ section, key, ref, label, says, old, held, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
- *  `old`: that has changed since; `held`: it is why a send was refused. */
+ *  `old`: that has changed since; `held`: it is why a send was refused. On a finished surface both are empty; after Reopen all of it is there again. */
 export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[] } {
-  const { text } = usePending();
-  return { text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: useQueued() };
+  const { text } = usePending(); const entries = useQueued(); const finished = readSurface((s) => s.finished);
+  return { text: finished ? '' : text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: finished ? [] : entries };
 }
 
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
@@ -67,6 +67,7 @@ export const useAddress = () => useContext(Address);
  *  `send()` sends this entry at once and alone, also right after `set`. Without it, the entry waits for a send of what is queued.
  *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
  *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
+ *  On a finished surface you get no draft, except of "ui": it shows how things ended. After Reopen it is there again.
  *  Once sent it is gone: to stay on the page, a value must come back in the item's data, or be entered with `useValues`. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
   if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
@@ -75,7 +76,7 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
 }
 
 /** `{ valueOf, enter }`, for values that your data gives and the user changes, such as a slider or the column of a card. They go out as "fields".
- *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. It is text, '' for none; only spaces are none.
+ *  `valueOf(id, start)` is what to show at an address: what the user entered, else what they sent, else `start`, what your data says. On a finished surface it leaves out what was not sent: it is what they sent, else `start`. It is text, '' for none; only spaces are none.
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
 export { useValues } from '@/state/values';

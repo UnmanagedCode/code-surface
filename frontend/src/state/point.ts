@@ -17,7 +17,7 @@ export function watchTaps(): () => void {
     const { ref, label } = host.dataset as { ref: string; label: string };
     const quote = (target === host ? '' : (target.getAttribute('alt') || target.textContent || target.tagName.toLowerCase())).replace(/\s+/g, ' ').trim().slice(0, 80);
     const key = quote && quote !== label ? `${ref}#${quote}` : ref;
-    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...(key === ref ? {} : { quote }), text: '' }, getState().items[itemOf(ref)]?.keys ?? {});
+    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...(key === ref ? {} : { quote }), text: '' }, getState().items[itemOf(ref)] ?? { keys: {}, entries: {} });
     setState({ point: false, pointed: key });
   };
   // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.

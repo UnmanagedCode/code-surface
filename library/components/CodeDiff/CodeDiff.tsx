@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Card, Mark, useAddress, useAttention, useDraft, useFresh, useKept, useQueue, useSurface } from '@surface/kit';
+import { Card, Mark, useAddress, useAttention, useDraft, useFresh, useKept, usePositions, useSurface } from '@surface/kit';
 import { Button, Textarea } from '@surface/ui';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
@@ -93,13 +93,27 @@ function folded(all, kept) {
   return out;
 }
 
+const isOld = (r) => r.sign === '-';
+const labelOf = (name, r) => `${name && `${name}, `}${isOld(r) ? 'old line' : 'line'} ${isOld(r) ? r.old : r.new}${r.text.trim() && `: ${r.text.trim().slice(0, 80)}`}`;
+/** `{id, holds}` of a line: what makes it this one in any version. Nothing does if its text is on another line of that side too. A removed line, and in a
+ *  diff an unchanged one, has the same number in the old file. An added one, and any line of two whole texts, has the same line before or after it. */
+function sameAs(rows, address, whole) {
+  const sideOf = (r) => (isOld(r) ? 'old' : 'new'); const texts = { old: new Map(), new: new Map() }; const count = { old: new Map(), new: new Map() };
+  for (const r of rows) for (const side of ['old', 'new']) if (r[side]) { texts[side].set(r[side], r.text); count[side].set(r.text, (count[side].get(r.text) ?? 0) + 1); }
+  return (r) => {
+    const side = sideOf(r); if (count[side].get(r.text) > 1) return { id: r.id };
+    const id = JSON.stringify([address, whole ? side : r.sign, (isOld(r) || (!whole && r.sign === ' ')) && r.old, r.text]);
+    return { id, holds: !whole && r.sign !== '+' ? [id] : [-1, 1].flatMap((d) => (texts[side].has(r[side] + d) ? [JSON.stringify([id, d, texts[side].get(r[side] + d)])] : [])) };
+  };
+}
+
 const LOOK = { '+': 'bg-success/12', '-': 'bg-destructive/12', ' ': '' };
 const RING = 'outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
 
-const Line = memo(function Line({ row, at, label, digits, fresh, waits, stop, onStop, onEnter, closed }) {
-  const [draft, setDraft] = useDraft('comments', at); const set = (v) => { onEnter(row.id); setDraft(v); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null);
+const Line = memo(function Line({ row, id, at, draftKey, label, digits, fresh, waits, stop, onStop, onEnter, closed }) {
+  const [draft, setDraft] = useDraft('comments', draftKey); const set = (v) => { onEnter(id); setDraft(v && { ...v, ref: at, label }); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null);
   useEffect(() => { goTo.current?.current?.focus(); goTo.current = null; }, [!draft]);
-  const open = () => { if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { label, text: '' }); };
+  const open = () => { if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { text: '' }); };
   return <div className={`${fresh ? 'fresh' : ''} ${waits ? 'relative rounded-xs ring-2 ring-warning' : ''}`} data-ref={at} data-label={label}>
     <div className={`flex ${LOOK[row.sign]}`}>
       <button ref={button} type="button" data-ui data-line disabled={closed} tabIndex={stop ? 0 : -1} onFocus={() => onStop(row.id)} onClick={open} aria-label={`Comment on ${label}`} aria-expanded={!!draft}
@@ -110,7 +124,6 @@ const Line = memo(function Line({ row, at, label, digits, fresh, waits, stop, on
       <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:4]">{row.sign === ' ' ? row.text : row.text.replace(/\r$/, '␍')}{row.bare && <i className="text-muted-foreground select-none"> (no newline at end of file)</i>}</span>
     </div>
     {draft && <div data-ui className="p-2 font-sans">
-      {draft.label !== label && <p className="mb-1 text-sm text-muted-foreground">You wrote this on “{draft.label}”, which has changed. It goes out under that name.</p>}
       <Textarea ref={box} rows={2} disabled={closed} aria-label={`Your comment on ${label}`} placeholder="Comment on this line" value={draft.text} onChange={(e) => set({ ...draft, text: e.target.value })} />
       {!closed && <Button type="button" variant="link" size="sm" className="px-0" onClick={() => { goTo.current = button; set(null); }}>Remove</Button>}</div>}
     {/* Outside the text, so that Point quotes the code alone; last, so that nothing above it moves when it goes. */}
@@ -118,21 +131,21 @@ const Line = memo(function Line({ row, at, label, digits, fresh, waits, stop, on
   </div>;
 });
 
-function File({ file, suffix }) {
-  const item = useAddress(); const at = (id) => `${item}/${id}${suffix}`; const closed = useSurface((s) => s.finished); const isFresh = useFresh();
+function File({ file, lines, commented, keyOf }) {
+  const { suffix } = file; const closed = useSurface((s) => s.finished); const isFresh = useFresh();
   const [open, setOpen] = useKept(`open${suffix}`, new Set()); const [last, setLast] = useState(''); // `open`: the lines of the stretches that were unfolded
   const [entered, onEnter] = useReducer((was, id) => (was.includes(id) ? was : [...was, id]), []);
   // A line with a comment stays in view, also while its box is empty; so does one that waits on the user.
-  const { waiting } = useAttention(); const refs = [...useQueue().entries.filter((e) => e.section === 'comments').map((e) => e.key), ...waiting];
-  const kept = [...entered, ...refs.map((ref) => ref.slice(item.length + 1).split(':')[0]).filter((id) => refs.includes(at(id)))].join();
+  const { waiting } = useAttention(); const refs = new Set([...commented, ...waiting]);
+  const kept = lines.filter((l) => refs.has(l.ref) || entered.includes(l.id)).map((l) => l.row.id).join();
+  const lineOf = new Map(lines.map((l) => [l.row, l]));
   const hunks = useMemo(() => file.hunks.map((h) => ({ ...h, parts: folded(h.rows, kept.split(',')) })), [file, kept]);
   const isOpen = (p) => open.has(p.fold); const toggle = (p) => setOpen((was) => { const now = new Set(was); for (const r of p.rows) if (isOpen(p)) now.delete(r.id); else now.add(r.id); return now; });
   const shown = hunks.flatMap((h) => h.parts).flatMap((p) => (!p.fold ? [p] : isOpen(p) ? p.rows : []));
   const stop = shown.some((r) => r.id === last) ? last : shown[0]?.id; // the numbers are one stop of the Tab key
   const all = hunks.flatMap((h) => h.rows); const digits = String(all.reduce((most, r) => Math.max(most, r.old, r.new), 0)).length;
   const count = (sign) => all.filter((r) => r.sign === sign).length;
-  const line = (r) => <Line key={r.id} row={r} at={at(r.id)} digits={digits} fresh={isFresh(r.raw)} waits={waiting.includes(at(r.id))} onEnter={onEnter} stop={r.id === stop} onStop={setLast} closed={closed}
-    label={`${file.name && `${file.name}, `}${r.sign === '-' ? 'old line' : 'line'} ${r.sign === '-' ? r.old : r.new}${r.text.trim() && `: ${r.text.trim().slice(0, 80)}`}`} />;
+  const line = (r) => { const { id, ref, label } = lineOf.get(r); return <Line key={id} row={r} id={id} at={ref} draftKey={keyOf(ref)} label={label} digits={digits} fresh={isFresh(r.raw)} waits={waiting.includes(ref)} onEnter={onEnter} stop={r.id === stop} onStop={setLast} closed={closed} />; };
   const move = (e) => {
     const numbers = [...e.currentTarget.querySelectorAll('[data-line]')]; const i = numbers.indexOf(e.target);
     const to = i < 0 ? undefined : { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: numbers.length - 1 }[e.key];
@@ -151,10 +164,18 @@ function File({ file, suffix }) {
 }
 
 export default function CodeDiff({ data, title }) {
-  const files = useMemo(() => (data.diff === undefined ? compare(data) : parse(data.diff)), [data]); const closed = useSurface((s) => s.finished);
-  // By its name a comment stays with its file whatever else the next diff holds. One path can come twice, as when a file becomes a link.
-  const suffix = (f, i) => { const n = files.slice(0, i).filter((x) => x.name === f.name).length; return data.diff === undefined ? '' : `:${inAddress(f.name)}${n ? `::${n + 1}` : ''}`; };
+  const item = useAddress(); const closed = useSurface((s) => s.finished);
+  const files = useMemo(() => {
+    const whole = data.diff === undefined; const all = whole ? compare(data) : parse(data.diff);
+    // By its name a comment stays with its file whatever else the next diff holds. One path can come twice, as when a file becomes a link: then its lines cannot be told apart.
+    return all.map((f, i) => {
+      const n = all.slice(0, i).filter((x) => x.name === f.name).length; const suffix = whole ? '' : `:${inAddress(f.name)}${n ? `::${n + 1}` : ''}`;
+      const rows = f.hunks.flatMap((h) => h.rows); const same = all.some((x) => x !== f && x.name === f.name) ? (r) => ({ id: r.id }) : sameAs(rows, f.name, whole);
+      return { ...f, suffix, lines: rows.map((row) => ({ row, ...same(row), ref: `${item}/${row.id}${suffix}`, label: labelOf(f.name, row) })) };
+    });
+  }, [data, item]);
+  const { commented, keyOf } = usePositions(useMemo(() => files.flatMap((f) => f.lines.map(({ ref, label, holds }) => ({ ref, label, holds }))), [files]));
   return <Card title={title}>
     {!closed && files.some((f) => f.hunks.some((h) => h.rows.length)) && <p className="mb-2 text-sm text-muted-foreground">Tap a line number to comment on that line.</p>}
-    {files.map((f, i) => <File key={suffix(f, i)} file={f} suffix={suffix(f, i)} />)}{!files.length && <p className="text-muted-foreground">No difference</p>}</Card>;
+    {files.map((f) => <File key={f.suffix} file={f} lines={f.lines} commented={commented} keyOf={keyOf} />)}{!files.length && <p className="text-muted-foreground">No difference</p>}</Card>;
 }

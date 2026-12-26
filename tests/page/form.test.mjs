@@ -215,3 +215,78 @@ test('a comment on a field goes out under its name; only the field that changed 
   await r.put({ x: form({ seats: { value: 10 } }) }); await until('the new value', async () => await at(page, 'Seats').inputValue() === '10');
   assert.deepEqual(await page.locator('main [data-mark]').evaluateAll((l) => l.map((x) => x.dataset.ref)), ['x/seats']);
 });
+
+// Rule: a pick counts as long as its option is there. Without it the field has no choice, and nothing of it goes out.
+describe('a pick whose option is removed', { concurrency: 4 }, () => {
+  const pick = (options, more = {}) => ({ kind: 'form', title: 'Setup', data: { fields: [{ id: 'store', label: 'Store', type: 'pick', options, ...more.field }, { id: 'owner', label: 'Owner', type: 'text' }] }, ...more.item });
+  const ALL = ['Alpha', 'Beta', 'Gamma']; const LEFT = ['Alpha', 'Gamma']; const store = (page) => at(page, 'Store'); const note = (page) => page.getByText('“Beta” is no longer an option');
+  const begin = async (t, more) => { const r = await rig(t, { items: { x: pick(ALL, more) } }); const page = await openPage(t, r); await store(page).selectOption('Beta'); await queued(page, 1); return { r, page }; };
+  test('is shown as no choice, with a note; the rest goes out without it, and it is back with its option', async (t) => {
+    const { r, page } = await begin(t); await r.put({ x: pick(LEFT) }); await note(page).waitFor(); assert.equal(await store(page).inputValue(), ''); assert.equal(await store(page).locator('option', { hasText: 'Beta' }).count(), 0);
+    await queued(page, 0); assert.ok(await page.getByRole('button', { name: 'Send', exact: true }).isDisabled()); assert.equal(await page.locator('main').getByText('Not sent yet').count(), 0);
+    await page.reload(); await note(page).waitFor(); await at(page, 'Owner').fill('Ada'); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Owner" (x/owner): Ada');
+    await r.put({ x: pick(ALL) }); await until('the pick', async () => await store(page).inputValue() === 'Beta'); assert.equal(await note(page).count(), 0); await queued(page, 1); await page.send(); await sent(r, 2); assert.match(r.cc.prompts()[1], /^"Store" \(x\/store\).*: Beta$/);
+  });
+  test('gives way to another pick, also to the preset', async (t) => {
+    const { r, page } = await begin(t, { field: { value: 'Alpha' } }); await r.put({ x: pick(LEFT, { field: { value: 'Alpha' } }) }); await note(page).waitFor(); assert.equal(await store(page).inputValue(), '');
+    await store(page).selectOption('Alpha'); await queued(page, 0); assert.equal(await note(page).count(), 0); await store(page).selectOption('Gamma'); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Gamma');
+  });
+  test('does not settle what the conductor asked there, also when a file removes the option', async (t) => {
+    const r = await rig(t); const it = (options) => pick(options).data.fields; r.file('fields.json', it(ALL)); await r.put({ x: { kind: 'form', title: 'Setup', data: {}, files: { fields: r.file('fields.json', it(ALL)).file }, needs_you: ['store'] } }); const page = await openPage(t, r);
+    const waits = page.getByRole('button', { name: /^1 waiting on you/ }); await waits.waitFor(); await store(page).selectOption('Beta'); await waits.waitFor({ state: 'detached' });
+    r.file('fields.json', it(LEFT)); await note(page).waitFor(); await waits.waitFor(); await page.box.fill('hello'); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'hello'); assert.deepEqual(r.view().needs, ['x/store']);
+  });
+  test('is not sent by a page that has not heard of it yet: the send is refused, and the rest can go', async (t) => {
+    const { r, page } = await begin(t); await page.box.fill('and this');
+    await page.evaluate(() => { const real = window.fetch; window.fetch = async (u, o) => { if (String(u).endsWith('submit') && !window.gone) { window.gone = true; await new Promise((go) => { window.go = go; }); } return real(u, o); }; });
+    await page.send(); await until('the send', () => page.evaluate(() => !!window.go)); await r.put({ x: pick(LEFT) }); await page.evaluate(() => window.go());
+    await page.getByRole('alert').getByText('Not sent').or(page.getByRole('alert').getByText('Nothing was sent')).waitFor(); assert.deepEqual(r.cc.prompts(), []); await note(page).waitFor(); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'and this');
+  });
+  test('stays a pick when another option goes', async (t) => {
+    const { r, page } = await begin(t); await r.put({ x: pick(['Beta', 'Gamma']) }); await store(page).locator('option', { hasText: 'Alpha' }).waitFor({ state: 'detached' }); assert.equal(await store(page).inputValue(), 'Beta'); await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /: Beta$/);
+  });
+  test('makes room for a new one, which is made now: it goes out unmarked and settles what was asked, in a form, a lane of a board and a list in HTML', async (t) => {
+    const lanes = (o) => ({ kind: 'board', title: 'Setup', data: { lanes: ['Todo', ...o].map((l) => ({ id: l.toLowerCase(), label: l })), cards: [{ id: 'store', title: 'Store', lane: 'todo' }] } });
+    const html = (o) => ({ kind: 'html', title: 'Setup', data: { html: `<label>Store <select data-field="store"><option></option>${o.map((x) => `<option>${x}</option>`).join('')}</select></label>` } });
+    for (const [make, asks, name] of [[pick, ['store'], 'Store'], [lanes, ['store'], 'Lane of Store'], [html, true, 'Store']]) {
+      const asked = (o) => ({ ...make(o), needs_you: asks }); const r = await rig(t, { items: { x: asked(ALL) } }); const page = await openPage(t, r); const field = make === html ? page.locator('[data-field=store]') : page.locator('main').getByLabel(name, { exact: true }); await field.selectOption('Beta'); await queued(page, 1);
+      await r.put({ x: asked(LEFT) }); await page.getByText('“Beta”').waitFor(); await field.selectOption('Gamma'); await queued(page, 1); await page.getByRole('button', { name: /waiting on you/ }).waitFor({ state: 'detached' });
+      await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Gamma'); assert.deepEqual(r.view().needs, []);
+    }
+  });
+  test('does not concern words typed before the field had a list: they show and go out', async (t) => {
+    const r = await rig(t, { items: { x: pick(ALL, { field: { type: 'text', options: undefined } }) } }); const page = await openPage(t, r); await store(page).fill('Delta'); await r.put({ x: pick(LEFT) }); await page.locator('main select').waitFor();
+    assert.equal(await store(page).inputValue(), 'Delta'); assert.equal(await page.getByText('is no longer an option').count(), 0); await queued(page, 1); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store) [written about an earlier version of it]: Delta');
+  });
+  for (const [what, gone] of [['field', (o) => ({ x: { ...pick(o), data: { fields: pick(o).data.fields.slice(1) } } })], ['item', () => ({ x: null })], ['field in HTML', () => ({ x: { kind: 'html', title: 'Setup', data: { html: 'Nothing' } } })]]) test(`goes with its ${what}: it does not hold up a send, and is listed as not sent until then`, async (t) => {
+    const r = await rig(t); await r.put({ x: what === 'field in HTML' ? { kind: 'html', title: 'Setup', data: { html: `<label>Store <select data-field="store"><option></option><option>Beta</option></select></label>` } } : pick(ALL) }); const page = await openPage(t, r); await page.locator('main select').selectOption('Beta'); await queued(page, 1);
+    await r.put(gone(ALL)); const list = page.getByRole('button', { name: '1 not sent' }); await list.click(); assert.match(await page.locator('.tray li').innerText(), /Store: Beta \(no longer there, so not sent\)/); assert.ok(await page.getByRole('button', { name: 'Send', exact: true }).isDisabled());
+    await page.box.fill('hello'); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'hello'); await list.waitFor({ state: 'detached' }); assert.equal(await page.getByRole('alert').count(), 0);
+  });
+  const Own = `import { Card, useAddress } from '@surface/kit';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@surface/ui';
+import Inner from '@surface/components/INNER';
+export default ({ data }) => <Card title="It"><Tabs defaultValue="a"><TabsList><TabsTrigger value="a">Here</TabsTrigger><TabsTrigger value="b">Notes</TabsTrigger></TabsList><TabsContent value="a"><Inner data={data} /></TabsContent><TabsContent value="b">Other</TabsContent></Tabs></Card>;`;
+  /** A pick in a tab that is closed again, and then an update. */
+  const inTab = async (t, Inner, before, name, after) => {
+    const r = await rig(t); await r.put({ x: { kind: 'own', data: before } }, { components: { Own: Own.replace('INNER', Inner) } }); const page = await openPage(t, r); const field = page.locator('main').getByLabel(name, { exact: true }); await field.selectOption('Beta'); await queued(page, 1);
+    await page.getByRole('tab', { name: 'Notes' }).click(); await field.waitFor({ state: 'detached' }); await r.put({ x: { kind: 'own', data: after }, zz: { kind: 'text', data: { text: 'it is there' } } }); await page.getByText('it is there').waitFor(); return { r, page, field };
+  };
+  test('in a closed tab: with the same field it goes out unmarked; with a changed one it is refused with what to do, and after a look at it, it goes', async (t) => {
+    const a = await inTab(t, 'Form', pick(ALL).data, 'Store', { fields: [...pick(ALL).data.fields, { id: 'more', label: 'More', type: 'text' }] }); await a.page.send(); await sent(a.r); assert.equal(a.r.cc.prompts()[0], '"Store" (x/store): Beta');
+    const { r, page, field } = await inTab(t, 'Form', pick(ALL).data, 'Store', pick([...ALL, 'Delta']).data); await page.send(); await page.getByRole('alert').getByText('Open the item it is in, and look at the field again').waitFor(); assert.deepEqual(r.cc.prompts(), []);
+    await page.getByRole('tab', { name: 'Here' }).click(); await field.waitFor(); assert.equal(await field.inputValue(), 'Beta'); await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /^"Store" \(x\/store\).*: Beta$/); await page.getByRole('alert').waitFor({ state: 'detached' });
+  });
+  test('in a closed tab, a move goes by its card and its lane: with another lane gone it goes out, without its own it does not', async (t) => {
+    const board = (o, more = []) => ({ lanes: ['Todo', ...o].map((l) => ({ id: l.toLowerCase(), label: l })), cards: [{ id: 'one', title: 'One', lane: 'todo' }, ...more] });
+    const a = await inTab(t, 'Board', board(ALL), 'Lane of One', board(['Beta'], [{ id: 'two', title: 'Two', lane: 'todo' }])); await a.page.send(); await sent(a.r); assert.equal(a.r.cc.prompts()[0], '"One" (x/one): Beta');
+    const { r, page } = await inTab(t, 'Board', board(ALL), 'Lane of One', board(LEFT)); await page.getByRole('button', { name: '1 not sent' }).waitFor(); await page.box.fill('hello'); await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'hello');
+  });
+  for (const [what, list, get] of [['a list', (o) => `<label>Store <select data-field="store"><option></option>${o.map((x) => `<option>${x}</option>`).join('')}</select></label>`, (p) => p.locator('select').inputValue()],
+    ['radio buttons', (o) => o.map((x) => `<label><input type="radio" name="s" data-field="store"> ${x}</label>`).join(''), async (p) => ((await p.locator('[data-field]:checked').count()) ? 'Beta' : '')]]) test(`in free HTML, from ${what}`, async (t) => {
+    const html = (o) => ({ kind: 'html', data: { html: list(o) } }); const r = await rig(t, { items: { x: html(ALL) } }); const page = await openPage(t, r);
+    if (what === 'a list') await page.locator('select').selectOption('Beta'); else await page.getByLabel('Beta').check(); await queued(page, 1);
+    await r.put({ x: html(LEFT) }); await page.getByText('No longer an option, so not sent: “Beta”').waitFor(); assert.equal(await get(page), ''); await queued(page, 0);
+    await r.put({ x: html(ALL) }); await queued(page, 1); assert.equal(await get(page), 'Beta'); await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /: Beta$/);
+  });
+});

@@ -1,5 +1,5 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
-import { isOutdated, itemOf, keyAt } from '../shared/names.js';
+import { isOutdated, itemOf, keyAt, pickIs, placed } from '../shared/names.js';
 import { isObject, titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
@@ -16,7 +16,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
     const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
     const [picks, ticks] = ['answers', 'ticks'].map(fresh);
-    const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, text: str(d.text) })); const fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
+    const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, place: d.place === undefined ? undefined : isObject(d.place) && str(d.place.ref) ? { ...d.place, ref: str(d.place.ref) } : null, text: str(d.text) })); let fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
     const text = gone.has(body.textRev) ? '' : str(body.text);
     if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
       if ([body.textRev, ...['answers', 'ticks', 'comments', 'fields'].flatMap((k) => (body[k] ?? []).map((d) => d?.rev))].some((rev) => gone.has(rev))) return { ok: true, repeated: true };
@@ -36,13 +36,20 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (p) throw refusal('STALE', `Nothing was sent. ${p} What you wrote is still here.`);
       if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
-    // A pick or tick counts for what it was made on; anything typed always goes, marked if that has changed.
+    const shown = { keys, entries: allEntries(s) };
+    // A pick or tick counts for what it was made on, and a value from a list (`given`) for its field. Anything typed always goes, marked if what it is about has changed.
     const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
     const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
-    if (held.length) throw refusal('STALE', `Nothing was sent: ${some(held.map((d) => str(d.label) || d.ref))} changed, was removed or was already answered since you entered it.`, { held: held.map(({ section, key, ref }) => ({ section, key: key ?? ref })) });
+    const how = (d) => (isObject(d.given) ? pickIs(d.given, shown.entries) : null); const changed = fields.filter((d) => how(d) === 'changed');
+    const named = (l) => some(l.map((d) => str(d.label) || d.ref)); const at = ({ section = 'fields', key, ref }) => ({ section, key: key ?? ref });
+    if (held.length || changed.length) throw refusal('STALE', `Nothing was sent: ${[held.length && `${named(held)} changed, was removed or was already answered since you entered it.`,
+      changed.length && `${named(changed)} changed since you made your pick there. Open the item it is in, and look at the field again.`].filter(Boolean).join(' ')}`, { held: [...held, ...changed].map(at) });
+    // One whose field is gone is left out, and the page is told.
+    const left = fields.filter((d) => how(d) === 'gone'); fields = fields.filter((d) => !left.includes(d));
+    if (left.length && !plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) throw refusal('STALE', `Nothing was sent: ${named(left)} ${left.length > 1 ? 'are' : 'is'} no longer there.`, { held: left.map(at) });
     // Own words at a question are an answer: like a pick they go by the question alone, not by what is around it.
     for (const f of fields) if (asked.has(f.ref)) f.about = undefined;
-    const shown = { keys, entries: allEntries(s) }; for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
+    for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
 
     const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,
       labels: x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id)).map((o) => o.label),
@@ -51,7 +58,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     const ask = pending(row, latest);
     const paired = ask && !isPlan(ask) ? ccAnswer(ask.questions, answers) : { text: null, left: answers };
     const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
-    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
+    const plain = plainParts({ text, answers: paired.left, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
@@ -77,6 +84,6 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       now.notice = null;
     });
     refresh();
-    return { ok: true, text: message };
+    return { ok: true, text: message, ...(left.length ? { left: left.map(at) } : {}) };
   };
 }

@@ -61,10 +61,12 @@ Every draft has:
 | `seen` | The content key of the element when it was entered |
 | `about` | For `comments` and `fields`: address → content key, of the entries that `ref` names. When one has changed or gone, the words go out marked. Without it, `seen` decides that |
 | `itemAt` | When the conductor had sent the item it was entered on |
+| `place` | Only for `comments` at a position, such as a line of code: `{ref, label, key}`, where that thing stands now and the content key of the version that this holds for; null when it is not there for certain. The message names that address. With null, or a `key` that is not the present one, it names the element around it. `ref` stays the address it was written at: marks and what it settles go by that |
+| `given` | Only for `fields` that were picked from a list: address → content key, of the entries that the pick is about, as `about` has them: the field, and what was picked if that is an entry of its own, such as a lane. They are of the version shown when the page knows the option to be there, else of the one it was picked in. When one has changed the field is refused, and when one has gone it is left out (`pickIs`, `shared/names.js`). A pick whose option is gone is not sent at all |
 | `key` | Its key in the queue of the page |
 
-- **Answer**: `{ok: true, text}` with the message as sent, or `{ok: true, repeated: true}` when all of it had gone out before.
-- **`STALE`** for picks and ticks has `details.held: [{section, key}]`: the drafts that no longer hold.
+- **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` the picks that were left out because their field is gone, or `{ok: true, repeated: true}` when all of it had gone out before.
+- **`STALE`** for picks, ticks and `fields` with `given` has `details.held: [{section, key}]`: the drafts that no longer hold, also when nothing else was sent than picks whose field is gone.
 
 ### Refusals
 

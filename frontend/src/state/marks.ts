@@ -7,7 +7,8 @@ import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
 import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
-import { isForNow, isShown, watchDrawn, type Draft } from './entries';
+import { isForNow, isShown, pending, watchDrawn, type Draft } from './entries';
+import { watchOffered } from './offered';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
 /** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
@@ -32,7 +33,7 @@ const listeners = new Set<() => void>();
 const notify = () => { fresh.clear(); for (const fn of listeners) fn(); };
 const watchMarks = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
 /** Whatever a mark depends on. */
-const watch = (fn: () => void) => { const off = [watchPage(fn), drafts.subscribe(fn), watchDrawn(fn), watchMarks(fn)]; return () => { for (const f of off) f(); }; };
+const watch = (fn: () => void) => { const off = [watchPage(fn), drafts.subscribe(fn), watchDrawn(fn), watchOffered(fn), watchMarks(fn)]; return () => { for (const f of off) f(); }; };
 
 // ── What is compared ──
 const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -115,7 +116,7 @@ function newsOf(ref: string): News | null {
 }
 /** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
 function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
-  const all = drafts.pending();
+  const all = pending();
   return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
 /** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */

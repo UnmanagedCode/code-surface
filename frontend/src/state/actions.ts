@@ -1,8 +1,8 @@
 // What acts on the whole surface: sending what is queued, deciding a plan, finishing, and opening the session.
 import { post } from './api';
 import * as drafts from './drafts';
-import { isOld, usePending } from './entries';
-import { itemOf } from '../../../shared/names.js';
+import { isOld, pending, usePending } from './entries';
+import { itemOf, placed } from '../../../shared/names.js';
 import { sentValues } from './values';
 import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
 
@@ -26,10 +26,11 @@ export type Entry = At & {
 const same = (a: At, b: At) => a.section === b.section && a.key === b.key && a.rev === b.rev;
 const has = (list: At[], e: At) => list.some((x) => same(x, e));
 /** Everything that a Send without a choice would carry: the message first, then in the order of the sections. */
-export function queued(): Entry[] {
-  const { items, refusals, finished } = getState(); const p = drafts.pending();
+export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string } = pending()): Entry[] {
+  const { items, refusals, finished } = getState();
+  const at = (d: any) => placed(d, items[itemOf(d.ref)]?.keys);
   const entry = (section: At['section'], d: any, label: string, says: string): Entry => ({
-    section, key: d.key, rev: d.rev, ref: d.ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
+    section, key: d.key, rev: d.rev, ref: at(d).ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
     held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })),
     edit: (words) => {
       if (finished || section === 'answers' || section === 'ticks') return;
@@ -40,12 +41,15 @@ export function queued(): Entry[] {
   return [
     ...(p.text.trim() ? [entry('text', { key: '', rev: p.textRev, ref: '' }, 'Message', p.text)] : []),
     ...p.answers.map((a) => entry('answers', a, a.label ?? a.ref, (a.labels ?? a.picks).join(', '))),
-    ...p.comments.map((c) => entry('comments', c, c.quote ? `“${c.quote}”` : c.label, c.text)),
+    ...p.comments.map((c) => entry('comments', c, c.quote ? `“${c.quote}”` : at(c).label, c.text)),
     ...p.ticks.map((t) => entry('ticks', t, t.label ?? t.ref, 'Ticked')),
     ...p.fields.map((f) => entry('fields', f, f.label ?? f.ref, String(f.value))),
   ];
 }
 
+/** Picks that are not sent because their field, or what was picked, is no longer there. */
+const goneNow = () => queued({ text: '', comments: [], answers: [], ticks: [], fields: pending().gone });
+export const useGone = (): Entry[] => { useQueued(); return goneNow(); };
 export const useQueued = (): Entry[] => { usePending(); useSurface((s) => [s.refusals, s.finished, Object.values(s.items).map((i) => i.keys)]); return queued(); };
 
 /** A refusal as it stands now. `entries` and `decision`: what of it has still not arrived; `rest`: what `label` would send. */
@@ -99,14 +103,15 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   if (getState().finished) { say(FINISHED); return false; }
   if (!chosen.length && !plan) return false;
   const at = chosen.map(({ section, key, rev }): At => ({ section, key, rev }));
-  const all = drafts.pending();
+  const all = pending();
   const only = (section: 'answers' | 'comments' | 'ticks' | 'fields') => all[section].filter((d) => has(at, { section, key: d.key, rev: d.rev }));
   const sent = { ...(at.some((a) => a.section === 'text') ? { text: all.text, textRev: all.textRev } : { text: '' }), answers: only('answers'), comments: only('comments'), ticks: only('ticks'), fields: only('fields') };
-  const keep = sentValues(sent.fields);
+  const keep = sentValues(sent.fields); const told = everything || plan ? goneNow() : [];
   trying(at, plan);
   try {
-    await post('submit', { ...sent, plan });
-    keep(); drafts.clearSent(sent);
+    const { left = [] } = await post('submit', { ...sent, plan }) as { left?: { key: string }[] }; const out = new Set(left.map((d) => d.key));
+    keep(out); drafts.clearSent({ ...sent, fields: sent.fields.filter((f) => !out.has(f.key)) });
+    for (const e of goneNow()) if (has(told, e)) e.remove(); // the user could see that these are not sent
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
     return true;
   } catch (e) {

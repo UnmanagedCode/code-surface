@@ -178,6 +178,35 @@ test('words that name no entries, as in a draft from before those had keys, hold
   assert.deepEqual(r.cc.prompts(), ['On "One" (x/one): hm', `On "One" (x/one)${MARKED}: hm`]);
 });
 
+test('a comment at a position goes out with the address where that thing is now, or that of the element around it when that is not known for the present version; it is marked by the same rule', async (t) => {
+  const own = (words) => ({ kind: 'own', data: { words } }); const page = (words) => ({ kind: 'page', data: { parts: [{ id: 'p', ...own(words) }] } });
+  const r = await rig(t); await r.put({ x: own('one'), y: page('one') }, OWN); const old = { x: r.words('x/n9'), p: r.words('y/p/n9') }; await r.put({ x: own('two'), y: page('two') }); const now = r.key('x/n9');
+  const c = (ref, was, place) => ({ ref, label: 'line 9: go()', text: 'hm', ...was, ...(place === undefined ? {} : { place }) }); const moved = { ref: 'x/n10', label: 'line 10: go()', key: now };
+  for (const [comment, says] of [[c('x/n9', old.x, moved), `On "line 10: go()" (x/n10)${MARKED}: hm`], [c('x/n9', old.x, null), `On "line 9: go()" (x)${MARKED}: hm`], [c('x/n9', old.x, { ...moved, key: old.x.seen }), `On "line 9: go()" (x)${MARKED}: hm`],
+    [c('x/n9', r.words('x/n9'), { ref: 'x/n9', label: 'line 9: go()', key: now }), 'On "line 9: go()" (x/n9): hm'], [c('y/p/n9', old.p, null), `On "line 9: go()" (y/p)${MARKED}: hm`], [c('x/n9', old.x, 'x/n10'), `On "line 9: go()" (x)${MARKED}: hm`], [c('gone/n9', { seen: 'k' }, null), `On "line 9: go()" (gone)${MARKED}: hm`]]) {
+    await r.submit({ comments: [comment] }); assert.equal(r.cc.prompts().at(-1), says);
+  }
+});
+
+test('a comment settles what was asked at the address it was written at, also when a file moved its line since', async (t) => {
+  const r = await rig(t); await r.put({ x: { kind: 'own', needs_you: ['n9'], data: {}, files: { words: r.file('w.txt', 'one').file } } }, OWN); const c = { ref: 'x/n9', label: 'line 9', text: 'hm', ...r.words('x/n9') };
+  r.file('w.txt', 'two'); await until('the file', () => r.key('x/n9') !== c.seen); assert.deepEqual(r.view().needs, ['x/n9']);
+  await r.submit({ comments: [{ ...c, place: { ref: 'x/n10', label: 'line 10', key: r.key('x/n9') } }] }); assert.equal(r.cc.prompts()[0], `On "line 10" (x/n10)${MARKED}: hm`); assert.deepEqual(r.view().needs, []);
+});
+
+test('a value from a list goes by its own field: the same one is sent unmarked, a changed one is refused with what to do, and one that is gone is left out and named', async (t) => {
+  const form = (options, more = [], title = 'Setup') => ({ kind: 'form', title, needs_you: ['store'], data: { fields: [...(options ? [{ id: 'store', label: 'Store', type: 'pick', options }] : []), { id: 'owner', label: 'Owner', type: 'text' }, ...more] } });
+  const r = await rig(t, { items: { x: form(['Alpha', 'Beta']) } }); const was = r.words('x/store'); const f = { ref: 'x/store', key: 'x/store', label: 'Store', value: 'Beta', option: true, ...was, given: was.about }; const at = [{ section: 'fields', key: 'x/store' }];
+  await r.put({ x: form(['Alpha', 'Beta'], [{ id: 'more', label: 'More', type: 'text' }], 'Other') }); assert.equal((await r.submit({ fields: [f] })).ok, true); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Beta');
+  await r.put({ x: form(['Alpha']) }); const v = await r.submit({ text: 'and this', fields: [f] });
+  assert.equal(v.code, 'STALE'); assert.match(v.error, /“Store” changed since you made your pick there\. Open the item.*look at the field again/); assert.doesNotMatch(v.error, /removed|answered/); assert.deepEqual(v.details.held, at); assert.equal(r.cc.prompts().length, 1);
+  for (const [i, item] of [form(null), null].entries()) {
+    await r.put({ x: item }); const sent = await r.submit({ text: `and this ${i}`, fields: [f] }); assert.deepEqual([sent.ok, sent.left, r.cc.prompts().at(-1)], [true, at, `and this ${i}`]);
+    const alone = await r.submit({ fields: [f] }); assert.deepEqual([alone.code, alone.details.held], ['STALE', at]); assert.match(alone.error, /“Store” is no longer there/);
+  }
+  assert.equal(r.cc.prompts().length, 3);
+});
+
 test('an answer is refused when anything in its question changed, also one option of it or in a part', async (t) => {
   const page = (labels) => ({ kind: 'page', data: { parts: [{ id: 'q', ...choice('Which store?', ['SQLite', 'Files']) }].map((p) => ({ ...p, data: { ...p.data, options: p.data.options.map((o, i) => ({ ...o, label: labels[i] })) } })) } });
   const r = await rig(t, { items: { x: page(['SQLite', 'Files']) } }); const seen = r.key('x/q'); await r.put({ x: page(['SQLite', 'Delete all']) });

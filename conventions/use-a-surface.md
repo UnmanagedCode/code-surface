@@ -50,7 +50,7 @@ export default function Stops({ data, title }) {
     </Part>)}
   </Card>;
 }
-// Part gives its content a comment button and an address. A line that opens or closes something belongs inside the Part of what it opens.
+// Part gives its content a comment button and an address. A line that opens or closes something belongs inside the Part of what it opens, as a `flex-1` button in a `flex` div: that fits beside the comment button.
 // Sending clears a draft: put the value in `data` if the page should keep showing it.
 function Remark({ label }) {
   const ref = useAddress();

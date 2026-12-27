@@ -30,7 +30,7 @@ export function check(data) {
 
 // As the selects of the kind `form` look. The scroll margin brings a focused one out from under what stays at the top.
 const SELECT = 'h-9 min-w-16 scroll-mt-40 rounded-md bg-background px-2 text-base font-normal shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:opacity-50 md:text-sm dark:bg-input/30';
-// The names in the cells, which a wide table has in its headers: still there for who is read to and for Point. The cell is their place, so that they scroll with it.
+// The names in the cells, which a wide table has in its headers: still there for who is read to and for Point. The cell is their place, so that they scroll with it. That of the option is `inert`: a link in it would be a second stop for Tab.
 const READ = '@4xl:sr-only';
 // A narrow card shows one block per option, a wide one a table: rows of options, columns of criteria.
 const CELL = 'p-1 text-left @4xl:table-cell @4xl:border-b';
@@ -126,7 +126,7 @@ export default function Scores({ data, title }) {
         <tbody className="block @4xl:table-row-group">{options.map((o, i) => <tr key={o.id} className="group mt-4 flex flex-wrap @4xl:table-row">
           <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="p-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
           <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${beside}`}>
-            <span className="sr-only @max-4xl:group-has-[textarea]:hidden"><Inline text={o.title} /></span>
+            <span inert className="sr-only @max-4xl:group-has-[textarea]:hidden"><Inline text={o.title} /></span>
             <span className="float-left hidden max-w-3/5 truncate font-semibold @max-4xl:group-has-[textarea]:block"><Inline text={o.title} /></span>
             <strong className="text-lg">{totals[i] ?? '–'}</strong>
             <span className={`block text-xs text-muted-foreground ${READ}`}>out of {max}</span>

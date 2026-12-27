@@ -92,7 +92,7 @@ export const about = { description: 'Steps in steps.', example: { steps: [{ id: 
 export const check = (d) => (Array.isArray(d.steps) ? null : '"steps" must be a list.');
 const Step = ({ s }) => <li><button type="button" className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted">
     <svg className="mt-0.5 size-5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 8l5 5 5-5" /></svg><span><b className="block">{s.name}</b><span className="block text-sm text-muted-foreground">{s.line}</span></span></button>
-  <Part id={s.id} label={s.name} className="ml-4 border-l-2 py-1 pl-4">{s.more && <button type="button" className="flex w-full items-center justify-between rounded-md bg-muted px-2 py-1.5 text-left"><b>{s.more}</b><span>+</span></button>}<p>{s.text}</p>{s.steps && <ul className="mt-1 space-y-1">{s.steps.map((x) => <Step key={x.id} s={x} />)}</ul>}</Part></li>;
+  <Part id={s.id} label={s.name} className="ml-4 border-l-2 py-1 pl-4">{s.more && <div className="flex"><button type="button" className="flex flex-1 items-center justify-between rounded-md bg-muted px-2 py-1.5 text-left"><b>{s.more}</b><span>+</span></button></div>}<p>{s.text}</p>{s.steps && <ul className="mt-1 space-y-1">{s.steps.map((x) => <Step key={x.id} s={x} />)}</ul>}</Part></li>;
 export default ({ data, title }) => <Card title={title}><ul className="space-y-2">{data.steps.map((s) => <Step key={s.id} s={s} />)}</ul></Card>;` },
 };
 /** The component in the skill that fills the screen and sends a press at once. */

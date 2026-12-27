@@ -139,22 +139,23 @@ test('elements without words, or with the same ones, are told apart in the messa
     'On an element without text [<canvas>, number 2 of 2 like it] in Rules (guide): 7']);
 });
 
-// Pins: each shape of a drawing has a comment of its own, unless one group gives it its only label; an icon is one thing.
+// Pins: each shape of a drawing has a comment of its own, also in a group with one label or a title; an icon is one thing.
 test('the shapes of a drawing are told apart, in free HTML too', async (t) => {
-  const Week = `export default () => <svg id="week" width="300" height="100">{[0, 1, 2].map((i) => <rect key={i} x={i * 60} width="50" height="50" />)}<circle cx="220" cy="25" r="20" />{['Mon', 'Tue', 'Wed'].map((d, i) => <text key={d} x={i * 60} y="70">{d}</text>)}<g><rect x="250" width="50" height="50" /><text x="250" y="70">Sum</text></g></svg>;`;
+  const Week = `export default () => <svg id="week" width="400" height="100">{[0, 1, 2].map((i) => <rect key={i} x={i * 60} width="50" height="50" />)}<circle cx="220" cy="25" r="20" />{['Mon', 'Tue', 'Wed'].map((d, i) => <text key={d} x={i * 60} y="70">{d}</text>)}<g id="load"><rect x="250" width="20" height="50" /><rect x="280" width="20" height="50" /><text x="250" y="70">Load</text></g><g id="series"><title>Series A</title><circle cx="320" cy="25" r="8" /><circle cx="350" cy="25" r="8" /></g></svg>;`;
   const html = '<svg id="own" width="200" height="60"><rect width="50" height="30"/><circle cx="90" cy="15" r="15"/><text y="50">Both</text></svg><svg id="icon" width="40" height="40"><title>Close</title><rect width="40" height="40"/></svg>';
   const r = await rig(t); await r.put({ week: { kind: 'week', title: 'Week' }, free: { kind: 'html', title: 'Sketch', data: { html } } }, { components: { Week } }); const page = await openPage(t, r, desktop); const at = (css) => page.locator(css);
-  assert.deepEqual(await send(r, page, [at('#week > rect').nth(0), at('#week > rect').nth(1), at('#week > circle'), at('#week g rect'), at('#own rect'), at('#own circle'), at('#icon rect')]), [
-    'On an element without text [<rect> in <svg> "Mon Tue Wed Sum", number 1 of 3 like it] in Week (week): 0', 'On an element without text [<rect> in <svg> "Mon Tue Wed Sum", number 2 of 3 like it] in Week (week): 1',
-    'On an element without text [<circle> in <svg> "Mon Tue Wed Sum"] in Week (week): 2', 'On "Sum" in Week (week): 3',
-    'On an element without text [<rect> in <svg> "Both"] in Sketch (free): 4', 'On an element without text [<circle> in <svg> "Both"] in Sketch (free): 5', 'On "Close" in Sketch (free): 6']);
+  assert.deepEqual(await send(r, page, [at('#week > rect').nth(0), at('#week > rect').nth(1), at('#week > circle'), at('#load rect').nth(0), at('#load rect').nth(1), at('#series circle').nth(1), at('#own rect'), at('#own circle'), at('#icon rect')]), [
+    'On an element without text [<rect> in <svg> "Mon Tue Wed Load Series A", number 1 of 3 like it] in Week (week): 0', 'On an element without text [<rect> in <svg> "Mon Tue Wed Load Series A", number 2 of 3 like it] in Week (week): 1',
+    'On an element without text [<circle> in <svg> "Mon Tue Wed Load Series A"] in Week (week): 2', 'On an element without text [<rect> in <g> "Load", number 1 of 2 like it] in Week (week): 3',
+    'On an element without text [<rect> in <g> "Load", number 2 of 2 like it] in Week (week): 4', 'On an element without text [<circle> in <g> "Series A", number 2 of 2 like it] in Week (week): 5',
+    'On an element without text [<rect> in <svg> "Both"] in Sketch (free): 6', 'On an element without text [<circle> in <svg> "Both"] in Sketch (free): 7', 'On "Close" in Sketch (free): 8']);
 });
-test('two lines of a diagram have a comment each, and a box goes by its label', async (t) => {
-  const r = await rig(t, { items: { flow: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store; Store-->Disk' } } } }); const page = await openPage(t, r, desktop); const lines = page.locator('.diagram .edgePaths path'); await lines.nth(1).waitFor({ state: 'attached' });
+test('two edges of a diagram have a comment each, and a box is named with its label', async (t) => {
+  const r = await rig(t, { items: { flow: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store; Store-->Disk' } } } }); const page = await openPage(t, r, desktop); const lines = page.locator('.diagram .edgePaths [data-id] > path:first-child'); await lines.nth(1).waitFor({ state: 'attached' });
   const middle = (l) => ({ click: async () => { const { x, y } = await l.evaluate((e) => { const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM()); return { x: p.x, y: p.y }; }); await page.mouse.click(x, y); } });
   const box = { click: async () => { const b = await page.locator('.diagram .node rect').first().boundingBox(); await page.mouse.click(b.x + 4, b.y + b.height / 2); } };
   const out = await send(r, page, [middle(lines.nth(0)), middle(lines.nth(1)), box]); assert.equal(out.length, 3); assert.equal(new Set(out.map((l) => l.replace(/\d+$/, ''))).size, 3, out.join('\n'));
-  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.equal(out[2], 'On "App" in Flow (flow): 2');
+  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.match(out[2], /^On an element without text \[<rect.*> in <g> "App"\] in Flow \(flow\): 2$/);
 });
 
 // Pins: classes that only the source of `@surface/ui` has are not sent, and tell nothing apart; those of the agent are.

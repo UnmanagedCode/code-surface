@@ -51,7 +51,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 - **What the page adds** are layers over the canvas: the comment box of Point and the session dialog, when the user opens them, and a message when a send was refused or the conductor's turn failed and no item says so. `isolate` on the canvas keeps whatever an item draws, at any `z-index`, below them.
 - **In place of a component** that is not drawn stands a line: a file is not there yet, it is loading, or it failed.
 - **Point mode** (`state/point.ts`) takes every tap except inside an element with `data-ui`.
-  - `named` says what a tap names, `at`, and the addressed element around it, `host`. Hover and tap both use it, so what is outlined is what is named. An SVG without texts, or with only a `title` of its own, is an icon, named as a whole. In any other a shape without words is itself, unless a group around it holds a single label (`shapeOf`, `state/spot.ts`). What only repeats the label of its host is the host.
+  - `named` says what a tap names, `at`, and the addressed element around it, `host`. Hover and tap both use it, so what is outlined is what is named. An SVG without texts, or with only a `title` of its own, is an icon, named as a whole. In any other a shape without words is itself (`shapeOf`, `state/spot.ts`). What only repeats the label of its host is the host.
   - `data-aim` carries the outline (`index.css`): `it` on `at`, `part` on `host`. It goes by the pointer while Point is on, and stays on what was tapped while the comment box is open. Once the item has other content or another version of a component, `it` is taken away, since the element can be drawn as something else by then. In free HTML it works through the page's own sheet, which is loaded there too.
   - A disabled control gets no `click`, so it is named on `pointerup`; a click that a finger still causes then is dropped. An `iframe` takes no pointer events in Point mode, else it would swallow the tap.
 - **A kind whose source is shown** (`shown`, `src/library.js`) imports only `@surface/kit` and files that `@surface/ui` holds, so an agent can send its copy unchanged.
@@ -284,6 +284,7 @@ Input and components:
 - The copies of cc's components lag behind cc until they are refreshed, and a change to cc's `button.tsx` shows only then.
 - When the conductor replaces a component, a field in it loses the focus, and its plain `useState` is lost; the text stays.
 - Text that is edited, not typed on, while it is being sent stays whole, and goes out again as it then reads. So does text that is edited after a send whose reply was lost.
+- What is `w-full` cannot stand beside the comment button: as the first thing in a `Part`, such as a header line, it has an empty row above it. A `flex-1` button in a `flex` div has none.
 - In an agent-made component, a long word in a flex row can stick out of its card, and a positioned element with its own `z-index` can cover the comment button.
 
 Marks:

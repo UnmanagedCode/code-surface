@@ -91,6 +91,15 @@ test('a wide table names option and criterion to Point, and no name widens or sc
   assert.deepEqual(seen, { wide: false, out: 0, big: 0 });
 });
 
+// Pins: a link in the name of an option is one stop for Tab, in a wide table and a narrow one, and Point still has its words.
+test('a link in an option title is reached once by Tab', async (t) => {
+  const r = await rig(t, { items: { x: scores({ options: [{ ...OPTIONS[0], title: '[SQLite](https://example.com)' }] }) } });
+  for (const width of [1280, 390]) {
+    const page = await openPage(t, r, { width }); await page.locator('main select').first().waitFor(); const stops = await page.locator('main tbody').evaluate((e) => [...e.querySelectorAll('a')].filter((a) => { a.focus(); return document.activeElement === a; }).length); assert.equal(stops, 1, `${width} px`);
+    assert.match(await page.locator('main tbody td').first().innerText(), /^SQLite/);
+  }
+});
+
 test('finished, no cell shows an unsent score or says that it is not sent', async (t) => {
   const { page } = await open(t); const was = await at(page, 'SQLite, Speed').inputValue(); await at(page, 'SQLite, Speed').selectOption(was === '1' ? '2' : '1'); assert.deepEqual(await cells(page, 'Not sent'), ['SQLite, Speed']);
   await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual([await at(page, 'SQLite, Speed').inputValue(), await cells(page, 'Not sent')], [was, []]);

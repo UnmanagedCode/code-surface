@@ -29,17 +29,12 @@ function nameOf(e: HTMLSelectElement): string {
 }
 export const words = (e: Element): string => squash(e.getAttribute('alt')) || (e instanceof HTMLSelectElement && nameOf(e)) || squash(drawn(e)) || ['aria-label', 'title', 'placeholder'].map((a) => squash(e.getAttribute(a))).find(Boolean) || '';
 
-/** What a tap on `at` stands for. In a drawing, a shape without words is its label's if one group holds both, and that of an icon is the icon. In a drawing
- *  with more words the shape is itself: a group with several labels, up to the whole, does not say which one was meant. */
+/** What a tap on `at` stands for: a shape without words is itself in a drawing that has text, and else, as in an icon, all of it. A `title` of its own only names an icon. */
 export function shapeOf(at: Element, host: Element): Element {
-  if (words(at)) return at;
-  const labels = (e: Element) => [...e.querySelectorAll('text, title, foreignObject')].filter((x) => squash(drawnSvg(x)));
-  for (let a = at; a !== host && (a as SVGElement).ownerSVGElement;) {
-    a = a.parentElement!;
-    if (a.localName === 'svg') return labels(a).some((x) => x.localName !== 'title' || x.parentElement !== a) ? at : a;
-    if (a === host || (words(a) && labels(a).length < 2)) return a;
-  }
-  return at;
+  const all = (at as SVGElement).ownerSVGElement;
+  if (!all || words(at)) return at;
+  const hasText = [...all.querySelectorAll('text, foreignObject, :scope * title')].some((e) => squash(drawnSvg(e)));
+  return hasText ? at : all.contains(host) ? host : all;
 }
 
 const above = (e: Element): Element | null => e.parentElement ?? (e.getRootNode() as ShadowRoot).host ?? null;
@@ -67,11 +62,11 @@ export function spotOf(at: Element, ref: string, data: unknown): { quote?: strin
   }
   const holds = new Map<Element, number>();
   for (const e of alike) for (const a of around(e)) holds.set(a, (holds.get(a) ?? 0) + 1);
-  /** Its row or step: the largest that holds no other like it, else the nearest that at least leaves some out; for a shape without one, the drawing.
-   *  Where there is no other like it, the nearest with words. */
+  /** Its row or step: the largest that holds no other like it, else the nearest that at least leaves some out; for a shape without one, the nearest with words,
+   *  as also where there is no other like it. */
   const boxOf = (e: Element) => {
     const all = around(e).filter((a) => words(a)); const few = all.filter((a) => holds.get(a)! < alike.length);
-    return alike.length < 2 ? all[0] : few.findLast((a) => holds.get(a) === 1) ?? few[0] ?? all.findLast((a) => a.localName === 'svg');
+    return alike.length < 2 ? all[0] : few.findLast((a) => holds.get(a) === 1) ?? few[0] ?? ((e as SVGElement).ownerSVGElement ? all[0] : undefined);
   };
   const said = (e: Element) => { const box = boxOf(e); return box ? ` in <${box.localName}> "${cut(words(box))}"` : ''; };
   const own = alike.find((e) => e === at || around(at).includes(e)) ?? at; const place = said(own);

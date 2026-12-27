@@ -64,9 +64,6 @@
   .part::after { content: ''; display: block; clear: both; }
   /* In a `Card`, a block goes below the float, so that a grid or a table is not squeezed beside it. Text (`.md`) still runs around the button. */
   .part-card > .comment-btn ~ :where(div, ul, ol, table):not(.md) { clear: right; }
-  /* A line over the whole width that opens the part stands beside the button, not under it: `stretch` takes the room beside a float, `w-full` all of it. Not for what is inline.
-     `.frame` can stand between them (`PartMark`). */
-  .part > :is(.comment-btn, .comment-btn + .frame) + button.w-full { display: block; width: stretch !important; &.inline-flex { display: flex !important; } }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
   .comment-btn { @apply relative z-1 inline-flex min-h-9 min-w-9 cursor-pointer items-center justify-center text-muted-foreground opacity-70 hover:opacity-100 focus-visible:opacity-100; }
   .comment-btn.on { @apply text-primary opacity-100; }

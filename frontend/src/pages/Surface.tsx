@@ -27,12 +27,16 @@ function Dialog({ session, close }: { session: string; close: () => void }) {
     <iframe className="w-full flex-1 border-0" title="Session" src={`../../?focus=${encodeURIComponent(session)}&in=surface`} /></aside>;
 }
 
-/** It stands above the lower dock row, whose height the page sets as `--docked`. A tall row takes half the screen at most, so the box stays on it. */
+const typing = () => !!document.activeElement?.matches('textarea, input, select');
+
+/** It stands above the lower dock row, whose height the page sets as `--docked`. A row taller than half the
+ *  screen counts as half, so the box stays on the screen and covers part of the row. */
 function PointedBox({ id }: { id: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const { value: c, set: setC } = useEntry('comments', id);
   const point = useSurface((s) => s.point); const had = useSurface((s) => !!s.before);
-  useEffect(() => { if (!point) box.current?.focus(); }, [point]);
+  useEffect(() => { box.current?.focus(); }, []);
+  useEffect(() => { if (!point && !typing()) box.current?.focus(); }, [point]); // pointing stopped: typing elsewhere stays there
   if (!c) return null;
   const called = calledOf(c); const words = drafts.filled(c.text);
   return <div className="pointed fixed bottom-[calc(max(var(--under),env(safe-area-inset-bottom))+0.75rem)] left-1/2 z-5 grid max-h-[calc(100dvh-var(--under)-1.5rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 gap-2 overflow-y-auto rounded-xl border border-primary bg-card p-3 shadow-xl [--under:min(var(--docked,0px),50dvh)]" data-ui>
@@ -44,8 +48,6 @@ function PointedBox({ id }: { id: string }) {
     <Textarea ref={box} rows={3} className="max-h-[30dvh]" aria-label="Your comment" value={c.text} onChange={(e) => setC({ ...c, text: e.target.value })} />
     <Button type="button" className="justify-self-end" disabled={!had && !words} onClick={() => closeComment()}>{!had ? 'Add' : words ? 'Update' : 'Remove'}</Button></div>;
 }
-
-const typing = () => !!document.activeElement?.matches('textarea, input, select');
 
 export function Surface({ name }: { name: string }) {
   const [ready, setReady] = useState(false);

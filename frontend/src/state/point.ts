@@ -25,7 +25,8 @@ export function closeComment({ cancel = false } = {}) {
   const { pointed, before } = getState();
   if (!pointed) return;
   const now = drafts.get('comments', pointed); // gone if it was sent, or removed in the list: then it stays gone
-  if (now && (cancel || !drafts.filled(now.text))) drafts.set('comments', pointed, cancel ? before : null);
+  if (now && cancel && before) drafts.putBack('comments', pointed, before);
+  else if (now && (cancel || !drafts.filled(now.text))) drafts.set('comments', pointed, null);
   setState({ pointed: null, before: null });
 }
 

@@ -54,6 +54,33 @@ describe('cancel', { concurrency: 4 }, () => {
     assert.ok(await button(page, 'Send').isDisabled());
   });
 
+  // Pins: once a send has succeeded, what a cancel put back during it is gone too: the conductor has that comment or a newer
+  // one. After a refused send it stays queued. Words typed after the cancel are new and stay.
+  const hold = async (r, page) => { let release; r.cc.hooks.prompt = () => new Promise((done) => { release = done; }); await page.send(); await until('the send', () => release); return (how) => release(how); };
+  const reopen = async (page) => { await aim(page, 'Alpha words.'); await field(page).press('End'); };
+  const SENDS = {
+    'typed on during it': ['first', async (r, page) => { await reopen(page); const release = await hold(r, page); await field(page).pressSequentially(' more'); return release; }],
+    'changed before it': ['second', async (r, page) => { await reopen(page); await field(page).fill('second'); return hold(r, page); }],
+    'opened during it': ['first', async (r, page) => { const release = await hold(r, page); await reopen(page); await field(page).pressSequentially(' more'); return release; }],
+  };
+  for (const [what, [sent, during]] of Object.entries(SENDS)) test(`of a comment ${what}, a send leaves nothing queued`, async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); const release = await during(r, page);
+    await cross(page).click(); await closed(page); release(); await until('nothing queued', async () => !(await drafts(page)).length);
+    assert.deepEqual([await count(page).count(), r.cc.prompts().length], [0, 1]); assert.ok(r.cc.prompts()[0].endsWith(`: ${sent}`), r.cc.prompts()[0]);
+  });
+
+  test('during a send that is refused leaves what it put back queued', async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); await reopen(page); await field(page).fill('second'); const release = await hold(r, page);
+    await cross(page).click(); await closed(page); release('refuse');
+    await button(page, 'Send').waitFor(); assert.deepEqual(await texts(page), ['first']); await button(page, '1 to send').waitFor();
+  });
+
+  test('keeps the words typed after it, when the send succeeds', async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); await reopen(page); const release = await hold(r, page);
+    await field(page).pressSequentially(' more'); await cross(page).click(); await reopen(page); await field(page).pressSequentially(' again'); release();
+    await until('what was sent to clear', async () => (await texts(page))[0] === 'again'); await button(page, '1 to send').waitFor(); assert.equal(await field(page).inputValue(), 'again');
+  });
+
   // Pins: a comment that was sent from under an open box closes it, and Escape is free again for what lies below.
   test('a send closes the box, and one Escape then closes a dialog', async (t) => {
     const Own = `import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@surface/components/Dialog';
@@ -110,11 +137,12 @@ export default () => { const [, point] = usePoint(); return <Dialog><DialogTrigg
     assert.equal(await point.getAttribute('aria-pressed'), 'false');
   });
 
-  // Pins: a native modal takes Escape for itself.
-  test('closes Enlarge alone, over a comment box', async (t) => {
-    const { page } = await start(t, { notes: notes(), flow: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store' } } });
-    await aim(page, 'Alpha words.'); await field(page).fill('words'); await button(page, 'Enlarge').click(); const large = page.locator('dialog[open]'); await large.waitFor();
-    await page.keyboard.press('Escape'); await large.waitFor({ state: 'detached' }); assert.equal(await field(page).inputValue(), 'words');
+  // Pins: a native modal takes Escape for itself: nothing that the page laid over the surface closes with it.
+  test('closes Enlarge alone, with the session and a comment box open', async (t) => {
+    const { page } = await start(t, { notes: notes(), flow: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store' } } }, { init: (p) => p.route(/focus=/, (route) => route.fulfill({ contentType: 'text/html', body: 'the session' })) });
+    await aim(page, 'Alpha words.'); await field(page).fill('words'); await button(page, 'Session').click(); const session = page.locator('aside.dialog'); await session.waitFor();
+    await button(page, 'Enlarge').click(); const large = page.locator('dialog[open]'); await large.waitFor();
+    await page.keyboard.press('Escape'); await large.waitFor({ state: 'detached' }); await sleep(50); assert.deepEqual([await session.count(), await field(page).inputValue()], [1, 'words']);
   });
 
   // Pins: typed text does not go by an Escape that was meant for another field or popup.
@@ -184,6 +212,13 @@ test('by touch a press just outside a button still hits it', async (t) => {
     const b = e.getBoundingClientRect(); const x = b.x + b.width / 2; const y = b.y + b.height / 2;
     return [[b.left - 3, y], [b.right + 3, y], [x, b.top - 3.5], [x, b.bottom + 3.5]].filter(([px, py]) => document.elementFromPoint(px, py)?.closest('button') !== e);
   }), [], await l.innerText());
+});
+
+// Pins: ending Point does not move typing from another field to the comment box.
+test('ending Point leaves the focus in the field that has it', async (t) => {
+  const { page } = await start(t); await aim(page, 'Alpha words.'); await field(page).fill('words'); await button(page, 'Point').click(); await page.box.click(); await page.keyboard.type('one');
+  await page.keyboard.press('Escape'); await until('Point off', async () => await button(page, 'Point').getAttribute('aria-pressed') === 'false'); await sleep(50); await page.keyboard.type(' two');
+  assert.deepEqual([await page.box.inputValue(), await field(page).inputValue()], ['one two', 'words']);
 });
 
 // Pins: while a send is on its way the button says so and takes no press; after a refusal it is Send again.

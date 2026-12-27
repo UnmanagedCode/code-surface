@@ -6,7 +6,7 @@ import { isPlan, pending } from './open.js';
 import { problemLine } from './updates.js';
 import { placeIn } from './workshop/positions.js';
 
-export const MARKER = '[Surface app: automatic message, not from the user]';
+export const MARKER = 'Automatic message from Code Surface, not from the user.';
 
 /** `graceMs`: how long after a turn's end it is judged. `session(sid)`: the row of a live session, read afresh. */
 export function createReminders({ store, link, cc, cacheDir, graceMs = 800, tracked, update, tell, locked, open, session }) {

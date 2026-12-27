@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { chromium } from 'playwright';
 import { turn } from './fake.mjs';
+import { sent } from '../tests/sent.mjs';
 import { bars, block } from './samples.mjs';
 import { MARKER } from '../src/reminders.js';
 import { bootScratch, frameOf, sleep, until } from './scratch.mjs';
@@ -45,7 +46,7 @@ const mark = () => cc.received().length;
 /** A conductor with a surface, which has the strip and the bar unless `bare`. `does`: words in a prompt → the update the session makes in the turn it starts. */
 async function session(name, turns, { mode, does = {}, row, first = {}, bare = false } = {}) {
   const sid = await cc.sidOf(row ?? await cc.conductor(turns, { mode }));
-  if (name) await update(sid, { surface: name, title: name, ...first, items: { ...(bare ? {} : bars), ...first.items } });
+  if (name) await update(sid, { surface: name, title: name, ...first, layout: { ...(bare ? {} : bars), ...first.layout } });
   acts.push(...Object.entries(does).map(([on, input]) => ({ on, sid, input })));
   return sid;
 }
@@ -104,8 +105,8 @@ step("the components of @surface/ui are cc's; only the button differs, whose lon
 
 step('a plan-mode conductor: the plan is drawn, sent back, planned again and approved', async () => {
   const sid = await session('plan-demo', [
-    turn('START', [{ plan: `Full reasoning.\n\n${block({ items: { plan: planItem('Add the schema') } })}` }]),
-    turn("I'd like to revise", [{ plan: `Second try.\n\n${block({ items: { plan: planItem('Add the schema and a test') } })}` }]),
+    turn('START', [{ plan: `Full reasoning.\n\n${block(sent({ plan: planItem('Add the schema') }))}` }]),
+    turn("I'd like to revise", [{ plan: `Second try.\n\n${block(sent({ plan: planItem('Add the schema and a test') }))}` }]),
     slow('I approve the plan', ['Started.']),
   ], { mode: 'plan', does: { 'I approve the plan': QUIET } });
   const f = await open('plan-demo');
@@ -128,7 +129,7 @@ step('a plan-mode conductor: the plan is drawn, sent back, planned again and app
 });
 
 step('a plan overtaken by a chat message cannot be approved from a page that still shows the button', async () => {
-  const sid = await session('stale-demo', [turn('START', [{ plan: block({ items: { plan: planItem('Do it') } }) }]), slow('hold on', ['ok'])], { mode: 'plan', does: { 'hold on': QUIET } });
+  const sid = await session('stale-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }]), slow('hold on', ['ok'])], { mode: 'plan', does: { 'hold on': QUIET } });
   const f = await open('stale-demo');
   await f.say('START');
   await f.getByRole('button', { name: 'Approve', exact: true }).waitFor();
@@ -146,7 +147,7 @@ step('a plan overtaken by a chat message cannot be approved from a page that sti
 step('an answer on the surface is paired by cc with its pending AskUserQuestion; without one it is plain text', async () => {
   const next = { ...store, data: { ...store.data, prompt: 'And for tests?' } };
   const sid = await session('ask-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.']), slow('My answer to', ['Noted.'])],
-    { does: { START: { items: { q: store } }, 'Answer to': { items: { q2: next } }, 'My answer to': QUIET } });
+    { does: { START: sent({ q: store }), 'Answer to': sent({ q2: next }), 'My answer to': QUIET } });
   const f = await open('ask-demo');
   await f.say('START');
   await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
@@ -169,9 +170,9 @@ step('an answer to another question leaves the pending one open; two tabs share 
   const tests = { ...store, data: { prompt: 'Which tests?', options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } };
   const sid = await session('mixed-demo', [
     slow('START', ['Which tests?']), slow('next', ['Two stores fit.', { ask: ASK }]), slow('My answer to "Which tests?"', ['Noted.']),
-    turn('My answer to "Which store?"', [{ plan: `Whole plan.\n\n${block({ items: { page: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: planItem('Add it').data }] } } } })}` }]),
+    turn('My answer to "Which store?"', [{ plan: `Whole plan.\n\n${block(sent({ page: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: planItem('Add it').data }] } } }))}` }]),
     slow('I approve the plan', ['Started.']),
-  ], { mode: 'plan', does: { START: { items: { tests } }, next: { items: { store } }, 'My answer to "Which tests?"': QUIET, 'I approve the plan': QUIET } });
+  ], { mode: 'plan', does: { START: sent({ tests }), next: sent({ store }), 'My answer to "Which tests?"': QUIET, 'I approve the plan': QUIET } });
   const f = await open('mixed-demo');
   await f.say('START'); await f.getByText('Which tests?').first().waitFor(); await idle(sid);
   await f.say('next'); await f.getByText('Which store?').first().waitFor();
@@ -202,7 +203,7 @@ step('an answer to another question leaves the pending one open; two tabs share 
 
 step('a question answered in chat stays open on the surface, and is then answered in plain words; one that no choice shows is reminded', async () => {
   const sid = await session('chat-demo', [slow('START', [{ ask: ASK }]), slow('Answer to', ['Good.']), slow('My answer', ['Noted.']), turn('ASK', [{ ask: ASK }]), slow(MARKER, ['Sorry.'])],
-    { does: { START: { items: { q: store } }, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
+    { does: { START: sent({ q: store }), 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
   const f = await open('chat-demo'); await f.say('START'); await until('the question', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
   await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the turn', () => inbox().at(-1).startsWith('Answer to')); await sleep(150); await idle(sid);
   let from = mark(); await f.getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
@@ -213,10 +214,10 @@ step('a question answered in chat stays open on the surface, and is then answere
 part = 2;
 step('a session that is resumed or rewound while the surface is open keeps its shown ask and is still heard', async () => {
   const asked = (name, input) => [['user', 'START'], ['assistant', [{ type: 'tool_use', id: `tu_${name}`, name, input }]], ['user', [{ type: 'tool_result', tool_use_id: `tu_${name}`, content: 'Delivered.' }]]];
-  for (const [name, kind, lines] of [['resume-plan', 'plan', asked('ExitPlanMode', { plan: block({ items: { plan: planItem('Add the schema') } }) })], ['resume-ask', 'question', asked('AskUserQuestion', { questions: ASK })]]) {
+  for (const [name, kind, lines] of [['resume-plan', 'plan', asked('ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], ['resume-ask', 'question', asked('AskUserQuestion', { questions: ASK })]]) {
     const sid = await session(name, null, { row: await cc.resumed(lines, [turn('wake-callback', ['Noted.'])]) });
     const f = await open(name);
-    if (kind === 'question') await update(sid, { items: { q: store } });
+    if (kind === 'question') await update(sid, sent({ q: store }));
     await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor(); await idle(sid);
     await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
     await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid }); await idle(sid);
@@ -235,7 +236,7 @@ step('a session that is resumed or rewound while the surface is open keeps its s
 });
 
 step('from the Apps menu to the list and a surface; finishing disables it, and reopening goes on with the same session', async () => {
-  const sid = await session('list-demo', [slow('hello', ['Hi.'])], { does: { hello: { items: { a: text('second') } } }, first: { title: 'From the list', items: { a: text('first') } } });
+  const sid = await session('list-demo', [slow('hello', ['Hi.'])], { does: { hello: sent({ a: text('second') }) }, first: { title: 'From the list', ...sent({ a: text('first') }) } });
   await show('');
   await page.getByRole('button', { name: 'Switch app' }).first().click();
   await page.locator('[data-app-id=code-surface]').click();
@@ -248,7 +249,7 @@ step('from the Apps menu to the list and a surface; finishing disables it, and r
   await f.getByRole('button', { name: 'Finish' }).click();
   await f.getByText('This surface is finished').waitFor();
   await until('the message box to go', async () => await f.getByLabel('Message to the conductor').count() === 0);
-  await assert.rejects(update(sid, { items: { a: text('late') } }), /finished/);
+  await assert.rejects(update(sid, sent({ a: text('late') })), /finished/);
   await f.getByRole('button', { name: 'Reopen' }).click();
   await f.getByLabel('Message to the conductor').waitFor();
   assert.equal(await f.getByLabel('Message to the conductor').inputValue(), 'hello', 'what was typed before Finish is still there');
@@ -256,10 +257,10 @@ step('from the Apps menu to the list and a surface; finishing disables it, and r
 });
 
 step('a page folded into the side rail goes on: what is sent meanwhile is there when it is unfolded, with the drafts', async () => {
-  const sid = await session('rail-demo', [], { first: { items: { a: text('before'), f: { kind: 'comment', data: { prompt: 'Why?' } } } } });
+  const sid = await session('rail-demo', [], { first: sent({ a: text('before'), f: { kind: 'comment', data: { prompt: 'Why?' } } }) });
   const f = await open('rail-demo'); await f.getByRole('textbox', { name: 'Why?', exact: true }).fill('because');
   await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300);
-  const said = await update(sid, { components: { Beat: "import { useEffect, useState } from 'react';\nexport default () => { const [n, set] = useState(0); useEffect(() => { requestAnimationFrame(() => set(1)); }, []); return <p>beat {n}</p>; };" }, items: { a: text('after'), d: { kind: 'diagram', data: { mermaid: 'flowchart LR; One-->Two' } }, b: { kind: 'beat' } } });
+  const said = await update(sid, { components: { Beat: "import { useEffect, useState } from 'react';\nexport default () => { const [n, set] = useState(0); useEffect(() => { requestAnimationFrame(() => set(1)); }, []); return <p>beat {n}</p>; };" }, ...sent({ a: text('after'), d: { kind: 'diagram', data: { mermaid: 'flowchart LR; One-->Two' } }, b: { kind: 'beat' } }) });
   await sleep(4000); assert.deepEqual((said.structured ?? said).problems, []); await shot('rail');
   await page.getByRole('button', { name: 'Expand plugin dock' }).click();
   await f.getByText('after').waitFor(); await f.getByText('beat 1').waitFor(); await f.locator('.diagram svg').waitFor();
@@ -271,7 +272,7 @@ step("a whole item in a worker's file, with fields that its kind does not know, 
   const dir = path.join(cc.root, 'work'); fs.mkdirSync(dir); execFileSync('git', ['init', '-q', dir]); await cc.api('POST', '/api/projects/external', { name: 'work', path: dir });
   const write = (title, more) => fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ kind: 'idea', data: { pitch: title, ...more } }));
   const sid = await session('extra-demo', []); const f = await open('extra-demo'); const problems = (v) => (v.structured ?? v).problems.join('\n');
-  console.log('   seen, before the file is there:', problems(await update(sid, { items: { i: { file: { project: 'work', path: 'plan.json' } } } }))); await f.getByText('Waiting for a file to be written').waitFor();
+  console.log('   seen, before the file is there:', problems(await update(sid, sent({ i: { file: { project: 'work', path: 'plan.json' } } })))); await f.getByText('Waiting for a file to be written').waitFor();
   write('First pitch', { owner: 'me', sections: [{ id: 'a', title: 'A', text: 'T', priority: 1 }] }); await f.getByText('First pitch').waitFor();
   assert.equal(problems(await update(sid, QUIET)), '');
   write('Second pitch', { owner: 'you' }); await f.getByText('Second pitch').waitFor();
@@ -282,7 +283,7 @@ step('after a restart of cc, the plan approved before it is not taken for the pl
   const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],
     ['user', [{ type: 'tool_result', tool_use_id: 'tu_plan', content: 'Delivered.' }]], ['user', 'I approve the plan. Please proceed with the implementation.'], ['assistant', [{ type: 'text', text: 'Started.' }]]],
   [slow('WRITE', ['Done.']), turn('QUIET', ['Done.']), slow(MARKER, ['Sorry.'])]);
-  const sid = await session('restart-demo', null, { row, does: { WRITE: { items: { q: store } }, [MARKER]: QUIET } }); const f = await open('restart-demo');
+  const sid = await session('restart-demo', null, { row, does: { WRITE: sent({ q: store }), [MARKER]: QUIET } }); const f = await open('restart-demo');
   const { events } = await cc.api('GET', `/api/instances/${row.id}/events`);
   assert.ok(events.some((e) => e.kind === 'plan_request') && events.some((e) => e.subtype === 'history_replayed') && !events.some((e) => e.kind === 'turn_end'), 'the replayed history has the plan, the mark and no turn end');
   const from = mark();
@@ -299,13 +300,13 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   const before = [['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]], ['user', 'START']];
   const turns = [slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.']), slow('My answer', ['Good.']), turn('✅', ['Back.']), slow(MARKER, ['Sorry.'])];
   const quiet = { 'I approve the plan': QUIET, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET };
-  const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block({ items: { plan: planItem('Add the schema') } }) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
+  const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
     question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByLabel('Files'), sent: /^Answer to "Which store\?": "Files"$/ } };
   const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
   const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
   for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
     const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines, turns), does: quiet });
-    let f = await open(name); if (what === 'question') await update(sid, { items: { q: store } });
+    let f = await open(name); if (what === 'question') await update(sid, sent({ q: store }));
     await until(`the ${what} to be open`, () => c.button(f).isEnabled());
     if (how === 'restarted') await cc.restart();
     if (how === 'resumed') { await stop(sid); await f.getByText('The conductor session of this surface is not running').waitFor(); await resume(sid); }
@@ -326,11 +327,11 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
 });
 
 step('a worker that calls a tool is refused, and the surface does not change', async () => {
-  const boss = await session('boss-demo', [turn('', ['ok'])], { first: { items: { a: text('mine') } } });
+  const boss = await session('boss-demo', [turn('', ['ok'])], { first: sent({ a: text('mine') }) });
   const spawned = await (await fetch(`${cc.url}/mcp/${boss}/tools/spawn_instance`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: 'code-surface', playbook: 'freeform', stage: 'freeform' }) })).json();
   const worker = await until('the worker', async () => (await cc.api('GET', '/api/instances')).find((r) => r.conducted && r.sessionId), 8000).catch(() => { throw new Error(JSON.stringify(spawned)); });
-  for (const [tool, input] of [['update_surface', { surface: 'boss-demo', items: { a: text('theirs') } }], ['read_surface', { surface: 'boss-demo' }], ['search_library', {}], ['propose_save', { type: 'component', name: 'X', description: 'x' }]]) await assert.rejects(cc.tool(worker.sessionId, tool, input), (e) => { if (tool === 'update_surface') console.log('   seen:', e.message); return /conductor-only tool/.test(e.message); });
-  assert.match(JSON.stringify(await cc.tool(boss, 'read_surface', { items: ['a'] })), /mine/);
+  for (const [tool, input] of [['update_surface', { surface: 'boss-demo', ...sent({ a: text('theirs') }) }], ['read_surface', { surface: 'boss-demo' }], ['search_library', {}], ['propose_save', { type: 'component', name: 'X', description: 'x' }]]) await assert.rejects(cc.tool(worker.sessionId, tool, input), (e) => { if (tool === 'update_surface') console.log('   seen:', e.message); return /conductor-only tool/.test(e.message); });
+  assert.match(JSON.stringify(await cc.tool(boss, 'read_surface', { context: ['a'] })), /mine/);
 });
 
 step('a component that throws, and one that fails only on file data: the user goes on, and the conductor hears where', async () => {
@@ -341,7 +342,7 @@ step('a component that throws, and one that fails only on file data: the user go
   const send = (source) => update(sid, { components: { Rows: source } });
   const problems = (v) => (v.structured ?? v).problems.join('\n');
   const reminded = async (from, words) => { const x = await until('the message', () => inbox(from).find((m) => m.startsWith(MARKER))); assert.match(x, words); await sleep(300); await idle(sid); return x; };
-  assert.equal(problems(await update(sid, { items: { r: { kind: 'rows', files: { rows: { project: 'data', path: 'rows.json' } } }, q: store }, components: { Rows: body('') } })), '');
+  assert.equal(problems(await update(sid, { ...sent({ r: { kind: 'rows', data: { rows: { file: { project: 'data', path: 'rows.json' } } } }, q: store }), components: { Rows: body('') } })), '');
   await f.getByText('rows: one').waitFor();
   let from = mark(); await send(body("throw new Error('broken on purpose');")); await notice.waitFor(); console.log('   seen, throws:', await reminded(from, /Rows\.tsx:3.*broken on purpose/));
   await f.getByLabel('Files').click(); assert.ok(await f.getByLabel('Files').isChecked(), 'the neighbour works'); await shot('failed');
@@ -356,7 +357,7 @@ step('a component that throws, and one that fails only on file data: the user go
 });
 
 step('a choice is made, changed, noted and sent with the keyboard alone', async () => {
-  const sid = await session('keys-demo', [slow('My answer', ['Noted.'])], { does: { 'My answer': QUIET }, first: { items: { q: store, m: { kind: 'choice', data: { prompt: 'Which tests?', multi: true, options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } } } } });
+  const sid = await session('keys-demo', [slow('My answer', ['Noted.'])], { does: { 'My answer': QUIET }, first: sent({ q: store, m: { kind: 'choice', data: { prompt: 'Which tests?', multi: true, options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } } }) });
   const f = await open('keys-demo'); const focused = () => f.evaluate(() => { const e = document.activeElement; return e.closest('label')?.innerText.split('\n')[0] || e.getAttribute('aria-label') || e.innerText; });
   await f.getByRole('button', { name: 'Comment on q' }).focus();
   const seen = []; const key = async (k) => { await page.keyboard.press(k); seen.push(`${k}: ${await focused()}`); };
@@ -371,7 +372,7 @@ step('a choice is made, changed, noted and sent with the keyboard alone', async 
 });
 
 step("a worker's wake-up that ends without an update leaves a shown plan and a shown question pending, and both can be decided", async () => {
-  for (const [name, kind, first, does] of [['wake-plan', 'plan', turn('START', [{ plan: block({ items: { plan: planItem('Add the schema') } }) }]), {}], ['wake-question', 'question', slow('START', ['Two stores fit.', { ask: ASK }]), { START: { items: { q: store } } }]]) {
+  for (const [name, kind, first, does] of [['wake-plan', 'plan', turn('START', [{ plan: block(sent({ plan: planItem('Add the schema') })) }]), {}], ['wake-question', 'question', slow('START', ['Two stores fit.', { ask: ASK }]), { START: sent({ q: store }) }]]) {
     const sid = await session(name, [first, turn('wake-callback', ['Noted.']), slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.'])], { does: { ...does, 'I approve the plan': QUIET, 'Answer to': QUIET } });
     const f = await open(name);
     await f.say('START'); await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor();
@@ -391,7 +392,7 @@ step("a worker's wake-up that ends without an update leaves a shown plan and a s
 part = 4;
 step('a plan with a mistake is told when the page opens, and presented again it is approved; a silent turn after that is reminded', async () => {
   const wrong = planItem('Do it'); wrong.data.items[1].detail = 'x';
-  const sid = await session('first-plan', [turn('START', [{ plan: block({ items: { plan: wrong } }) }]), turn(MARKER, [{ plan: block({ items: { plan: planItem('Do it well') } }) }]), turn('I approve', ['Done.']), turn(MARKER, ['Sorry.'])], { mode: 'plan' });
+  const sid = await session('first-plan', [turn('START', [{ plan: block(sent({ plan: wrong })) }]), turn(MARKER, [{ plan: block(sent({ plan: planItem('Do it well') })) }]), turn('I approve', ['Done.']), turn(MARKER, ['Sorry.'])], { mode: 'plan' });
   let from = mark(); await chat(sid, 'START'); await until('the plan', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
   const f = await open('first-plan'); await until('the reason', () => inbox(from).some((x) => x.startsWith(MARKER) && /no field "detail"/.test(x))); console.log('   seen:', inbox(from).at(-1));
   await f.getByText('Do it well').first().waitFor(); await page.close(); from = mark();
@@ -400,7 +401,7 @@ step('a plan with a mistake is told when the page opens, and presented again it 
 });
 
 step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
-  await session('quiet-demo', [slow('HELLO', ['Hi.']), turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { HELLO: QUIET, 'from the dialog': { items: { c: compare, q: store } } } });
+  await session('quiet-demo', [slow('HELLO', ['Hi.']), turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { HELLO: QUIET, 'from the dialog': sent({ c: compare, q: store }) } });
   const f = await open('quiet-demo', { width: 390, height: 844 });
   await f.say('HELLO'); await until('the first turn', () => inbox().includes('HELLO')); await sleep(300); await until('it to end', async () => (await cc.api('GET', '/api/instances')).every((x) => x.status !== 'turn'));
   const from = mark();
@@ -440,7 +441,7 @@ step('a component with state, live data and another inside; a broken change leav
   const rows = path.join(cc.root, 'other/rows.json'); fs.writeFileSync(rows, JSON.stringify([{ id: 'a', n: 'first row' }]));
   const sid = await session('gauge-demo', []);
   const f = await open('gauge-demo');
-  const v = await update(sid, { items: { g: { kind: 'gauge', data: { value: 7 }, files: { rows: { project: 'other', path: 'rows.json' } } }, a: text('neighbour') }, components: { Gauge: gauge('at') } });
+  const v = await update(sid, { ...sent({ g: { kind: 'gauge', data: { value: 7, rows: { file: { project: 'other', path: 'rows.json' } } } }, a: text('neighbour') }), components: { Gauge: gauge('at') } });
   assert.deepEqual(v.structured?.problems ?? v.problems, []);
   await f.getByText('at 7 for sure').waitFor(); await f.getByText('first row').waitFor(); await shot('component');
   fs.writeFileSync(rows, JSON.stringify([{ id: 'a', n: 'second row' }])); await f.getByText('second row').waitFor();
@@ -451,7 +452,7 @@ step('a component with state, live data and another inside; a broken change leav
 });
 
 step('a component is offered, saved by the user, and used on a surface of another session', async () => {
-  const sid = await session('offer-demo', [], { first: { components: { Gauge: gauge('saved') }, items: { a: text('hello'), offers: { kind: 'save-offer' } } } });
+  const sid = await session('offer-demo', [], { first: { components: { Gauge: gauge('saved') }, ...sent({ a: text('hello'), offers: { kind: 'save-offer' } }) } });
   const f = await open('offer-demo');
   await cc.tool(sid, 'propose_save', { type: 'component', name: 'Gauge', description: 'A number that can be hidden' });
   await f.getByText('A component for all projects').waitFor(); await f.getByText('saved 5').waitFor(); await shot('proposal');
@@ -459,7 +460,7 @@ step('a component is offered, saved by the user, and used on a surface of anothe
   await f.getByRole('button', { name: 'Save', exact: true }).click();
   await until('the library', () => fs.existsSync(path.join(cc.dataDir, 'library/all/components/Gauge/1/entry.json')));
   assert.match(JSON.stringify(await update(sid, QUIET)), /user saved the component Gauge/);
-  await session('reuse-demo', [], { first: { template: 'shape-an-idea', items: { g: { kind: 'gauge', data: { value: 3, rows: [] } } } } });
+  await session('reuse-demo', [], { first: { template: 'shape-an-idea', ...sent({ g: { kind: 'gauge', data: { value: 3, rows: [] } } }) } });
   await (await open('reuse-demo')).getByText('saved 3 for sure').waitFor();
 });
 
@@ -469,7 +470,7 @@ step('a file on another System is shown with its source, and said to be unreacha
   // cc's reference provider, which can be made to fail.
   await cc.api('POST', '/api/settings/systems', { id: 'refbox', label: 'Reference box', launch: ['sh', '-c', `[ ! -e "${down}" ] && exec "${process.execPath}" "${path.join(cc.root, 'cc/src/systems/referenceProvider.ts')}"`] });
   const made = await cc.api('POST', '/api/projects/external', { name: 'far', path: far, system: 'refbox' }); assert.notEqual(made.ok, false, JSON.stringify(made));
-  const sid = await session('far-demo', [], { first: { items: { n: { kind: 'text', files: { text: { project: 'far', path: 'note.md' } } } } } });
+  const sid = await session('far-demo', [], { first: sent({ n: { kind: 'text', data: { text: { file: { project: 'far', path: 'note.md' } } } } }) });
   const f = await open('far-demo');
   await f.getByText('from afar').waitFor(); await f.getByText(/^From far on refbox, read/).waitFor(); await shot('remote');
   fs.writeFileSync(path.join(far, 'note.md'), 'changed afar'); await f.getByRole('button', { name: 'Refresh' }).click(); await f.getByText('changed afar').waitFor();
@@ -481,11 +482,11 @@ step('a file on another System is shown with its source, and said to be unreacha
 });
 
 step('the page comes back by itself, with its content, when the plugin restarts', async () => {
-  const sid = await session('back-demo', [], { first: { items: { a: text('before') } } });
+  const sid = await session('back-demo', [], { first: sent({ a: text('before') }) });
   const f = await open('back-demo'); await f.getByText('before').waitFor();
   await f.getByLabel('Message to the conductor').fill('half a sen');
   await cc.plugins('stop'); await cc.plugins('start');
-  await update(sid, { items: { a: text('after') } });
+  await update(sid, sent({ a: text('after') }));
   await f.getByText('after').waitFor({ timeout: 20000 });
   await until('it to be connected', async () => !(await f.getByText('Reconnecting…').count()));
   assert.equal(await f.getByLabel('Message to the conductor').inputValue(), 'half a sen');
@@ -502,7 +503,7 @@ const press = (value) => { enter({ label: data.question, value }); sendThis(); }
 return <div className="grid h-full place-content-center gap-3 p-6 text-center"><h1 className="text-xl font-semibold">{data.question}</h1>
   <Button disabled={off} onClick={() => press('Yes')}>Yes</Button><Button disabled={off} variant="outline" onClick={() => press('No')}>No</Button><SendStatus /></div>;
 }`;
-const alone = (question, once = true) => ({ bare: true, first: { items: { v: { kind: 'verdict', data: { question } } }, components: { Verdict: verdict(once) } } });
+const alone = (question, once = true) => ({ bare: true, first: { ...sent({ v: { kind: 'verdict', data: { question } } }), components: { Verdict: verdict(once) } } });
 /** Opens the surface as its link in the session's chat does: with that session selected in cc. */
 async function openFrom(sid, name, viewport) {
   await show(`#session=${sid}`, viewport); await page.locator('textarea').first().waitFor();
@@ -512,7 +513,7 @@ async function openFrom(sid, name, viewport) {
 step('a surface of two buttons only: a press reaches the conductor once and alone, and its update replaces the surface', async () => {
   for (const [size, viewport] of SIZES) {
     const name = `buttons-${size}`; const question = `Ship it from the ${size}?`;
-    await session(name, [slow(question, ['Shipping.'])], { does: { [question]: { items: { v: null, done: text('It is on its way.') } } }, ...alone(question) });
+    await session(name, [slow(question, ['Shipping.'])], { does: { [question]: sent({ v: null, done: text('It is on its way.') }) }, ...alone(question) });
     const f = await open(name, viewport, true); await f.getByRole('button', { name: 'Yes', exact: true }).waitFor(); await shot(`buttons-${size}`);
     assert.deepEqual(await f.evaluate(() => { const b = document.querySelector('main .grid').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }), await f.evaluate(() => [0, 0, innerWidth, innerHeight]), 'it has the whole frame');
     const from = mark(); await f.getByRole('button', { name: 'Yes', exact: true }).click();
@@ -538,7 +539,7 @@ step('two quick presses into a running turn both arrive, in order and once', asy
 step("a surface whose own bar breaks: the notice shows, and cc's own bar leads to a chat in which a message arrives", async () => {
   for (const [size, viewport] of SIZES) {
     const name = `broken-bar-${size}`; const words = `fix your bar on the ${size}`;
-    const sid = await session(name, [slow(MARKER, ['Sorry.']), slow(words, ['Yes.'])], { does: { [MARKER]: QUIET, [words]: QUIET }, bare: true, first: { items: { a: text('The plan is ready.'), mine: { kind: 'mine' } },
+    const sid = await session(name, [slow(MARKER, ['Sorry.']), slow(words, ['Yes.'])], { does: { [MARKER]: QUIET, [words]: QUIET }, bare: true, first: { ...sent({ a: text('The plan is ready.'), mine: { kind: 'mine' } }),
       components: { Mine: "import { useEffect } from 'react';\nexport default () => { useEffect(() => { throw new Error('bar broken on purpose'); }, []); return <footer>my bar</footer>; };" } } });
     const f = await openFrom(sid, name, viewport);
     await f.getByText("This part doesn't work right now. The conductor has been told.").waitFor(); assert.ok(await f.getByText('The plan is ready.').isVisible());
@@ -552,7 +553,7 @@ step("a surface whose own bar breaks: the notice shows, and cc's own bar leads t
 
 step('a surface finished without a strip is reopened from the list, and goes on', async () => {
   for (const [size, viewport] of SIZES) {
-    const name = `stripless-${size}`; const sid = await session(name, [slow('Go on', ['Good.'])], { does: { 'Go on': { items: { v: null, a: text('and it went on') } } }, ...alone('Go on now?') });
+    const name = `stripless-${size}`; const sid = await session(name, [slow('Go on', ['Good.'])], { does: { 'Go on': sent({ v: null, a: text('and it went on') }) }, ...alone('Go on now?') });
     const f = await openFrom(sid, name, viewport); await f.getByRole('button', { name: 'Yes', exact: true }).waitFor(); await update(sid, { finished: true });
     await until('its buttons to be off', () => f.getByRole('button', { name: 'Yes', exact: true }).isDisabled());
     // On a desktop cc offers Collapse here; its app switcher leaves the page on both.
@@ -570,9 +571,9 @@ const count = async (f, words) => Number((await f.getByRole('button', { name: wo
 const long = text(Array(30).fill('A line that stays.').join('\n\n'));
 step('three items changed while the page was closed are counted when it opens, and the taps reach them', async () => {
   for (const [size, viewport] of SIZES) {
-    const name = `changed-${size}`; const sid = await session(name, [], { first: { items: { a: text('one'), f1: long, b: text('two'), f2: long, c: text('three') } } });
+    const name = `changed-${size}`; const sid = await session(name, [], { first: sent({ a: text('one'), f1: long, b: text('two'), f2: long, c: text('three') }) });
     const f = await open(name, viewport); await f.getByText('three').waitFor(); await sleep(300); assert.equal(await f.locator('.mark, .count').count(), 0, 'a first visit marks nothing');
-    await f.goto('about:blank'); await update(sid, { items: { a: text('one now'), b: text('two now') } }); await update(sid, { items: { c: text('three now') } });
+    await f.goto('about:blank'); await update(sid, sent({ a: text('one now'), b: text('two now') })); await update(sid, sent({ c: text('three now') }));
     await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const g = await ready(await frameOf(page)); await until('the count', async () => await count(g, /changed\. Go/) === 3); await shot(`changed-${size}`);
     for (const [words, left] of [['one now', 2], ['two now', 1], ['three now', 0]]) {
       await g.getByRole('button', { name: /changed\. Go/ }).click(); await until(`${words} to be in view`, () => g.getByText(words).evaluate((e) => { const b = e.getBoundingClientRect(); const m = document.querySelector('main').getBoundingClientRect(); return b.top >= m.top && b.bottom <= m.bottom; }));
@@ -583,7 +584,7 @@ step('three items changed while the page was closed are counted when it opens, a
 
 step('a question of cc waits on the surface and in the list; one tap and Send answer it', async () => {
   for (const [size, viewport] of SIZES) {
-    const name = `waits-${size}`; const sid = await session(name, [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { does: { START: { items: { q: store } }, 'Answer to': QUIET }, first: { items: { a: long } } });
+    const name = `waits-${size}`; const sid = await session(name, [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { does: { START: sent({ q: store }), 'Answer to': QUIET }, first: sent({ a: long }) });
     const f = await open(name, viewport); await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
     const waits = async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name).waits;
     await until('the count', async () => await count(f, /waiting on you/) === 1); await until('the list to agree', waits); await f.getByRole('button', { name: /waiting on you/ }).click(); await sleep(700); await shot(`waits-${size}`);
@@ -593,8 +594,8 @@ step('a question of cc waits on the surface and in the list; one tap and Send an
 });
 
 step('an update that arrives while the page is folded into the side rail is still counted when it is unfolded', async () => {
-  const sid = await session('rail-marks', [], { first: { items: { a: text('before') } } }); const f = await open('rail-marks'); await f.getByText('before').waitFor(); await sleep(300);
-  await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300); await update(sid, { items: { a: text('after') } });
+  const sid = await session('rail-marks', [], { first: sent({ a: text('before') }) }); const f = await open('rail-marks'); await f.getByText('before').waitFor(); await sleep(300);
+  await page.getByRole('button', { name: 'Collapse plugin dock' }).click(); await page.locator('[data-dock-rail]').waitFor(); await sleep(300); await update(sid, sent({ a: text('after') }));
   for (let i = 0; i < 12; i++) { await page.mouse.move(500 + 9 * i, 300); await sleep(200); }
   await page.getByRole('button', { name: 'Expand plugin dock' }).click(); await f.getByText('after').waitFor(); assert.equal(await count(f, /changed\. Go/), 1);
   let x = 600; await until('it to be seen', async () => { x += 4; await page.mouse.move(x, 400); return await count(f, /changed\. Go/) === 0; }); assert.equal(await f.locator('.item[data-ref=a] > .mark').innerText(), 'Changed');
@@ -603,7 +604,7 @@ step('an update that arrives while the page is folded into the side rail is stil
 step('a card moved on a board and a filled form field arrive in one message; a pick whose option the conductor removed is not in it', async () => {
   const board = { kind: 'board', data: { lanes: [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }], cards: [{ id: 'login', title: 'Fix the login', lane: 'todo' }] } };
   const form = (options) => ({ kind: 'form', data: { fields: [{ id: 'owner', label: 'Owner', type: 'text' }, { id: 'store', label: 'Store', type: 'pick', options }] } });
-  const sid = await session('board-form', [slow('Fix the login', ['Noted.'])], { does: { 'Fix the login': QUIET }, first: { items: { board, form: form(['SQLite', 'Files']) } } });
+  const sid = await session('board-form', [slow('Fix the login', ['Noted.'])], { does: { 'Fix the login': QUIET }, first: sent({ board, form: form(['SQLite', 'Files']) }) });
   const f = await open('board-form');
   const lane = f.getByRole('combobox', { name: 'Lane of Fix the login' }); const picked = f.getByRole('combobox', { name: 'Store', exact: true });
   const send = f.getByRole('button', { name: 'Send', exact: true });
@@ -611,7 +612,7 @@ step('a card moved on a board and a filled form field arrive in one message; a p
   await f.getByRole('textbox', { name: 'Owner', exact: true }).fill('Ann');
   await picked.selectOption('Files');
   await f.getByRole('button', { name: '3 to send' }).waitFor();
-  await update(sid, { items: { form: form(['SQLite']) } });
+  await update(sid, sent({ form: form(['SQLite']) }));
   await f.getByText('“Files” is no longer an option, so it is not sent.').waitFor(); await shot('board-form');
   const from = mark();
   await send.click();

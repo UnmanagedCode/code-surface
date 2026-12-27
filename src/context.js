@@ -112,11 +112,11 @@ export function change(context, sources, asked, contentOf = () => null) {
   const problems = []; const touched = []; const bad = (path, message) => { problems.push({ at: path, message }); };
   for (const [field, is] of Object.entries(SHAPES)) if (asked[field] !== undefined && !(field === 'remove' ? Array.isArray(asked[field]) : isObject(asked[field]))) bad(field, `"${field}" must be ${is}`);
   if (problems.length) return { context, sources, touched, problems };
-  /** The steps of each path in a field, without those that name nothing to write. */
-  const targets = (paths) => {
+  /** The steps of each path in a field, without those that name nothing to write. `nested`: one may lie in another. */
+  const targets = (paths, nested = false) => {
     const all = [];
     for (const given of paths) {
-      const steps = stepsOf(given); const path = steps?.join('/'); const other = all.find((o) => steps && (lies(o.path, path) || lies(path, o.path)));
+      const steps = stepsOf(given); const path = steps?.join('/'); const other = nested ? undefined : all.find((o) => steps && (lies(o.path, path) || lies(path, o.path)));
       if (!steps) bad(typeof given === 'string' ? given : JSON.stringify(given), 'This is not a path: write keys and ids with "/" between them, such as "board/cards/c12".');
       else if (!steps.length) bad(given, 'This is the whole context: name a piece of it.');
       else if (!ID_RE.test(steps[0])) bad(given, 'A name at the top of the context starts with a letter, digit or _ and holds only letters, digits and . _ : -');
@@ -160,7 +160,7 @@ export function change(context, sources, asked, contentOf = () => null) {
     ({ context } = next); sources[path] = { file: structuredClone(file), ...(content ? { hash: content.hash } : same && old.hash && at(context, steps) !== undefined ? { hash: old.hash } : {}) }; wrote(path);
   }
 
-  for (const { given, path, steps } of targets(Object.keys(asked.list_order ?? {}))) {
+  for (const { given, path, steps } of targets(Object.keys(asked.list_order ?? {}), true)) {
     const ids = asked.list_order[given]; const { problem } = holderOf(context, steps); const list = at(context, steps);
     const over = Object.keys(sources).some((s) => lies(path, s)) ? filledBy(sources, path) : null;
     if (over || problem) { bad(path, over ?? problem); continue; }

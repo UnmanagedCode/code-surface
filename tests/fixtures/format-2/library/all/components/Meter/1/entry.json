@@ -1,6 +1,9 @@
 {
-  "savedAt": 1798214221531,
+  "savedAt": 1798411230549,
   "description": "Measures",
+  "components": [
+    "Meter"
+  ],
   "example": {
     "value": 3,
     "marks": [
@@ -9,8 +12,5 @@
         "label": "Low"
       }
     ]
-  },
-  "components": [
-    "Meter"
-  ]
+  }
 }

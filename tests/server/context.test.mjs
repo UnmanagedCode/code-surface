@@ -34,6 +34,8 @@ test('what is set is a copy: the same value at two paths gives entries with a pa
 test('the order of a list: those named come first, the rest follows as it stood', () => {
   assert.deepEqual(after({ list_order: { 'board/cards': ['c2'] } }).context.board.cards.map((c) => c.id), ['c2', 'c1']);
   assert.deepEqual(after({ set: { 'board/cards/c3': {} }, list_order: { 'board/cards': ['c3', 'c1'] } }).context.board.cards.map((c) => c.id), ['c3', 'c1', 'c2']);
+  const nested = change({ groups: [{ id: 'a', cards: [{ id: '1' }, { id: '2' }] }, { id: 'b' }] }, {}, { list_order: { groups: ['b'], 'groups/a/cards': ['2'] } });
+  assert.deepEqual([nested.problems, nested.context], [[], { groups: [{ id: 'b' }, { id: 'a', cards: [{ id: '2' }, { id: '1' }] }] }], 'a list and one in it');
 });
 
 test('a key with "/" in it may stand in the data, and what is in it has no path', () => {

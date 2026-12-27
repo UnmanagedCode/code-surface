@@ -10,7 +10,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 |---|---|---|
 | Type in the message box, then **Send**, the round arrow (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message. While it is on its way the arrow is a turning circle and takes no press | `message-bar` |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet | the question, table or field; a comment button is on every card |
-| Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor sends the item again or the value itself changes in the data | one that takes values, such as `form` |
+| Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor writes that entry again or the value itself changes in the data. What it changes beside it leaves it standing | one that takes values, such as `form` |
 | **Point**, the target icon, then tap anything | A comment on that element, written in a box above the message bar. Press **Point** again or Escape to stop pointing. A solid outline shows what the tap names, a dashed one the part that the comment goes to: under the mouse before you tap; on a phone once you have tapped, while the comment box is open. If the conductor updates the item meanwhile, the solid one goes. An icon, a picture or a shape in a drawing can be named too, and so can a button that is switched off | `message-bar` |
 | **Add**, or **Update** for a comment that was there, in the comment box | Closes the box and keeps the words as a comment to send. **Add** takes no press without words; emptying an existing comment makes it **Remove**, which drops it | `message-bar` |
 | The cross of the comment box, or Escape in it | Cancels: a new comment is dropped, an existing one has its earlier words again | `message-bar` |
@@ -20,7 +20,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
 | Tap **N waiting on you** or **N changed** | Shows the next one, and after the last the first ([marks](#what-waits-and-what-changed)) | `top-strip` |
-| **Refresh** under an item from another System | Reads its files now | any with a card |
+| **Refresh** under an item with a file from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. Nothing that you had not sent shows then: a value is as you sent it last, or as the conductor gave it. All of it is there again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
 - On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone. The pill beside **Send** is its number alone.
@@ -55,7 +55,10 @@ A surface is empty until the conductor puts something on it, and shows only that
 - A comment on a line of code that you have not sent goes along with its line when others are added or removed above it. If the line changed, went, has other lines on both sides, or cannot be told apart from another one, the comment stands at no line: it is in **N to send**, and goes out with the text of its line.
 - What you typed always goes out. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
 - A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
-- A finished surface shows files as long as they exist: once one is gone, a restart of the plugin leaves a note in its place.
+- An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
+- The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.
+- Where data is still to come, "Waiting for content." or "Waiting for a file to be written." stands in its place, and gives way to it. On a finished surface it reads "This was never filled in."
+- What comes from a file changes on the page soon after the file does. If the file is gone or cannot be used, its last good content stays, also on a finished surface and after a restart.
 - A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.
 - While the plugin cannot be reached, the page and the list keep what they show, say so, and go on by themselves afterwards.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, a notice with a link to the session appears.
@@ -63,7 +66,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 ## Library
 
-- **Templates** that come with it: the directories in [library/templates](../library/templates).
+- **Templates** that come with it: the directories in [library/templates](../library/templates). A template is a layout with example data and a guide.
 - **Kinds** that come with it: the components in [frontend/src/components](../frontend/src/components); `search_library` shows each with an example.
 - **Ready-made components**: the directories in [library/components](../library/components). Each is a kind, or parts to import, written as an agent writes one; `search_library` shows its source too, and an agent's own version under the same name takes its place. How to add one: [docs/architecture.md](architecture.md#ready-made-components).
 - **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](../frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`, `message-bar` and `top-strip`.

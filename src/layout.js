@@ -67,7 +67,7 @@ export function resolve(name, node, { context, sources }) {
     const scope = entry ?? single ?? around;
     const binds = new Set(); const missing = [];
     const read = (steps) => { const path = pathOf(steps); binds.add(path); const v = at(context, steps); if (v === undefined) missing.push(path); return v; };
-        /** The entries of a list, each with the steps to it; undefined when it is not there or no such list. */
+    /** The entries of a list, each with the steps to it; undefined when it is not there or no such list. */
     const listAt = (steps) => {
       const v = read(steps);
       if (v === undefined) return undefined;

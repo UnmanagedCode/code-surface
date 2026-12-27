@@ -1,0 +1,115 @@
+{
+  "title": "From format 2",
+  "session": "sess1",
+  "project": null,
+  "template": null,
+  "at": 1798411230593,
+  "order": [
+    "a",
+    "q",
+    "m",
+    "p"
+  ],
+  "components": {
+    "Meter": "717f4bb83899"
+  },
+  "layout": {
+    "a": {
+      "node": {
+        "kind": "text",
+        "bind": "a"
+      },
+      "at": 1798411230239,
+      "components": {}
+    },
+    "q": {
+      "node": {
+        "kind": "choice",
+        "bind": "q"
+      },
+      "at": 1798411230239,
+      "components": {}
+    },
+    "m": {
+      "node": {
+        "kind": "meter",
+        "title": "Load",
+        "bind": "load",
+        "parts": [
+          {
+            "id": "p",
+            "kind": "text",
+            "bind": "note"
+          }
+        ]
+      },
+      "at": 1798411230482,
+      "needs_you": [
+        "a"
+      ],
+      "askedAt": 1798411230482,
+      "components": {
+        "Meter": "717f4bb83899"
+      }
+    },
+    "p": {
+      "node": {
+        "kind": "plan",
+        "title": "The plan",
+        "bind": "p"
+      },
+      "at": 1798411230593,
+      "components": {}
+    }
+  },
+  "context": {
+    "a": {
+      "text": "kept text"
+    },
+    "q": {
+      "prompt": "Which store?",
+      "options": [
+        {
+          "id": "sqlite",
+          "label": "SQLite"
+        },
+        {
+          "id": "files",
+          "label": "Files"
+        }
+      ]
+    },
+    "load": {
+      "value": 7,
+      "marks": [
+        {
+          "id": "a",
+          "label": "Low mark"
+        }
+      ],
+      "note": {
+        "text": "a part"
+      }
+    },
+    "p": {
+      "items": [
+        {
+          "id": "one",
+          "title": "Step one",
+          "verified": true
+        },
+        {
+          "id": "two",
+          "title": "Step two"
+        }
+      ]
+    }
+  },
+  "sources": {},
+  "written": {
+    "a": 1798411230239,
+    "q": 1798411230239,
+    "load": 1798411230482,
+    "p": 1798411230593
+  }
+}

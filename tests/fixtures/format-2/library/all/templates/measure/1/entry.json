@@ -1,0 +1,23 @@
+{
+  "savedAt": 1798411230571,
+  "description": "Measures",
+  "components": [
+    "Meter"
+  ],
+  "layout": {
+    "m": {
+      "kind": "meter",
+      "bind": "m"
+    }
+  },
+  "context": {
+    "m": {
+      "value": 1,
+      "marks": []
+    }
+  },
+  "order": [
+    "m"
+  ],
+  "guide": "Ask what to measure."
+}

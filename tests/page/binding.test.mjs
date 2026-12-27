@@ -71,6 +71,6 @@ test('on a finished surface what never got its data says so', async (t) => {
 
 test('a plan whose layout stands already is approved after a block that sets one step', async (t) => {
   const { data, ...node } = plan(); const { r, page } = await start(t, { p: { ...node, bind: 'plan' } }, { plan: data }); assert.ok(await page.getByRole('button', { name: 'Approve' }).isDisabled());
-  await r.cc.turn(() => r.cc.plan('Go on\n```surface\n{"set":{"plan/items/two/title":"Another step"}}\n```\n')); await settle(); await page.getByText('Another step').waitFor();
+  await r.cc.turn(() => r.cc.plan('Go on\n```surface\n{"set":{"plan/items/two/title":"Another step"}}\n```\n')); await settle(); await page.getByText('Another step').first().waitFor();
   await page.getByRole('button', { name: 'Approve' }).click(); await until('the approval', () => r.cc.prompts().some((x) => x.startsWith('I approve')));
 });

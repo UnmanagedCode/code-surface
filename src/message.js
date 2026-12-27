@@ -36,13 +36,15 @@ export function ccAnswer(questions, answers) {
 
 const name = (d) => squash(d.label, d.ref);
 const mark = (d) => (d.changed ? ' [written about an earlier version of it]' : '');
+/** What a comment is on: an element, or something in it, by its words and, where these are not enough, which one it is. */
+const on = (c) => (c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${name(c)}` : `"${name(c)}"`);
 /** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`, with `of` the title around it. */
 export function plainParts({ text, answers, comments, ticks, fields }) {
   const tables = Map.groupBy(ticks, (t) => t.ref.slice(0, t.ref.lastIndexOf('/')));
   return [
     text,
     answers.map((a) => `My answer to "${squash(a.prompt)}" (${a.ref}): ${a.labels.length ? a.labels.map((l) => squash(l)).join(', ') + (a.words ? `. Note: ${a.words}` : '') : `(own answer) ${a.words}`}`).join('\n'),
-    comments.map((c) => `On ${c.quote ? `"${squash(c.quote)}" in ${name(c)}` : `"${name(c)}"`} (${c.ref})${mark(c)}: ${c.text}`).join('\n'),
+    comments.map((c) => `On ${on(c)} (${c.ref})${mark(c)}: ${c.text}`).join('\n'),
     [...tables].map(([ref, rows]) => `Ticked in "${squash(rows[0].of, ref)}" (${ref}): ${rows.map(name).join(', ')}`).join('\n'),
     fields.map((f) => `"${name(f)}" (${f.ref})${mark(f)}: ${f.value}`).join('\n'),
   ].filter(Boolean).join('\n\n');

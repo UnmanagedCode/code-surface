@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { components, deliveries, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
+import { components, deliveries, guide, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
 import { bootScratch, frameOf, until } from './scratch.mjs';
 import { componentOf, kindOf } from '../shared/names.js';
 
@@ -79,6 +79,16 @@ try {
         await f.getByText('In the app', { exact: true }).click(); await l.page.waitForTimeout(150); await take('3-picked');
         await visit(l, 'deliveries'); await take('4-own-look'); await l.page.context().close();
       }));
+      // What a tap names in Point mode: under the mouse, and on a phone after the tap.
+      const sid6 = await conductor([turn('', ['Noted.'])]); await cc.tool(sid6, 'update_surface', { surface: 'guide', title: 'The guide', ...guide });
+      for (const { scheme, size, viewport } of looks) {
+        const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'guide'); const line = f.getByText('Shuffle the discards.');
+        for (const [name, at] of [['line', line], ['icon', f.locator('button', { has: line }).locator('svg')]]) {
+          await f.getByRole('button', { name: 'Point', exact: true }).click(); await (size === 'phone' ? at.tap() : at.hover()); await l.page.waitForTimeout(200); await l.page.screenshot({ path: path.join(shots, `${size}-${scheme}-point-${name}.png`) });
+          if (size === 'desktop') await at.click(); await f.getByRole('button', { name: 'Done' }).click();
+        }
+        await l.page.context().close();
+      }
       // Every component that comes with the plugin, one picture each.
       for (const { scheme, size, viewport } of looks) {
         const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'components');

@@ -1,7 +1,7 @@
 // What acts on the whole surface: sending what is queued, deciding a plan, finishing, and opening the session.
 import { post } from './api';
 import * as drafts from './drafts';
-import { isOld, pending, usePending } from './entries';
+import { calledOf, isOld, pending, usePending } from './entries';
 import { itemOf, placed } from '../../../shared/names.js';
 import { sentValues } from './values';
 import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
@@ -41,7 +41,7 @@ export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string }
   return [
     ...(p.text.trim() ? [entry('text', { key: '', rev: p.textRev, ref: '' }, 'Message', p.text)] : []),
     ...p.answers.map((a) => entry('answers', a, a.label ?? a.ref, (a.labels ?? a.picks).join(', '))),
-    ...p.comments.map((c) => entry('comments', c, c.quote ? `“${c.quote}”` : at(c).label, c.text)),
+    ...p.comments.map((c) => entry('comments', c, calledOf(c) ?? at(c).label, c.text)),
     ...p.ticks.map((t) => entry('ticks', t, t.label ?? t.ref, 'Ticked')),
     ...p.fields.map((f) => entry('fields', f, f.label ?? f.ref, String(f.value))),
   ];

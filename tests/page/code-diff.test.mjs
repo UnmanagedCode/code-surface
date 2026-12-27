@@ -145,6 +145,9 @@ test('a line that waits on the user says so, also in an unchanged stretch, until
   // Point quotes the code without the words of the mark; a tap on the mark is about the line.
   const point = (to) => page.getByRole('button', { name: 'Point', exact: true }).click().then(to); await point(() => row(3).getByText('L3', { exact: true }).click()); await page.keyboard.type('a'); await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], 'On "L3" in a.txt, line 3: L3 (x/n3): a');
   await r.put({ x: { ...x, needs_you: ['n5'] } }); await waits(5).waitFor(); const b = await waits(5).boundingBox(); await point(() => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)); await page.keyboard.type('b'); await page.send(); await sent(r, 3); assert.equal(r.cc.prompts()[2], 'On "a.txt, line 5: l5" (x/n5): b');
+  // What Point made on something in a line, here the empty column of its sign, is not the comment of the line.
+  await point(() => row(5).locator('[data-line] + span').click()); await page.keyboard.type('c'); await page.getByRole('button', { name: 'Done' }).click(); await page.getByRole('button', { name: '1 to send' }).waitFor();
+  assert.equal(await page.getByPlaceholder('Comment on this line').count(), 0); assert.equal(await number(page, 'a.txt, line 5: l5').getAttribute('aria-expanded'), 'false');
 });
 
 test('the way that the description writes a line for `needs_you` is its address', async (t) => {

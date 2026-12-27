@@ -12,7 +12,7 @@ import { getState, subscribe as watchPage, useStable, useSurface, type Keys } fr
 export type Shown = { keys: Keys; entries: Keys };
 const NONE: Shown = { keys: {}, entries: {} };
 /** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then.
- *  `holds`: for a comment at a position, what stood there (`Position`), empty if that could not be told apart. `option`: for a value, that it was picked from a list; `about` names what was picked too, if that is an entry. */
+ *  `holds`: for a comment at a position, what stood there (`Position`), empty if that could not be told apart. `quote`, `spot`: for a comment that Point made on something in the element, its words and which one it is (`spotOf`, spot.ts). `option`: for a value, that it was picked from a list; `about` names what was picked too, if that is an entry. */
 export type Draft = { ref: string; seen?: string; about?: Keys; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
 const isSame = (d: Draft, { keys }: Shown) => !d.seen || d.seen === keyAt(keys, d.ref);
@@ -136,23 +136,25 @@ export function useOldTicks(table: string): (Draft & { key: string })[] {
 }
 
 // ── Comments at positions ──
-/** Address → the key of the comment that belongs there now, words picked out by Point aside. */
+/** Address → the key of the comment that belongs there now, those that Point made on something in it aside. */
 function commentsAt(now: Positions, element: string): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [id, d] of Object.entries(drafts.all('comments'))) {
-    const at = d.ref?.startsWith(`${element}/`) && !d.quote ? placeOf(d, now.key, now)?.ref : undefined;
+    const at = d.ref?.startsWith(`${element}/`) && !d.quote && !d.spot ? placeOf(d, now.key, now)?.ref : undefined;
     if (at && now.at.has(at)) out[at] ??= id;
   }
   return out;
 }
 /** The key for a new comment: one that was written here can stand elsewhere now, and keeps its own. */
 function freeKey(key: string): string { let free = key; for (let n = 2; drafts.get('comments', free); n++) free = `${key}##${n}`; return free; }
-/** The key of the comment on an element, or on words in it, for a tap that names it. */
-export function commentKey(ref: string, quote: string | undefined, shown: Shown): string {
-  const key = quote ? `${ref}#${quote}` : ref; const now = keyAt(shown.keys, ref); const all = positionsAt(ref, now);
+/** The key of the comment on an element, or on something in it (`spotOf`, spot.ts), for a tap that names it. */
+export function commentKey(ref: string, { quote, spot: which }: { quote?: string; spot?: string }, shown: Shown): string {
+  const key = quote || which ? `${ref}#${quote ?? ''}${which ? ` ${which}` : ''}` : ref; const now = keyAt(shown.keys, ref); const all = positionsAt(ref, now);
   if (!all?.at.has(ref)) return key;
-  return Object.entries(drafts.all('comments')).find(([, d]) => d.ref && d.quote === quote && placeOf(d, now, all)?.ref === ref)?.[0] ?? freeKey(key);
+  return Object.entries(drafts.all('comments')).find(([, d]) => d.ref && d.quote === quote && d.spot === which && placeOf(d, now, all)?.ref === ref)?.[0] ?? freeKey(key);
 }
+/** What a comment that Point made on something in an element is on, in words. */
+export const calledOf = (d: { quote?: string; spot?: string; [k: string]: any }) => (d.quote ? `“${d.quote}”` : d.spot ? 'something without text' : undefined);
 /** For components: see `@surface/kit`. */
 export function usePositions(positions: Position[]): { commented: string[]; keyOf: (ref: string) => string } {
   const own = useContext(Address); const key = keyAt(useShown(own).keys, own); const finished = useFinished();

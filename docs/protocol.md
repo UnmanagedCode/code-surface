@@ -46,7 +46,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 |---|---|
 | `text`, `textRev` | The message, and the id of its last edit |
 | `answers` | Drafts with `picks`: the ids of the chosen options |
-| `comments` | Drafts with `text`, and `quote` when words were selected |
+| `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
 | `fields` | Drafts with `value` |
 | `plan` | `{action: "approve" \| "reject", toolUseId, item, key}`: the plan, the item that shows it, and the content key it was read in |
@@ -156,6 +156,14 @@ One text, made in `src/message.js`. Its parts, separated by an empty line, in th
 1. The decision on a plan, or the answer to a question that cc waits on, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
 2. What was written in the message box.
 3. The other answers, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
+
+A comment on something inside an element names that first, then in square brackets its `spot`, if it has one:
+
+```
+On "some words here" in Notes (x): why?
+On "Edit" [<button> in <li> "Play Take one card. Edit"] in Rules (guide): too small
+On an element without text [<canvas>, number 1 of 2 like it] in Load (load): too low
+```
 
 `[written about an earlier version of it]` marks words whose subject has changed since.
 

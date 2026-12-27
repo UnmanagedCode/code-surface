@@ -13,7 +13,7 @@ import { showList } from '@/state/actions';
 import { goodbye, pageId, post, setSurface } from '@/state/api';
 import { loadAll, useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
-import { useEntry } from '@/state/entries';
+import { calledOf, useEntry } from '@/state/entries';
 import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
 import { watchTaps } from '@/state/point';
@@ -33,9 +33,10 @@ function PointedBox({ id, close }: { id: string; close: () => void }) {
   useEffect(() => { box.current?.focus(); }, []);
   if (!c) return null;
   // Judged from the draft itself, not from what was last drawn: this must never drop typed text.
+  const called = calledOf(c);
   const done = () => { if (!drafts.get('comments', id)?.text.trim()) setC(null); close(); };
   return <div className="pointed fixed bottom-28 left-1/2 z-5 grid w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 gap-2 rounded-xl border border-primary bg-card p-3 shadow-xl" data-ui>
-    <strong className="text-sm [overflow-wrap:anywhere]">On {c.quote ? `“${c.quote}” in ${c.label}` : c.label}</strong>
+    <strong className="text-sm [overflow-wrap:anywhere]">On {called ? `${called} in ${c.label}` : c.label}</strong>
     <Textarea ref={box} rows={3} aria-label="Your comment" value={c.text} onChange={(e) => setC({ ...c, text: e.target.value })} />
     <Button type="button" onClick={done}>Done</Button></div>;
 }

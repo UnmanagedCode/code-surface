@@ -1,0 +1,144 @@
+// Rule: what is outlined in Point mode is what a tap names, and the message tells the conductor which element that was.
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { sleep, until } from '../rig.mjs';
+import { browser, openPage, rig } from './browser.mjs';
+
+const GUIDE = `import { useState } from 'react';
+import { Dock, Part } from '@surface/kit';
+const Icon = () => <svg className="size-5 shrink-0" viewBox="0 0 10 10"><g><path d="M0 0h10v10H0z" /></g></svg>;
+function Step({ s }) {
+  const [open, setOpen] = useState(!s.closed);
+  return <li><button type="button" className="flex gap-2 outline-none" onClick={() => setOpen(!open)}><Icon /><span className="p-2"><b className="block">{s.title}</b><span className="block">{s.line}</span></span></button>
+    {open && <Part id={s.id} label={s.title}><p>{s.text}</p><button type="button">Edit</button>{s.steps && <ul>{s.steps.map((x) => <Step key={x.id} s={x} />)}</ul>}</Part>}</li>;
+}
+export default function Guide({ data }) {
+  const [used, setUsed] = useState(0);
+  return <div className="p-4"><ul>{data.steps.map((s) => <Step key={s.id} s={s} />)}</ul>
+    <ol>{['One', 'Two'].map((x) => <li key={x}><b>{x}</b> <button type="button">Edit</button></li>)}{[1, 2].map((x) => <li key={x}>Yes</li>)}</ol>
+    <div><canvas width="60" height="20" /></div><div><canvas width="60" height="20" /></div>
+    <div onClick={() => setUsed(used + 1)}><button type="button" disabled><span>Not now</span></button></div>
+    <p className="uppercase">{data.shout}</p><iframe title="Film" srcDoc="<p>film</p>" width="100" height="40" />
+    <button type="button" onClick={() => setUsed(used + 1)}>Used {used}</button>
+    <Dock><p>The total</p></Dock></div>;
+}`;
+const steps = [
+  { id: 'draw', title: 'Draw', line: 'Take one card.', text: 'From the pile.', steps: [{ id: 'empty', title: 'If the deck is empty', line: 'Shuffle the discards.', text: 'Then draw.' }] },
+  { id: 'play', title: 'Play', line: 'Put it down.', text: 'Face up.' },
+  { id: 'end', title: 'End', line: 'Pass on.', text: 'Look out', closed: true },
+];
+const guide = (more = {}) => ({ kind: 'guide', title: 'Rules', data: { steps, shout: 'Look out', ...more } });
+const items = { guide: guide(), free: { kind: 'html', title: 'Sketch', data: { html: '<p>plain words</p><p>other words</p>' } }, notes: { kind: 'text', title: 'Notes', data: { text: 'some words here' } },
+  work: { kind: 'table', title: 'Changes', data: { columns: [{ id: 'name', label: 'Change' }, { id: 'state', label: 'State' }], rows: [{ id: 'import', name: 'Faster import', state: 'Merged' }] } } };
+const start = async (t, open = {}, its = items) => { const r = await rig(t); await r.put(its, { components: { Guide: GUIDE } }); const page = await openPage(t, r, open); await page.getByText('Take one card.').waitFor(); return { r, page }; };
+const phone = async () => ({ context: await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }) });
+const desktop = { width: 1280, height: 800 };
+const point = (page) => page.getByRole('button', { name: 'Point', exact: true }).click();
+const field = (page) => page.getByLabel('Your comment', { exact: true });
+const done = (page) => page.getByRole('button', { name: 'Done' }).click();
+/** What is outlined, by the computed style: `[how, words, address]`, the solid one first. */
+const outlined = (page) => page.evaluate(() => {
+  const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
+  return all(document.querySelector('.canvas')).flatMap((e) => { const s = getComputedStyle(e); return e.matches('[data-aim], [data-aim] > *') && ['solid', 'dashed'].includes(s.outlineStyle) ? [[s.outlineStyle, e.innerText?.replace(/\s+/g, ' ').trim() ?? e.localName, e.closest('[data-ref]')?.dataset.ref]] : []; }).sort((a, b) => b[0].localeCompare(a[0]));
+});
+const comments = (page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('code-surface:demo:comments:')).map(([, v]) => JSON.parse(v).v));
+/** Points at each, writes its number there, and gives the lines of the message. */
+async function send(r, page, targets) {
+  for (const [i, target] of targets.entries()) { await point(page); await target.click(); await field(page).fill(String(i)); await done(page); }
+  await page.send(); await until('the message', () => r.cc.prompts().length); return r.cc.prompts()[0].split('\n');
+}
+const line = (page, words) => page.locator('main button', { hasText: words });
+const TARGETS = {
+  'a step line': [(p) => p.getByText('Shuffle the discards.'), 'Shuffle the discards.', 'guide/draw'],
+  'an icon': [(p) => line(p, 'Shuffle').locator('path'), undefined, 'guide/draw'],
+  'a cell': [(p) => p.getByText('Merged'), 'Merged', 'work/import'],
+  'text in free HTML': [(p) => p.getByText('other words'), 'other words', 'free'],
+  'a docked bar': [(p) => p.getByText('The total'), 'The total', 'guide'],
+  'a title': [(p) => p.getByRole('heading', { name: 'Notes' }), undefined, 'notes'],
+};
+
+// Pins: hover and tap agree, and the dashed outline is on what the comment goes to.
+describe('what is outlined under the mouse is what the tap names', { concurrency: 4 }, () => {
+  for (const [what, [at, quote, ref]] of Object.entries(TARGETS)) test(what, async (t) => {
+    const { page } = await start(t, desktop); await at(page).scrollIntoViewIfNeeded(); await sleep(50); await point(page); await at(page).hover();
+    const seen = await until('the outline', async () => { const o = await outlined(page); return o.length && o; });
+    assert.equal(seen[0][0], 'solid'); if (quote) assert.equal(seen[0][1], quote);
+    if (what === 'an icon') assert.equal(seen[0][1], 'svg'); if (what === 'a title') assert.ok(!seen.some(([how]) => how === 'dashed'));
+    const parts = await page.locator('[data-aim]').evaluateAll((l) => l.map((e) => e.dataset.ref).filter(Boolean)); assert.deepEqual(parts, [ref]);
+    await at(page).click(); const [draft] = await comments(page); assert.deepEqual([draft.quote, draft.ref, !!draft.spot], [quote, ref, what === 'an icon']); const same = (l) => l.map(([how, , address]) => [how, address]); assert.deepEqual(same(await outlined(page)), same(seen));
+  });
+});
+
+// Pins: a finger's tap uses nothing, and shows what it named for as long as the box is open.
+test('on a phone the outlines come with the tap and go with the box', async (t) => {
+  const { page } = await start(t, await phone());
+  for (const [what, [at, quote, ref]] of Object.entries(TARGETS)) {
+    await point(page); await at(page).tap(); await field(page).waitFor(); const [draft] = await comments(page); assert.deepEqual([draft.quote, draft.ref], [quote, ref], what);
+    const seen = await outlined(page); assert.equal(seen[0][0], 'solid', what); assert.equal(await page.getByText('Then draw.').count(), 1, 'the step is still open');
+    await done(page); await until('no outline', async () => !(await outlined(page)).length); assert.deepEqual(await comments(page), []);
+  }
+});
+
+// Pins: no outline stays that a tap would not name, or whose box has gone.
+test('the outline goes when Point is switched off, the mouse leaves, the page scrolls, or the comment is sent', async (t) => {
+  const { r, page } = await start(t, { width: 1280, height: 400 }); const none = () => until('no outline', async () => !(await outlined(page)).length); const some = () => until('the outline', async () => (await outlined(page)).length);
+  const hover = async () => { await page.getByText('Take one card.').hover(); await page.mouse.move(5, 5); await page.getByText('Take one card.').hover(); await some(); };
+  await point(page); await hover(); await page.getByRole('button', { name: /^Tap something/ }).evaluate((e) => e.click()); await none();
+  await point(page); await hover(); await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))); await none();
+  await hover(); await page.mouse.wheel(0, 150); await until('another outline or none', async () => !(await outlined(page)).some(([, words]) => words === 'Take one card.'));
+  await page.getByText('Take one card.').click(); await some(); await field(page).fill('x'); await page.send(); await until('the message', () => r.cc.prompts().length); await none();
+});
+
+// Pins: what gets no click, or swallows it, can be named too, and nothing around it is used.
+for (const [size, open] of [['desktop', () => desktop], ['phone', phone]]) test(`a disabled button and an iframe can be named (${size})`, async (t) => {
+  const { page } = await start(t, await open()); const press = async (l) => { await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); await (size === 'phone' ? page.touchscreen : page.mouse)[size === 'phone' ? 'tap' : 'click'](b.x + b.width / 2, b.y + b.height / 2); };
+  await point(page); await press(page.getByText('Not now')); await field(page).fill('why?'); await sleep(50); assert.deepEqual((await comments(page)).map((c) => c.quote), ['Not now']); assert.ok((await outlined(page)).some(([how, words]) => how === 'solid' && words === 'Not now')); await done(page);
+  await point(page); await press(page.locator('main iframe')); await field(page).fill('film'); assert.equal((await comments(page)).length, 2); await done(page);
+  await press(page.getByRole('button', { name: 'Used 0' })); await page.getByRole('button', { name: 'Used 1' }).waitFor();
+});
+
+// Pins: the tap that names a disabled button does not also press what opens under the finger.
+test('on a phone, a tap on a disabled button where Done will be leaves the box open', async (t) => {
+  const r = await rig(t); const Low = `export default () => <div className="relative h-full"><button type="button" disabled className="absolute inset-0 text-left">Not now</button></div>`;
+  await r.put({ low: { kind: 'low' } }, { components: { Low } }); const page = await openPage(t, r, await phone()); const button = page.getByText('Not now');
+  await point(page); await button.tap({ force: true }); const b = await page.getByRole('button', { name: 'Done' }).boundingBox(); await done(page); await field(page).waitFor({ state: 'detached' });
+  await point(page); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await field(page).waitFor(); await sleep(100); assert.equal(await field(page).count(), 1);
+  await field(page).fill('why?'); await page.getByRole('button', { name: 'Done' }).tap(); await field(page).waitFor({ state: 'detached' });
+});
+
+// Pins: elements that their words do not tell apart have a comment and a message each.
+test('elements without words, or with the same ones, are told apart in the message', async (t) => {
+  const { r, page } = await start(t, desktop); const edit = page.getByRole('button', { name: 'Edit' }); const canvas = page.locator('main canvas');
+  assert.deepEqual(await send(r, page, [line(page, 'Take one').locator('svg'), line(page, 'Put it').locator('svg'), edit.nth(0), edit.nth(1), page.locator('main ol button').nth(1), page.locator('main ol li').nth(3), canvas.nth(0), canvas.nth(1)]), [
+    'On an element without text [<svg class="size-5 shrink-0"> in <button> "Draw Take one card."] in Rules (guide): 0',
+    'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide): 1',
+    'On "Edit" [<button>] in Draw (guide/draw): 2', 'On "Edit" in If the deck is empty (guide/draw/empty): 3',
+    'On "Edit" [<button> in <li> "Two Edit"] in Rules (guide): 4', 'On "Yes" [<li>, number 2 of 2 like it] in Rules (guide): 5',
+    'On an element without text [<canvas>, number 1 of 2 like it] in Rules (guide): 6',
+    'On an element without text [<canvas>, number 2 of 2 like it] in Rules (guide): 7']);
+});
+
+// Pins: words that stand once on the page and twice in the data are not enough, also where CSS draws them in capitals.
+test('words that the data holds twice go out with what is around them', async (t) => {
+  const { r, page } = await start(t, desktop);
+  const [message] = await send(r, page, [page.getByText('Look out')]); assert.match(message, /^On "LOOK OUT" \[<p> in <div> "Draw Take one card\. .*…"\] in Rules \(guide\): 0$/);
+});
+
+// Pins: words that are enough go out alone, with the space that is drawn between blocks.
+test('unique words go out alone', async (t) => {
+  const { r, page } = await start(t, desktop);
+  assert.deepEqual(await send(r, page, [page.getByText('some words here'), { click: () => line(page, 'Shuffle').locator('> span').click({ position: { x: 2, y: 2 } }) }]), ['On "some words here" in Notes (notes): 0', 'On "If the deck is empty Shuffle the discards." in Draw (guide/draw): 1']);
+});
+
+// Pins: which element it was stays as it was at the tap, and a later version is told.
+test('a comment on an icon keeps its place when the data changes, and is marked', async (t) => {
+  const { r, page } = await start(t, desktop); await point(page); await line(page, 'Put it').locator('svg').click(); await field(page).fill('down'); await done(page);
+  await r.put({ guide: guide({ steps: steps.map((s) => (s.id === 'play' ? { ...s, line: 'Lay it down.' } : s)) }) }); await page.getByText('Lay it down.').waitFor(); await page.send(); await until('the message', () => r.cc.prompts().length);
+  assert.equal(r.cc.prompts()[0], 'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide) [written about an earlier version of it]: down');
+});
+
+// Pins: a stored draft that has words and no place still goes out.
+test('a draft with words alone goes out by its words', async (t) => {
+  const r = await rig(t, { items: { notes: items.notes } }); const init = (page) => page.addInitScript(() => localStorage.setItem('code-surface:demo:comments:notes#svg', JSON.stringify({ v: { ref: 'notes', label: 'Notes', quote: 'svg', text: 'hm' }, rev: 'r1', at: 1 })));
+  const page = await openPage(t, r, { init }); await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], 'On "svg" in Notes (notes): hm');
+});

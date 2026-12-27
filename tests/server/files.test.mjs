@@ -67,6 +67,7 @@ test('a half-written file keeps what was there; one that stays wrong is told to 
   assert.equal(shown(r).data.text, 'better');
   const { problems } = await r.quiet();
   assert.equal(problems.length, 1); assert.match(problems[0], /^a \(.*"nonsense".*keeps the last content/);
+  r.file('a.json', '{"kind": "te'); await r.later(400); await r.later(1100); assert.match((await r.quiet()).problems.join(), /not valid JSON: .*[^.]\. It comes from a file/);
   fs.rmSync(path.join(r.dir, 'a.json')); await r.later(400);
   assert.equal(shown(r).data.text, 'better', 'a file that vanished');
 });
@@ -74,7 +75,7 @@ test('a half-written file keeps what was there; one that stays wrong is told to 
 test('a file that does not exist yet, one that is too large and an unknown project', async (t) => {
   const r = await world(t);
   const v = await r.put({ a: { file: { project: 'here', path: 'later.json' } } });
-  assert.match(v.problems[0], /later\.json in here does not exist yet/);
+  assert.deepEqual([v.problems, v.no_data], [[], ['a, from later.json in here']]);
   assert.ok(r.view().items.a.waiting);
   fs.writeFileSync(path.join(r.dirs.here, 'later.json'), JSON.stringify(text('there now'))); await r.later(400);
   assert.equal(shown(r).data.text, 'there now');

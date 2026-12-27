@@ -39,6 +39,12 @@ test('a card that the user moved and sent stays there while others are written, 
   await set(r, { 'board/cards/c12/lane': 'todo' }); await until('the answer', async () => await lane(page, 'Export').inputValue() === 'To do');
 });
 
+test('a card that the user moved and sent does not move the card of the same name of another board that takes its place', async (t) => {
+  const { r, page } = await start(t, { work: { ...work, bind: 's1' } }, { s1: BOARD.board });
+  await set(r, { s1: BOARD.board, s2: { lanes: LANES, cards: [{ id: 'c12', title: 'Another', lane: 'todo' }] } }); await lane(page, 'Export').selectOption('Done'); await page.send(); await until('the message', () => r.cc.prompts().length);
+  await r.put(undefined, { layout: { work: { ...work, bind: 's2' } } }); await lane(page, 'Another').waitFor(); assert.equal(await lane(page, 'Another').inputValue(), 'To do');
+});
+
 const TICK = `import { Card, useAddress, useDraft } from '@surface/kit';
 export default function Task({ data }) { const ref = useAddress(); const [on, set] = useDraft('ticks', ref);
   return <Card><label><input type="checkbox" checked={!!on} onChange={(e) => set(e.target.checked ? { ref, label: data.title } : null)} /> {data.title}</label></Card>; }`;

@@ -32,11 +32,13 @@ export function createOpen({ store, tracked, finished }) {
   const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
   /** Every address that the conductor marked, with when it asked: `[{ref, at}]`. */
   const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => { const record = store.record(s, n); return i.waiting ? [] : markedOf(n, record).map((ref) => ({ ref, at: record.askedAt })); });
+  /** Those of them that still wait: nothing about them was sent since. */
+  const markedOpen = (s) => { const { replied = {} } = store.state(s); return finished(s) ? [] : marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref); };
   /** What waits on the user: open questions, plans to decide, and what the conductor marked, until something about it was sent. */
   function needs(s) {
     if (finished(s)) return [];
-    const t = tracked.get(s); const { replied = {} } = store.state(s);
-    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
+    const t = tracked.get(s);
+    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...markedOpen(s)])];
   }
   /** The values that the user sent and the conductor has not written since: address → `{label, value, start, at, key}`. */
   function unwritten(s) {
@@ -44,5 +46,5 @@ export function createOpen({ store, tracked, finished }) {
     return Object.fromEntries(Object.entries(values).filter(([ref, v]) => keyAt(times, ref) === v.at && keyAt(entries, ref) === v.key));
   }
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
-  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, unwritten, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, markedOpen, unwritten, needs, isShown };
 }

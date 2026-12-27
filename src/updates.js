@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken } from '../shared/names.js';
 import { background } from './background.js';
-import { at as contextAt, change as changeContext, fillIn, isObject, lies, sourceProblem, stamp, stepsOf } from './context.js';
-import { componentsIn, eachPart, formProblems, hash, plansOf, strangersIn } from './items.js';
-import { kindsIn, nodeProblems, resolve, wayOut } from './layout.js';
+import { at as contextAt, change as changeContext, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf } from './context.js';
+import { componentsIn, eachPart, formProblems, hash, NAMED, plansOf, strangersIn } from './items.js';
+import { isRebound, kindsIn, nodeProblems, resolve, wayOut } from './layout.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
@@ -22,7 +22,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   }
   /**
    * Draws whatever is not as it was. `next`: `{layout, context, sources, written}` as they are to be stored; `sent`: the items whose layout is new; `marked`: those that
-   * the conductor marked in this update; `touched`: the paths that were written; `change`: the components, project and template of an update; `found`: what is already known to be wrong with it.
+   * the conductor marked in this update; `touched`: the paths that were written, taken out or put in order; `change`: the components, project and template of an update; `found`: what is already known to be wrong with it.
    * Resolves to `{problems, save}`; `save(patch)` stores it all, and is there only without problems.
    */
   async function bring(s, next, { sent = new Set(), marked = new Set(), touched = [], change = {}, found = [] }) {
@@ -59,7 +59,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const redraw = [];
     for (const [name, r] of now) {
       const { node } = next.layout[name]; const old = store.record(s, name); const isNew = sent.has(name) || !isSame(name);
-      if (isNew) problems.push(...(r.problems.length ? r.problems : r.waiting ? [] : formProblems(name, r.item, r)).map((p) => located(p, touched, now, place)));
+      if (isNew) problems.push(...(r.problems.length ? r.problems : r.waiting ? [] : formProblems(name, r.item, r)).map((p) => located([p], touched, now, place)));
       componentsIn([node, r.item]).forEach(fetchFor); // of an item that waits too, so that it can be drawn once its data comes
       const versions = versionsOf([node, r.item], components, sourceOf);
       const gone = Object.keys(old?.components ?? {}).filter((n) => !components[n]);
@@ -72,17 +72,28 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     }
 
     // ── Marks of the conductor: one on what is certainly not there is refused when it is new, and ends when it was there ──
+    const was = pathsIn(meta.context);
+    /** Address → where its entry stood before this. */
+    const placesOf = (name) => { const r = before.get(name); return new Map(r ? entriesOf(name, r.item.data).map(([ref, e]) => [ref, r.from.get(e) ?? was.get(e)]) : []); };
     for (const [name, r] of now) {
       const record = next.layout[name];
       if (!Array.isArray(record.needs_you) || r.problems.length) continue;
       const placeAt = (id) => place(name, id ? `${name}/${id}` : name);
-      const isFiled = (id) => placeAt(id).own.some((b) => Object.keys(next.sources).some((f) => lies(b, f) || lies(f, b)));
-      const isOpen = (id) => { const { at, kind } = placeAt(id); return r.waiting || !kind || r.waits.some((w) => w.at === at) || isFiled(id); };
-      const strangers = strangersIn(record.needs_you, r.item, isOpen);
+      const isOpen = (id) => { const { at, kind } = placeAt(id); return r.waiting || !kind || r.waits.some((w) => w.at === at); };
+      /** Whether a file can bring this very entry: it fills the place where the entry stood, or else a list that can hold it, but not another entry there. */
+      const canCome = (id) => {
+        const { at, node, kind, own, lists, pathOf } = placeAt(id); const steps = `${name}/${id}`.slice(at.length + 1).split('/'); const known = node.kind && isBuiltIn(askedBy(kind));
+        const roots = [...(known ? [...(NAMED[kind] ?? []), 'parts'].map(pathOf).filter((p) => p !== undefined) : own), ...lists];
+        const stood = placesOf(name).get(`${name}/${id}`); const files = Object.keys(next.sources);
+        if (stood && roots.some((b) => lies(stood, b))) return files.some((f) => lies(stood, f));
+        const isOther = (f, b) => f.split('/').some((step, i, all) => i >= (b ? b.split('/').length : 0) && Array.isArray(contextAt(next.context, all.slice(0, i))) && !steps.includes(step));
+        return roots.some((b) => files.some((f) => lies(b, f) || (lies(f, b) && !isOther(f, b))));
+      };
+      const strangers = strangersIn(record.needs_you, r.item, isOpen, canCome);
       if (marked.has(name) && strangers.length) { problems.push({ at: name, message: strangers[0].message }); continue; }
       // An entry that was there and was taken out is gone for any component.
       const has = (made, id) => !!made && entriesOf(name, made.item.data).some(([ref]) => ref === `${name}/${id}`);
-      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id) && (r.waiting || isFiled(id) || !has(before.get(name), id) || has(r, id))); const { needs_you: _, askedAt: __, ...rest } = record;
+      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id) && (r.waiting || canCome(id) || !has(before.get(name), id) || has(r, id))); const { needs_you: _, askedAt: __, ...rest } = record;
       if (left.length < record.needs_you.length) next.layout[name] = left.length ? { ...record, needs_you: left } : rest;
     }
     if (problems.length) return { problems };
@@ -91,7 +102,10 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const draw = redraw.filter((x) => !x.r.waiting);
     if (draw.length || Object.keys(build).length) {
       const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map(({ name, r, versions }) => ({ address: name, spec: r.item, versions, lenient: r.lenient })) });
-      problems.push(...tried.problems.map((p) => located(p, touched, now, place)));
+      // The parts of one `each` that have the same problem have it once.
+      const same = new Map();
+      for (const p of tried.problems) { const of = now.has(itemOf(p.at)) ? place(itemOf(p.at), p.at) : null; const key = of?.isEach && p.at === of.at ? of.node : p; const all = same.get(key) ?? same.set(key, new Map()).get(key); all.set(p.message, [...(all.get(p.message) ?? []), p]); }
+      problems.push(...[...same.values()].flatMap((all) => [...all.values()]).map((all) => located(all, touched, now, place)));
     }
     if (problems.length) return { problems };
 
@@ -121,7 +135,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     for (const [name, v] of [...sent]) { const wrong = nodeProblems(name, v); if (wrong.length) { problems.push(...wrong); sent.delete(name); } }
     const isNamed = (n) => Object.hasOwn(layout, n) || nodes.some(([name, v]) => name === n && v !== null);
     const layout = Object.fromEntries(Object.entries(meta.layout).filter(([name]) => !nodes.some(([n, v]) => n === name && v === null)));
-    for (const [name, node] of sent) layout[name] = { ...layout[name], node, at };
+    for (const [name, node] of sent) { const old = store.record(s, name); layout[name] = { ...layout[name], node, at, boundAt: old && !isRebound(old.node, node) ? old.boundAt : at }; }
     if (!isMarks) bad('needs_you', '"needs_you" must be an object: item name → true, false or a list of ids in the item.');
     const marks = Object.entries((isMarks && change.needs_you) || {});
     for (const [name, mark] of marks) {
@@ -140,12 +154,15 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     problems.push(...wrong);
     for (const [p, c] of contents) {
       if (c.problem) bad(p, c.problem);
-      else if (c.value === undefined) notes.push({ at: p, message: `${c.missing} ${sources[stepsOf(p)?.join('/')]?.hash ? 'The page keeps what was last read.' : 'The page shows that it is waiting for this file.'}` });
+      else if (c.value === undefined) {
+        const isKept = !!sources[stepsOf(p)?.join('/')]?.hash; // one that was never there is no problem, and counts as data to come
+        if (isKept || !c.absent) notes.push({ at: p, message: `${c.missing} ${isKept ? 'The page keeps what was last read.' : 'The page shows that it is waiting for this file.'}` });
+      }
     }
 
     const next = { layout, context, sources, written: stamp(meta.written, touched, at) };
     const paths = touched.filter((x) => x.as === x.path && !x.path.endsWith('/') && (contextAt(context, x.path.split('/')) !== undefined || sources[x.path])).map((x) => x.path);
-    const { problems: refusals, save } = await bring(s, next, { sent, marked: new Set(marks.map(([n]) => n)), touched: paths, change, found: problems });
+    const { problems: refusals, save } = await bring(s, next, { sent, marked: new Set(marks.map(([n]) => n)), touched: touched.map((x) => x.path.replace(/\/$/, '')), change, found: problems });
     if (refusals.length || late.length) throw refused([...refusals, ...late]);
     // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
     const has = (n) => Object.hasOwn(layout, n); const old = store.read(s).order.filter(has);
@@ -204,15 +221,16 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
 }
 
 const isMark = (v) => typeof v === 'boolean' || (Array.isArray(v) && v.every((id) => typeof id === 'string' && id.split('/').every((x) => ID_RE.test(x))));
-const few = (paths) => `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}`;
-/** A problem with an item or a part, with the written path that it came by and the kind that shows it, and what to bind instead when that is the way out. */
-function located({ takes, ...p }, touched, now, placeAt) {
+/** A problem with an item or a part, with the paths of this update that it shows and its kind, and what to bind instead when that is the way out. `all`: the same problem of several parts of one `each`. */
+function located(all, touched, now, placeAt) {
+  const [{ takes, ...p }] = all;
   const name = itemOf(p.at); const r = now.get(name);
   if (!r) return p; // it is of a component
-  const place = placeAt(name, p.at); let spec = r.item;
-  eachPart(name, r.item, (ref, x) => { if (ref === p.at) spec = x; });
-  const paths = touched.filter((t) => place.binds.some((b) => lies(t, b) || lies(b, t)));
-  return { ...p, message: p.message + (takes && place.at === p.at ? wayOut(place, spec.data, takes) : ''), ...(paths.length ? { path: few(paths), ...(p.message.startsWith(noComponent(spec.kind)) ? {} : { kind: spec.kind ?? place.kind }) } : {}) };
+  const place = placeAt(name, p.at); let spec = r.item; const data = {};
+  eachPart(name, r.item, (ref, x) => { if (ref === p.at) spec = x; if (all.some((o) => o.at === ref)) Object.assign(data, x.data); });
+  const binds = all.flatMap((o) => placeAt(name, o.at).binds); const paths = [...new Set(touched)].filter((t) => binds.some((b) => lies(t, b) || lies(b, t)));
+  const more = all.length > 1 ? ` The same goes for ${all.length - 1} more of these parts.` : '';
+  return { ...p, message: p.message + more + (takes && place.at === p.at ? wayOut(place, data, takes) : ''), ...(paths.length ? { path: paths.join(', '), ...(p.message.startsWith(noComponent(spec.kind)) ? {} : { kind: spec.kind ?? place.kind }) } : {}) };
 }
 /** One line per problem, with its place: the path that was written and what shows it, or the address. */
 export const problemLine = ({ at, message, where, path: p, kind }) => {

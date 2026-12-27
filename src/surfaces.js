@@ -26,7 +26,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
   const open = createOpen({ store, tracked, finished });
-  const { allKeys, questions, needs, unwritten } = open;
+  const { allKeys, questions, needs, markedOpen, unwritten } = open;
   const view = createView({ store, updates, files, link, tracked, finished, open });
   /** What the conductor should hear and has not: it goes with the next tool answer. A problem of a component's `version` is told once. */
   const tell = (s, all) => {
@@ -147,7 +147,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {
-    bus, view, questions, unwritten, tracked, tell, finished, changed, failed, noted, update, spoke, refresh: refreshSoon,
+    bus, view, questions, markedOpen, unwritten, tracked, tell, finished, changed, failed, noted, update, spoke, refresh: refreshSoon,
     locked: (s, fn) => locked(`surface:${s}`, fn),
     async submit(s, body) {
       const sid = store.read(s).session;

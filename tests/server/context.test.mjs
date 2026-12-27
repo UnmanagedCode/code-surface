@@ -51,7 +51,7 @@ describe('a refusal names the path, and what there is', () => {
     ['a name at the top', { set: { $x: 1 } }, '$x: A name at the top of the context starts with a letter, digit or _ and holds only letters, digits and . _ : -'],
     ['a step missing at the top', { set: { 'bord/note': 1 } }, 'bord/note: There is no "bord" in the context. It has "board", "points", "empty".'],
     ['a step missing in an object', { set: { 'board/crds/c1': {} } }, 'board/crds/c1: There is no "crds" in "board". It has "lanes", "cards", "note", "none".'],
-    ['a step missing in a list', { set: { 'board/cards/c99/lane': 'x' } }, 'board/cards/c99/lane: There is no entry "c99" in "board/cards". It has "c1", "c2".'],
+    ['a step missing in a list', { set: { 'board/cards/c99/lane': 'x' } }, 'board/cards/c99/lane: There is no entry "c99" in "board/cards". It has "c1", "c2". To add it, set "board/cards/c99" to the whole entry.'],
     ['a step into a plain value', { set: { 'board/note/x': 1, 'board/none/x': 1 } }, 'board/note/x: "board/note" is a text, so there is nothing in it to name.', 'board/none/x: "board/none" is null, so there is nothing in it to name.'],
     ['a list without ids', { set: { 'points/0': [5, 6] } }, 'points/0: The entries of "points" have no ids, so one of them cannot be named. Set the whole list.'],
     ['a bad new id', { set: { 'board/cards/c 3': {} } }, 'board/cards/c 3: An id is letters, digits and . _ : -'],

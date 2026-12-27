@@ -56,7 +56,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | `answers` | Drafts with `picks`: the ids of the chosen options |
 | `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
-| `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, `read_surface` lists it in `unwritten` |
+| `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, the tools list it in `unwritten` |
 | `plan` | `{action: "approve" \| "reject", toolUseId, item, key}`: the plan, the item that shows it, and the content key it was read in |
 
 Every draft has:
@@ -110,10 +110,13 @@ What `update_surface` answers beside a refusal:
 
 | Case | Answer |
 |---|---|
-| A file that does not exist yet, or is on a System that is not reachable | The update holds, and `problems` names the path. The page keeps what was last read from that file, or shows that it waits |
+| A file that does not exist yet | The update holds. `no_data` names what shows it, and the file |
+| A file that is gone, or on a System that is not reachable | The update holds, and `problems` names the path. The page keeps what was last read from that file, or shows that it waits |
 | A file that is there but cannot be used: too large, not valid JSON, no access, an unknown project | A refusal |
 | A path that nothing on the surface shows | The update holds, and `problems` names it |
-| Something is bound to a path where nothing stands | The update holds, and `waiting` names it |
+| Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
+| The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`) and in the context (`path`, empty when it stands at no one path) |
+| A field that the tool does not have | A refusal, in every tool |
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 
@@ -185,6 +188,7 @@ Item name → node, or `null` to remove the item; its data stays in the context.
 - **The `id` of an entry** that is bound as a whole is not in its `data`. `{"record": "."}` gives the entry with its id.
 - **What is shown elsewhere is left out**: with a one-path `bind`, `data` is without the keys that the node's own title or its parts name in one relative step. An object `bind` gives exactly what it lists.
 - **A key that is not there**: the node waits, for any path of its `bind`. In `{"each", "bind"}` the key is left out of that entry.
+- **A file that is not there yet**, anywhere in what a node is bound to, makes the node wait too. Only a whole list entry does not: the list is shown without it.
 - **A key twice**, in `settings` or `parts` and in what is bound, is refused.
 - A component of an agent that exports `fields` needs `parts: 'any'` there to hold parts.
 - In a list in `data`, `id` names an entry. `parts` in `data` holds items of their own, each with an `id`.

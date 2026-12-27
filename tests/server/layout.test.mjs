@@ -55,13 +55,13 @@ describe('what is not there yet', () => {
   const sources = { later: { file: { path: '/later.json' } } };
   test('waits: the whole item, for content or for a file', () => {
     for (const [node, waiting] of [[{ kind: 'board', bind: 'nope' }, 'content'], [{ kind: 'x', bind: { a: 'note', b: 'nope' } }, 'content'], [{ kind: 'board', bind: 'later' }, 'file'], [{ bind: 'later/deep' }, 'file'], [{ kind: 'x', bind: { a: 'later', b: 'nope' } }, 'content']]) {
-      const r = make(node, { sources }); assert.deepEqual([r.waiting, r.item.data, r.waits, r.problems], [waiting, {}, [{ at: 'i', kind: node.kind }], []]);
+      const r = make(node, { sources }); assert.deepEqual([r.waiting, r.item.data, r.waits.map(({ at, kind }) => ({ at, kind })), r.problems], [waiting, {}, [{ at: 'i', kind: node.kind }], []]);
     }
   });
   test('waits as a part of its own, also a whole list of parts, and the rest is there', () => {
     const r = make({ kind: 'page', parts: [{ id: 'a', kind: 'text', title: 'A', bind: 'later' }, { each: 'review/none', kind: 'text' }, { id: 'c', kind: 'text', bind: { text: 'note' } }] }, { sources });
     assert.deepEqual(r.item.data.parts, [{ id: 'a', title: 'A', kind: 'waiting', data: { for: 'file' } }, { id: 'none', kind: 'waiting', data: { for: 'content' } }, { id: 'c', kind: 'text', data: { text: 'some words' } }]); assert.equal(r.waiting, null);
-    assert.deepEqual(r.waits, [{ at: 'i/a', kind: 'text' }, { at: 'i/none', kind: 'text' }]); assert.ok(r.binds.includes('review/none'));
+    assert.deepEqual(r.waits.map(({ at, kind }) => ({ at, kind })), [{ at: 'i/a', kind: 'text' }, { at: 'i/none', kind: 'text' }]); assert.ok(r.binds.includes('review/none'));
   });
 });
 

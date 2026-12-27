@@ -1,6 +1,7 @@
 // Rules of an update: it writes pieces of the context and lays items out, all of it or nothing; what shows a written piece is drawn again,
 // and a refusal says which path and which component do not go together, with a way out that works as it stands.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test, { describe } from 'node:test';
 import { block, choice, plan, rig, settle, text, until } from '../rig.mjs';
 
@@ -87,10 +88,10 @@ describe('a field that the kind does not know: the refusal holds a `bind` that w
 
 test('what nothing shows is a problem that stops nothing; what has no data yet is waiting, and is no problem', async (t) => {
   const r = await start(t); const v = await say(r, { layout: { x: { kind: 'text', bind: 'later' }, p: { kind: 'page', parts: [{ id: 'in', kind: 'text', bind: { text: 'deep/words' } }] } }, set: { aside: 1 } });
-  assert.deepEqual([v.problems, v.waiting], [['aside: Nothing on the surface shows this.'], ['x (text)', 'p/in (text)']]);
+  assert.deepEqual([v.problems, v.no_data], [['aside: Nothing on the surface shows this.'], ['x (text)', 'p/in (text)']]);
   assert.deepEqual([r.view().items.x.waiting, r.view().items.p.data.parts], ['content', [{ id: 'in', kind: 'waiting', data: { for: 'content' } }]]);
-  assert.deepEqual((await r.tool('read_surface')).waiting, v.waiting);
-  const w = await say(r, { set: { later: { text: 'here' }, deep: { words: 'too' } } }); assert.deepEqual([w.problems, w.waiting, r.view().items.x.data.text], [[], [], 'here']);
+  assert.deepEqual((await r.tool('read_surface')).no_data, v.no_data);
+  const w = await say(r, { set: { later: { text: 'here' }, deep: { words: 'too' } } }); assert.deepEqual([w.problems, w.no_data, r.view().items.x.data.text], [[], [], 'here']);
 });
 
 test('a block that sets one step makes the whole plan one to approve, and so does the same content sent again', async (t) => {
@@ -113,4 +114,95 @@ test('a mark stands through `set`, is asked again by a new one, and ends with fa
 test('an item that is taken away leaves its data, for another to show', async (t) => {
   const r = await start(t, { set: { ...board().set, q: choice().data, n: text('x').data } }); await say(r, { layout: { work: null } });
   assert.deepEqual(Object.keys(r.view().items), ['list']); assert.equal(r.view().items.list.data.rows.length, 2);
+});
+
+// Rule: what the user entered at an address is about the piece that stood there. Once the layout puts another piece at it, nothing of it holds for that.
+describe('an item bound to another piece whose entries have the same ids', () => {
+  const two = { s1: board().set.board, s2: { lanes: LANES, cards: [{ id: 'c11', title: 'Another', lane: 'todo' }] } };
+  const move = (r) => r.submit({ fields: [{ ref: 'work/c11', key: 'work/c11', label: 'Import', value: 'Done', start: 'To do', ...r.words('work/c11') }] });
+  const unwritten = async (r) => (await say(r, { no_change: true })).unwritten.map((u) => u.path);
+  const work = (more) => ({ work: { kind: 'board', bind: 's1', ...more } });
+  test('counts as written there: a sent value is no longer one of it', async (t) => {
+    const r = await start(t, { layout: work(), set: two }); await move(r); assert.deepEqual(await unwritten(r), ['s1/cards/c11']); const was = r.view().sentAt['work/c11'];
+    await say(r, { layout: work({ title: 'New title' }) }); assert.deepEqual([await unwritten(r), r.view().sentAt['work/c11']], [['s1/cards/c11'], was], 'a new title is no other binding');
+    await say(r, { layout: work({ bind: 's2' }) }); assert.ok(r.view().sentAt['work/c11'] > was); assert.deepEqual(await unwritten(r), []);
+  });
+  test('so does the item taken away and laid out again; a part beside the others leaves theirs, and one that goes does not', async (t) => {
+    const page = (...parts) => ({ p: { kind: 'page', parts } }); const one = { id: 'b', kind: 'board', bind: 's1' }; const more = { id: 'n', kind: 'text', bind: { text: 'words' } };
+    const r = await start(t, { layout: page(one), set: { ...two, words: 'x' } }); const time = () => r.view().sentAt['p/b/c11']; const first = time();
+    await say(r, { layout: page(more, one) }); assert.equal(time(), first); await say(r, { layout: page(one) }); assert.ok(time() > first);
+    const second = time(); await say(r, { layout: { p: null } }); await say(r, { layout: page(one) }); assert.ok(time() > second);
+  });
+  test('words begun on the one piece settle no mark on the other', async (t) => {
+    const rows = (name) => [{ id: 'a', name }]; const table = (bind) => ({ x: { kind: 'table', bind: { rows: bind }, settings: { columns: [{ id: 'name', label: 'N' }] } } });
+    const r = await start(t, { layout: table('old'), set: { old: rows('Old one'), new: rows('New one') }, needs_you: { x: ['a'] } }); const words = { ref: 'x/a', label: 'Old one', text: 'hm', ...r.words('x/a') };
+    await say(r, { layout: table('new') }); await r.submit({ comments: [words] }); assert.deepEqual(r.view().needs, ['x/a']);
+    await r.submit({ comments: [{ ref: 'x/a', label: 'New one', text: 'ok', ...r.words('x/a') }] }); assert.deepEqual(r.view().needs, []);
+  });
+});
+
+// Rule: a mark lives as long as its entry is there or a file can bring that very entry.
+test('a mark ends with its entry when files fill only something else in the item, and stays when one can bring it back', async (t) => {
+  const r = await rig(t); const rows = [{ id: 'lock', name: 'Lock' }, { id: 'loss', name: 'Loss' }]; const columns = r.file('columns.json', [{ id: 'name', label: 'Name' }]); const own = 'export default ({ data }) => <b>{data.rows.length}</b>;';
+  for (const [name, node] of [['t', { kind: 'table' }], ['o', { kind: 'own' }]]) {
+    const set = { [name]: { rows } }; const sources = { [`${name}/columns`]: columns };
+    await r.put(undefined, { layout: { [name]: { ...node, bind: name } }, set, sources, needs_you: { [name]: ['lock'] }, ...(name === 'o' ? { components: { Own: own } } : {}) }); assert.deepEqual(r.view().needs, [`${name}/lock`]);
+    await say(r, { remove: [`${name}/rows/lock`] }); assert.deepEqual(r.view().needs, [], name);
+    await say(r, { set: { [`${name}/rows/lock`]: { name: 'Lock' } }, sources: { [`${name}/rows/loss`]: r.file('loss.json', { name: 'From a file' }) }, needs_you: { [name]: ['lock'] } }); await say(r, { remove: [`${name}/rows/lock`] }); assert.deepEqual(r.view().needs, [], `${name}, another entry from a file`);
+  }
+  assert.match((await say(r, { needs_you: { t: ['lock'] } })).error, /"needs_you" names "lock"/);
+  const f = r.file('rows.json', rows); await say(r, { remove: ['t/rows'], sources: { 't/rows': f }, needs_you: { t: ['lock'] } }); assert.deepEqual(r.view().needs, ['t/lock']);
+  fs.writeFileSync(f.file.path, JSON.stringify(rows.slice(1))); await until('the file', () => r.view().items.t.data.rows.length === 1); assert.deepEqual(r.view().needs, ['t/lock']);
+});
+
+describe('a file that is not there yet inside a piece that one path binds', () => {
+  const later = (r, name) => { const f = r.file(name, ''); fs.rmSync(f.file.path); return f; };
+  test('makes the item wait, and only that; it is no problem, and the answer names the item and the file', async (t) => {
+    const r = await start(t); const f = later(r, 'cards.json'); const v = await say(r, { layout: { b: { kind: 'board', bind: 'b' } }, set: { b: { lanes: LANES } }, sources: { 'b/cards': f } });
+    assert.deepEqual([v.error, v.problems, v.no_data, r.view().items.b.waiting], [undefined, [], [`b (board), from ${f.file.path}`], 'file']);
+    assert.match((await r.tool('read_surface', {}, { format: 'text' })).text, /^Without data yet: b \(board\), from .*cards\.json$/m);
+    fs.writeFileSync(f.file.path, JSON.stringify(CARDS)); await until('the cards', () => r.view().items.b.data.cards?.length === 2); assert.deepEqual((await say(r, { no_change: true })).no_data, []);
+  });
+  test('also as a key of an entry; a whole entry that is to come leaves the list as it is, and is named', async (t) => {
+    const r = await start(t); const f = later(r, 'text.json'); const g = later(r, 'c13.json');
+    const v = await say(r, { sources: { 'board/cards/c13': g } }); assert.deepEqual([r.view().items.work.data.cards.length, v.no_data], [2, ['work (board)', 'list (table)'].map((x) => `${x}: board/cards/c13, from ${g.file.path}`)]);
+    await say(r, { sources: { 'board/cards/c11/text': f } }); assert.equal(r.view().items.work.waiting, 'file');
+  });
+  test('in a key that a part shows: only the part waits', async (t) => {
+    const r = await start(t); await say(r, { layout: { p: { kind: 'page', bind: 'p', parts: [{ id: 'in', kind: 'text', bind: 'sum' }] } }, set: { p: { intro: 'Here' } }, sources: { 'p/sum': later(r, 'sum.json') } });
+    assert.deepEqual([r.view().items.p.waiting, r.view().items.p.data.intro, r.view().items.p.data.parts[0].kind], [undefined, 'Here', 'waiting']);
+  });
+});
+
+test('a refusal names every path of the call that the component shows, taken out and put in order too, and none that it does not', async (t) => {
+  const r = await start(t); await r.put(undefined, { layout: { n: { kind: 'text', bind: 'n' } }, set: { n: { text: 'x' }, 'board/cards/c12/lane': 'done' } });
+  const { details } = await say(r, { remove: ['board/lanes/done'], set: { 'board/cards/c11/title': 'x', 'n/text': 'y' }, list_order: { 'board/cards': ['c12'] } });
+  assert.deepEqual(details.problems.map((p) => [p.at, p.path]), [['work', 'board/lanes/done, board/cards/c11/title, board/cards']]);
+});
+
+test('a field that the kind does not know is said once for all entries, and for all parts of one `each`', async (t) => {
+  const cards = Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, title: `T${i}`, lane: 'todo', ...(i ? { owner: 'Ada' } : {}), ...(i === 4 ? { size: 2 } : {}) })); const r = await rig(t); const count = (v, re) => v.error.match(re)?.length;
+  const v = await say(r, board(cards)); assert.equal(count(v, /"owner"/g), 1, v.error); assert.match(v.error, /entry 2 of "cards" and 7 more have no field "owner", .* entry 5 of "cards" has no field "size"/);
+  const w = await say(r, { layout: { p: { kind: 'page', parts: [{ each: 'notes', kind: 'text' }] } }, set: { notes: cards.map(({ id }) => ({ id, text: 'x', owner: 'Ada' })) } });
+  assert.equal(w.details.problems.length, 1); assert.match(w.error, /\(shown by text "p\/c0"\): .*no field "owner".* The same goes for 8 more of these parts\./);
+  const bind = JSON.parse(/"bind": (\{.*\})\./.exec(w.error)[1]); assert.deepEqual((await say(r, { layout: { p: { kind: 'page', parts: [{ each: 'notes', kind: 'text', bind }] } }, set: { notes: cards.map(({ id }) => ({ id, text: 'x', owner: 'Ada' })) } })).problems, []);
+});
+
+test('an entry that is not there: the refusal says how to add it, and that works', async (t) => {
+  const r = await start(t); const v = await say(r, { set: { 'board/cards/sso/title': 'Sign in' } }); const [, at] = /To add it, set "(.*)" to the whole entry\./.exec(v.error);
+  assert.equal((await say(r, { set: { [at]: { title: 'Sign in', lane: 'todo' } } })).error, undefined); assert.equal(r.view().items.work.data.cards.at(-1).id, 'sso');
+});
+
+test('the answer to an update lists what was sent and not written, with the path that writes it', async (t) => {
+  const tasks = [{ id: 'audit', name: 'Audit', state: 'todo' }]; const r = await start(t, { layout: { b: { kind: 'board', bind: { lanes: 'lanes', cards: { each: 'tasks', bind: { title: 'name', lane: 'state' } } } } }, set: { lanes: LANES, tasks } });
+  await r.submit({ fields: [{ ref: 'b/audit', key: 'b/audit', label: 'Audit', value: 'Done', start: 'To do', ...r.words('b/audit') }] }); const want = [{ ref: 'b/audit', label: 'Audit', value: 'Done', path: 'tasks/audit' }];
+  const v = await say(r, { set: { aside: 1 } }); assert.deepEqual([v.unwritten, (await r.tool('read_surface')).unwritten], [want, want]);
+  assert.match((await r.tool('update_surface', { no_change: true }, { format: 'text' })).text, /^Sent by the user and not written yet: Audit \(b\/audit\): Done, to write at tasks\/audit$/m);
+  assert.deepEqual((await say(r, { set: { [`${v.unwritten[0].path}/state`]: 'done' } })).unwritten, []);
+});
+
+test('reading a surface shows which marks still wait, and no others', async (t) => {
+  const r = await start(t, { needs_you: { work: ['c11', 'c12'], list: true } }); const marks = async () => (await r.tool('read_surface')).needs_you; assert.deepEqual((await marks()).sort(), ['list', 'work/c11', 'work/c12']);
+  await r.submit({ comments: [{ ref: 'work/c11', label: 'Import', text: 'ok', ...r.words('work/c11') }] }); assert.deepEqual((await marks()).sort(), ['list', 'work/c12']);
+  await say(r, { layout: { q: { kind: 'choice', bind: 'q' } }, set: { q: choice().data }, needs_you: { work: false } }); assert.deepEqual(await marks(), ['list'], 'an open question is under "questions"');
 });

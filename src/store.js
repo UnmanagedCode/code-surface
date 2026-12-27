@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NAME_RE } from '../shared/names.js';
 import { pathsIn, timesIn } from './context.js';
-import { timesOf } from './items.js';
+import { pathsOf, timesOf } from './items.js';
 import { resolve } from './layout.js';
 
 const FORMAT = 2;
@@ -44,13 +44,14 @@ export function createStore({ dataDir }) {
     loaded.set(s, v);
     return v;
   }
-  /** What the layout and the context make, worked out once until either is written again: `{items, times}`, by item name. */
+  /** What the layout and the context make, worked out once until either is written again: `{items, times, paths}`: by item name, and by address. */
   function made(s) {
     const v = load(s);
     if (v.made) return v.made;
     const { layout, context, sources, written } = v.meta; const paths = pathsIn(context); const timeOf = timesIn(written);
     const items = new Map(Object.entries(layout).map(([name, { node }]) => [name, resolve(name, node, { context, sources })]));
-    return (v.made = { items, times: Object.assign({}, ...[...items].map(([name, r]) => timesOf(name, r, { sentAt: layout[name].at, paths, timeOf }))) });
+    const all = (of) => Object.assign({}, ...[...items].map(([name, r]) => of(name, r)));
+    return (v.made = { items, times: all((name, r) => timesOf(name, r, { sentAt: layout[name].at, boundAt: layout[name].boundAt, paths, timeOf })), paths: all((name, r) => pathsOf(name, r, paths)) });
   }
 
   const store = {
@@ -72,13 +73,15 @@ export function createStore({ dataDir }) {
     revision: (s) => load(s).revision,
     /** For a surface whose first update was refused. */
     remove(s) { loaded.delete(s); fs.rmSync(file(s), { recursive: true, force: true }); },
-    /** `{node, at, components, needs_you?, askedAt?, failed?}`: what the layout has for an item and when it was sent, the component versions that draw it,
+    /** `{node, at, boundAt, components, needs_you?, askedAt?, failed?}`: what the layout has for an item, when it was sent and when it last showed other pieces, the component versions that draw it,
      *  what in it waits on the user and since when, and the version that failed on a page. */
     record: (s, name) => (Object.hasOwn(load(s).meta.layout, name) ? load(s).meta.layout[name] : null),
     /** Item name → what `resolve` made of it. */
     made: (s) => made(s).items,
     /** Address → when the conductor last sent what is there (`timesOf`). */
     times: (s) => made(s).times,
+    /** Address → where that stands in the context (`pathsOf`). */
+    paths: (s) => made(s).paths,
     /** `{name, title, session, order, items: {name: item}}`, each item as it is shown now. */
     read(s) {
       const { meta } = load(s);

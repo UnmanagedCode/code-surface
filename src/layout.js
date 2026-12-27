@@ -48,14 +48,14 @@ function takenBy(node) {
 /**
  * The item that a node makes of the context. Gives
  * - `item`: `{kind, title, data}`, as far as its data is there; a part that has to wait is one of the kind `waiting`;
- * - `waiting`: why the item itself has nothing to show: 'file', 'content' or null; `waits`: `[{at, kind}]`, what waits, with the kind it will have, but not what is in something that waits itself;
- * - `binds`: the paths that it shows, there or not; `places`: address of the item or a part → `{binds, own, kind, node, isEach}`, `own` without the paths of its parts;
- * - `made`: the entries that do not stand in the context themselves → the paths they show; none for one from the layout;
+ * - `waiting`: why the item itself has nothing to show: 'file', 'content' or null; `waits`: `[{at, kind, paths}]`, what waits, with the kind it will have and the paths where nothing is, but not what is in something that waits itself;
+ * - `binds`: the paths that it shows, there or not; `places`: address of the item or a part → `{binds, own, lists, path, pathOf, kind, node, isEach}`: `own` without the paths of its parts, `lists` those of its `each`, `path` where all of it stands if that is one, `pathOf(key)` where a key of its data does;
+ * - `made`: the entries that do not stand in the context themselves → the paths they show; none for one from the layout; `from`: those of them that show an entry of a list → its path;
  * - `lenient`: a file holds the data of the item or of a part as a whole;
  * - `problems`: `[{at, message}]`.
  */
 export function resolve(name, node, { context, sources }) {
-  const problems = []; const waits = []; const places = new Map(); const made = new Map(); let lenient = false;
+  const problems = []; const waits = []; const places = new Map(); const made = new Map(); const from = new Map(); let lenient = false;
   const pathOf = (steps) => steps.join('/');
   const inFile = (path) => Object.keys(sources).some((s) => lies(path, s));
   const isInList = (steps) => steps.length > 0 && Array.isArray(at(context, steps.slice(0, -1)));
@@ -67,6 +67,10 @@ export function resolve(name, node, { context, sources }) {
     const scope = entry ?? single ?? around;
     const binds = new Set(); const missing = [];
     const read = (steps) => { const path = pathOf(steps); binds.add(path); const v = at(context, steps); if (v === undefined) missing.push(path); return v; };
+    /** What is still to come from a file inside a piece that is there. A list is whole without the entry that a file will fill. */
+    const awaitFiles = (steps, but = () => false) => {
+      for (const s of Object.keys(sources)) { const to = s.split('/'); if (lies(s, pathOf(steps)) && at(context, to) === undefined && !isInList(to) && !but(to[steps.length])) missing.push(s); }
+    };
     /** The entries of a list, each with the steps to it; undefined when it is not there or no such list. */
     const listAt = (steps) => {
       const v = read(steps);
@@ -76,14 +80,14 @@ export function resolve(name, node, { context, sources }) {
       return undefined;
     };
     /** Some keys of each entry of a list. */
-    const some = ({ each, bind: keys }, from) => listAt(stepsOf(each, from))?.map(([e, steps]) => {
+    const some = ({ each, bind: keys }, around) => listAt(stepsOf(each, around))?.map(([e, steps]) => {
       const entryOf = { id: e.id }; const shows = [];
       for (const [k, x] of Object.entries(keys)) {
         if (isObject(x)) { const inner = stepsOf(x.each, steps); shows.push(pathOf(inner)); if (at(context, inner) !== undefined) entryOf[k] = some(x, steps); continue; }
         const to = stepsOf(x, steps); const v = at(context, to); shows.push(pathOf(to)); binds.add(pathOf(to));
-        if (v !== undefined && k !== 'id') entryOf[k] = v;
+        if (v !== undefined && k !== 'id') { entryOf[k] = v; awaitFiles(to); } else if (v === undefined && inFile(pathOf(to))) missing.push(pathOf(to));
       }
-      made.set(entryOf, shows);
+      made.set(entryOf, shows); from.set(entryOf, pathOf(steps));
       return entryOf;
     });
 
@@ -101,31 +105,34 @@ export function resolve(name, node, { context, sources }) {
         const extra = isObject(piece) ? Object.keys(piece).filter((k) => !['kind', 'title', 'data'].includes(k) && !(k === 'id' && isInList(single))) : [];
         if (!isObject(piece) || typeof piece.kind !== 'string') bad(`"${where}" must hold {"kind", "data"}, since the layout names no kind.`);
         else if (extra.length && !filled) bad(`"${where}" has the field ${quoted(extra)}. Without a kind in the layout it holds "kind", "title" and "data".`);
-        else ({ kind, title, data = {} } = piece);
+        else { ({ kind, title, data = {} } = piece); awaitFiles(single); }
       } else if (piece !== undefined && !isObject(piece)) bad(`"${where}" holds ${called(piece)}, and "data" must be an object. Bind a key to it: "bind": {"${typeof piece === 'string' ? 'text' : '<key>'}": "${bind}"}.`);
       else if (piece !== undefined) {
         const taken = new Set([...(scope === single || pathOf(scope) === path ? takenBy(n) : []), ...(isInList(single) ? ['id'] : [])]);
-        data = Object.fromEntries(Object.entries(piece).filter(([k]) => !taken.has(k)));
+        data = Object.fromEntries(Object.entries(piece).filter(([k]) => !taken.has(k))); awaitFiles(single, (k) => taken.has(k));
       }
     } else if (bind) {
-      for (const [k, x] of Object.entries(bind)) { const v = isObject(x) ? some(x, own) : read(stepsOf(x, own)); if (v !== undefined) data[k] = v; }
+      for (const [k, x] of Object.entries(bind)) { const v = isObject(x) ? some(x, own) : read(stepsOf(x, own)); if (v !== undefined) { data[k] = v; if (!isObject(x)) awaitFiles(stepsOf(x, own)); } }
     }
     const shows = [...binds];
     const waiting = missing.length ? (missing.every(inFile) ? 'file' : 'content') : null;
-    if (waiting) waits.push({ at: ref, kind });
+    if (waiting) waits.push({ at: ref, kind, paths: missing });
+    const path = single ? pathOf(single) : shows.length === 1 && isObject(bind) && !isObject(Object.values(bind)[0]) ? shows[0] : '';
+    const keyPath = (k) => { const x = single ? null : bind?.[k]; return single ? pathOf([...single, ...(n.kind ? [] : ['data']), k]) : x && pathOf(stepsOf(isObject(x) ? x.each : x, own)); };
+    const lists = (n.parts ?? []).filter((p) => p.each !== undefined).map((p) => pathOf(stepsOf(p.each, scope)));
 
-    const from = single ? `"${pathOf(single) || '/'}"` : '"bind"';
+    const origin = single ? `"${pathOf(single) || '/'}"` : '"bind"';
     for (const [, e] of entriesOf('', n.settings)) made.set(e, []);
-    for (const [k, v] of Object.entries(n.settings ?? {})) { if (Object.hasOwn(data, k)) bad(`"${k}" is in "settings" and in ${from}. Keep one.`); else data = { ...data, [k]: v }; }
+    for (const [k, v] of Object.entries(n.settings ?? {})) { if (Object.hasOwn(data, k)) bad(`"${k}" is in "settings" and in ${origin}. Keep one.`); else data = { ...data, [k]: v }; }
     if (n.parts) {
-      if (Object.hasOwn(data, 'parts')) bad(`"parts" is in the layout and in ${Object.hasOwn(n.settings ?? {}, 'parts') ? '"settings"' : from}. Keep one.`);
+      if (Object.hasOwn(data, 'parts')) bad(`"parts" is in the layout and in ${Object.hasOwn(n.settings ?? {}, 'parts') ? '"settings"' : origin}. Keep one.`);
       const parts = n.parts.flatMap((p) => {
         const list = p.each === undefined ? [[{ id: p.id }]] : listAt(stepsOf(p.each, scope));
-        if (list) return list.map(([{ id }, steps]) => { const spec = { id, ...draw(`${ref}/${id}`, p, scope, steps) }; const place = places.get(`${ref}/${id}`); for (const b of place.binds) binds.add(b); made.set(spec, place.binds); return spec; });
+        if (list) return list.map(([{ id }, steps]) => { const spec = { id, ...draw(`${ref}/${id}`, p, scope, steps) }; const place = places.get(`${ref}/${id}`); for (const b of place.binds) binds.add(b); made.set(spec, place.binds); if (steps) from.set(spec, pathOf(steps)); return spec; });
         const path = pathOf(stepsOf(p.each, scope));
         if (!missing.includes(path)) return []; // it is no list, as said
         const id = lastOf(p.each); const spec = { id, ...(typeof p.title === 'string' ? { title: p.title } : {}), kind: 'waiting', data: { for: inFile(path) ? 'file' : 'content' } };
-        waits.push({ at: `${ref}/${id}`, kind: p.kind }); places.set(`${ref}/${id}`, { binds: [path], own: [path], kind: p.kind, node: p, isEach: true }); made.set(spec, [path]);
+        waits.push({ at: `${ref}/${id}`, kind: p.kind, paths: [path] }); places.set(`${ref}/${id}`, { binds: [path], own: [path], lists: [path], path: '', pathOf: () => undefined, kind: p.kind, node: p, isEach: true }); made.set(spec, [path]);
         return [spec];
       });
       const double = parts.map((p) => p.id).find((id, i, all) => all.indexOf(id) !== i);
@@ -133,13 +140,21 @@ export function resolve(name, node, { context, sources }) {
       data = { ...data, parts };
     }
     const spec = { kind, ...(title === undefined ? {} : { title }), data };
-    places.set(ref, { binds: [...binds], own: shows, kind, node: n, isEach: !!entry });
+    places.set(ref, { binds: [...binds], own: shows, lists, path, pathOf: keyPath, kind, node: n, isEach: !!entry });
     return waiting ? (ref === name ? Object.assign(spec, { waiting }) : { ...spec, kind: 'waiting', data: { for: waiting } }) : spec;
   }
 
   const { waiting = null, ...item } = draw(name, node, []);
-  return { item: waiting ? { ...item, data: {} } : item, waiting, waits: waits.filter((w) => !waits.some((o) => o !== w && lies(w.at, o.at))), binds: places.get(name).binds, places, made, lenient, problems };
+  return { item: waiting ? { ...item, data: {} } : item, waiting, waits: waits.filter((w) => !waits.some((o) => o !== w && lies(w.at, o.at))), binds: places.get(name).binds, places, made, from, lenient, problems };
 }
+
+/** What a node and each of its parts is bound to, one text each: a part's holds what it lies in, since its paths start there. */
+function bindingsIn({ kind, id, each, bind, parts = [] }, around = '') {
+  const own = JSON.stringify([around, id, each, bind, !kind]);
+  return [own, ...parts.flatMap((p) => bindingsIn(p, own))];
+}
+/** Whether an address of the item can show another piece with the new node: something in it is bound in another way, or gone. A part beside the others changes none of theirs. */
+export function isRebound(old, node) { const now = bindingsIn(node); return bindingsIn(old).some((b) => !now.includes(b)); }
 
 /** The kinds that a node names, for itself and its parts: `[{at, kind}]`. */
 export const kindsIn = (at, { kind, parts = [] }) => [...(kind ? [{ at, kind }] : []), ...parts.flatMap((p) => kindsIn(`${at}/${p.id ?? lastOf(p.each)}`, p))];

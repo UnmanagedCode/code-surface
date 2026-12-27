@@ -25,9 +25,9 @@ export function formProblems(address, v, { part = false, lenient = false } = {})
 
 const validChoice = (d) => isObject(d) && typeof d.prompt === 'string' && Array.isArray(d.options) && d.options.every((o) => isObject(o) && typeof o.id === 'string' && typeof o.label === 'string');
 /** The lists of each built-in kind whose entries the page names, so that the user can comment on one. */
-const NAMED = { plan: ['items'], compare: ['options'], idea: ['sections'], table: ['rows'] };
+export const NAMED = { plan: ['items'], compare: ['options'], idea: ['sections'], table: ['rows'] };
 /** The ids in an item that the page names, as `needs_you` writes them; `unknown`: where only its component or a file knows them, '' for the whole item.
- *  `isOpen(id)`: whether what stands there is still to come, or can change without the conductor. */
+ *  `isOpen(at)`: whether what stands there is still to come. */
 export function namedIn(item, isOpen = () => false) {
   const named = []; const unknown = [];
   eachPart('', item, (ref, { kind, data }) => {
@@ -39,24 +39,30 @@ export function namedIn(item, isOpen = () => false) {
   });
   return { named, unknown };
 }
-/** Whether an id is certainly not in the item, and what to say of it then: `[{id, message}]`. */
-export function strangersIn(ids, item, isOpen) {
+/** Whether an id is certainly not in the item, and what to say of it then: `[{id, message}]`. `canCome(id)`: whether a file can bring it. */
+export function strangersIn(ids, item, isOpen, canCome) {
   const { named, unknown } = namedIn(item, isOpen);
-  return ids.filter((id) => !named.includes(id) && !unknown.some((at) => !at || `${id}/`.startsWith(`${at}/`))).map((id) => {
+  return ids.filter((id) => !named.includes(id) && !canCome(id) && !unknown.some((at) => !at || `${id}/`.startsWith(`${at}/`))).map((id) => {
     const near = named.filter((n) => n.endsWith(`/${id}`));
     return { id, message: `"needs_you" names "${id}", which is not in the item. ${named.length ? `It can name ${(near.length ? near : named).slice(0, 10).map((n) => `"${n}"`).join(', ')}.` : 'Use true for the whole item.'}` };
   });
 }
 /**
  * Address → when the conductor last sent what is there, for the item, its parts and every entry that has a time of its own; `keyAt` gives any other address that of what is around it.
- * `sentAt`: when its layout was sent; `made`, `places`: of `resolve`; `paths`: entry → its path in the context; `timeOf(paths)`: the newest write there.
+ * `sentAt`: when its layout was sent; `boundAt`: when that last made its addresses show other paths; `made`, `places`: of `resolve`; `paths`: entry → its path in the context; `timeOf(paths)`: the newest write there.
  */
-export function timesOf(name, { item, places, made }, { sentAt, paths, timeOf }) {
+export function timesOf(name, { item, places, made }, { sentAt, boundAt, paths, timeOf }) {
   const out = { [name]: Math.max(sentAt, timeOf(places.get(name).binds)) };
   for (const [ref, entry] of entriesOf(name, item.data)) {
     const shows = made.get(entry) ?? (paths.has(entry) ? [paths.get(entry)] : null);
-    if (shows) out[ref] = Math.max(out[ref] ?? 0, timeOf(shows), places.has(ref) || !shows.length ? sentAt : 0);
+    if (shows) out[ref] = Math.max(out[ref] ?? 0, boundAt, timeOf(shows), places.has(ref) || !shows.length ? sentAt : 0);
   }
+  return out;
+}
+/** Address → where in the context it stands, for the item, its parts and their entries: '' where that is no one path, or in the layout. */
+export function pathsOf(name, { item, places, from }, paths) {
+  const out = { [name]: places.get(name).path };
+  for (const [ref, entry] of entriesOf(name, item.data)) out[ref] ??= from.get(entry) ?? paths.get(entry) ?? places.get(ref)?.path ?? '';
   return out;
 }
 /** Visits an item and its `parts`, at any depth, with the address the page gives each. */

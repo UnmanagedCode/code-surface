@@ -251,7 +251,7 @@ describe('a pick whose option is removed', { concurrency: 4 }, () => {
     for (const [make, asks, name] of [[pick, ['store'], 'Store'], [lanes, ['store'], 'Lane of Store'], [html, true, 'Store']]) {
       const asked = (o) => ({ ...make(o), needs_you: asks }); const r = await rig(t, { items: { x: asked(ALL) } }); const page = await openPage(t, r); const field = make === html ? page.locator('[data-field=store]') : page.locator('main').getByLabel(name, { exact: true }); await field.selectOption('Beta'); await queued(page, 1);
       await r.put({ x: asked(LEFT) }); await page.getByText('“Beta”').waitFor(); await field.selectOption('Gamma'); await queued(page, 1); await page.getByRole('button', { name: /waiting on you/ }).waitFor({ state: 'detached' });
-      await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Gamma'); assert.deepEqual(r.view().needs, []);
+      await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Gamma'); await until('nothing to wait', () => !r.view().needs.length);
     }
   });
   test('does not concern words typed before the field had a list: they show and go out', async (t) => {

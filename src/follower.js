@@ -58,7 +58,7 @@ export function createFollower({ store, files, updates, surfaces, pages, pollMs 
         else if (!b.told && now() - b.since >= SETTLE_MS) {
           b.told = true;
           const kept = at(store.meta(s).context, name.slice(nameOf('').length).split('/')) !== undefined;
-          surfaces.tell(s, b.problems.map((p) => ({ ...p, message: `${p.message} It comes from a file that changed; ${kept ? 'the page keeps the last content that worked' : 'the page goes on waiting for it'}.` })));
+          surfaces.tell(s, b.problems.map((p) => ({ ...p, message: `${p.message.replace(/[^.!?]$/, '$&.')} It comes from a file that changed; ${kept ? 'the page keeps the last content that worked' : 'the page goes on waiting for it'}.` })));
         }
       }
     } finally { busy.delete(s); }

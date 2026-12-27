@@ -36,11 +36,11 @@
             },
             "layout": {
               "type": "object",
-              "description": "Item name → `{kind, title?, bind?, settings?, parts?}`, or null to remove it. `bind` says where its `data` is in the context: the path of an object, or data key → path, or → `{each, bind}` for a list with only some keys of each entry. Until something is there, the page says that it is waiting. `settings`: fixed keys of `data`. `parts`: a list of the same, each with an `id`, or with `each`, the path of a list, for one part per entry. Paths in a part are relative to the `bind` around it, with `each` to the entry, which is also its `bind` by default; `/` in front starts at the top, and `.` is that piece itself. `title` can be `{bind: path}`. Without `kind`, what is bound says it: `{kind, title?, data}`."
+              "description": "Item name → `{kind, title?, bind?, settings?, parts?}`, or null to remove it. `bind` says where its `data` is in the context: the path of an object, or data key → path, or → `{each, bind}` for a list with only some keys of each entry; an entry keeps its `id`. Until something is there, the page says that it is waiting. `settings`: fixed keys of `data`. `parts`: a list of the same, each with an `id`, or with `each`, the path of a list, for one part per entry. Paths in a part are relative to the `bind` around it, with `each` to the entry, which is also its `bind` by default; `/` in front starts at the top, and `.` is that piece itself. `title` can be `{bind: path}`. Leave out `kind` when what is bound is itself `{kind, title?, data}`."
             },
             "set": {
               "type": "object",
-              "description": "Context path → value, replacing what is there. A path is keys and ids of list entries, such as `board/cards/c12/lane`. A new id adds an entry at the end of its list."
+              "description": "Context path → value, replacing what is there. A path is keys and ids of list entries, such as `board/cards/c12/lane`. To add an entry to a list, set `<list>/<new id>` to the whole entry."
             },
             "remove": {
               "type": "array",
@@ -122,10 +122,39 @@
                 "type": "string"
               }
             },
-            "waiting": {
+            "no_data": {
               "type": "array",
               "items": {
                 "type": "string"
+              },
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet. It does not wait on the user."
+            },
+            "unwritten": {
+              "type": "array",
+              "description": "What the user changed and sent, and you have not written into the context: `path` is where to `set` it, `ref` its place on the page.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "label",
+                  "value",
+                  "path"
+                ],
+                "additionalProperties": false
               }
             },
             "library": {
@@ -141,7 +170,8 @@
             "state",
             "page",
             "problems",
-            "waiting",
+            "no_data",
+            "unwritten",
             "library"
           ],
           "additionalProperties": false
@@ -205,10 +235,39 @@
                 "type": "string"
               }
             },
-            "waiting": {
+            "no_data": {
               "type": "array",
               "items": {
                 "type": "string"
+              },
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet. It does not wait on the user."
+            },
+            "unwritten": {
+              "type": "array",
+              "description": "What the user changed and sent, and you have not written into the context: `path` is where to `set` it, `ref` its place on the page.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "label",
+                  "value",
+                  "path"
+                ],
+                "additionalProperties": false
               }
             },
             "library": {
@@ -293,28 +352,12 @@
                 "additionalProperties": false
               }
             },
-            "unwritten": {
+            "needs_you": {
               "type": "array",
               "items": {
-                "type": "object",
-                "properties": {
-                  "ref": {
-                    "type": "string"
-                  },
-                  "label": {
-                    "type": "string"
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "ref",
-                  "label",
-                  "value"
-                ],
-                "additionalProperties": false
-              }
+                "type": "string"
+              },
+              "description": "What you marked with `needs_you` and the user has not answered."
             },
             "questions": {
               "type": "array",
@@ -389,7 +432,8 @@
             "state",
             "page",
             "problems",
-            "waiting",
+            "no_data",
+            "unwritten",
             "library",
             "title",
             "session",
@@ -399,7 +443,7 @@
             "components",
             "layout",
             "context",
-            "unwritten",
+            "needs_you",
             "questions",
             "plan",
             "proposals",

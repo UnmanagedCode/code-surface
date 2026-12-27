@@ -55,7 +55,7 @@ test('a component name that is taken is refused, and it says whether a built-in 
 test('an update answers with the link, the state and whether a page is open; text callers get the same', async (t) => {
   const r = await rig(t);
   const v = await r.tool('update_surface', sent({ a: text('x') }));
-  assert.deepEqual(v, { surface: 'demo', link: 'http://cc.internal/#plugin/code-surface/?s=demo', state: 'active', page: 'closed', problems: [], waiting: [], library: [] });
+  assert.deepEqual(v, { surface: 'demo', link: 'http://cc.internal/#plugin/code-surface/?s=demo', state: 'active', page: 'closed', problems: [], no_data: [], unwritten: [], library: [] });
   const s = await r.tool('update_surface', { no_change: true }, { format: 'text' });
   assert.match(s.text, /demo.*http:\/\/cc\.internal/);
   assert.equal((await r.tool('update_surface', {})).code, 'INVALID', 'a call that says nothing is a mistake');
@@ -207,8 +207,14 @@ test('an id that is not one plain word is refused, in parts, options and rows al
   for (const item of [{ kind: 'page', data: { parts: [{ id, kind: 'text', data: { text: 'x' } }] } }, { kind: 'choice', data: { prompt: 'Q', options: [{ id, label: 'A' }] } }, { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: [{ id, n: 1 }] } }, { kind: 'plan', data: { items: [{ id, title: 'A' }] } }]) assert.match((await r.tool('update_surface', sent({ x: item }))).error, /letters, digits/, item.kind);
 });
 
+test('a field that a tool does not have is refused by every tool, with those that it has, and nothing is done', async (t) => {
+  const r = await rig(t, { items: { a: text('kept') } }); const before = JSON.stringify(r.app.store.meta('demo'));
+  for (const [tool, args] of [['update_surface', { no_change: true }], ['read_surface', {}], ['search_library', {}], ['propose_save', { type: 'component', name: 'X', description: 'x' }]]) { const v = await r.tool(tool, { ...args, oops: 1 }); assert.equal(v.code, 'INVALID'); assert.match(v.error, new RegExp(`${tool} has no field "oops"\\. It has "`)); assert.doesNotMatch(v.error, /"set"\.$/); }
+  assert.match((await r.tool('update_surface', { context: { a: { text: 'lost' } }, title: 'New' })).error, /no field "context"\. It has .*Data goes into the context with "set"\.$/); assert.equal(JSON.stringify(r.app.store.meta('demo')), before);
+});
+
 test('a call cannot hand the surface to another session', async (t) => {
-  const r = await rig(t); await r.put({ a: text('mine') }, { session: 'someone-else' });
+  const r = await rig(t); assert.match((await r.tool('update_surface', { ...sent({ a: text('mine') }), session: 'someone-else' })).error, /no field "session"/);
   assert.equal(r.app.store.meta('demo').session, 'sess1'); assert.deepEqual((await r.quiet()).problems, []);
 });
 

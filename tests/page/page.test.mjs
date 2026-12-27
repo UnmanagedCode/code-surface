@@ -239,7 +239,7 @@ test('a picture whose file is not there yet appears as soon as it is written', a
   const r = await rig(t); const late = r.file('late.png', PNG); const { path: file } = late.file;
   fs.rmSync(file);
   const answer = await r.put({ i: { kind: 'image', data: { alt: 'Late', src: late } } });
-  assert.match(answer.problems.join(), /does not exist yet/);
+  assert.match(answer.no_data.join(), /^i \(image\), from .*late\.png$/);
   const page = await openPage(t, r);
   await page.getByText('Waiting for a file to be written.').waitFor();
   fs.writeFileSync(file, PNG);

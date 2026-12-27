@@ -1,9 +1,18 @@
 // The tools a conductor session calls. Each answers `{structured, text}`; refusals carry a code.
-import { NAME_RE } from '../shared/names.js';
+import fs from 'node:fs';
+import { keyAt, NAME_RE } from '../shared/names.js';
 import { CHANGES } from './blocks.js';
-import { at as contextAt, outline as outlineOf, stepsOf } from './context.js';
+import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
+
+/** Tool → the names of its fields, as the manifest gives them to agents. */
+const FIELDS = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('../conductor.plugin.json', import.meta.url), 'utf8')).mcp.tools.map((t) => [t.name, Object.keys(t.inputSchema.properties)]));
+/** Refuses fields that a tool does not have: what they hold would be lost without a word. */
+function checkFields(tool, a) {
+  const unknown = Object.keys(a).filter((k) => !FIELDS[tool].includes(k)); const list = (names) => names.map((k) => `"${k}"`).join(', ');
+  if (unknown.length) throw refusal('INVALID', `Nothing was done. ${tool} has no field ${list(unknown)}. It has ${list(FIELDS[tool])}.${tool === 'update_surface' && unknown.includes('context') ? ' Data goes into the context with "set".' : ''}`);
+}
 
 /** An address that cc turns into its own, of a surface or of the list. */
 const linkOf = (s) => `http://cc.internal/#plugin/code-surface/${s ? `?s=${s}` : ''}`;
@@ -22,14 +31,23 @@ export function createTools({ store, surfaces, updates, library, pages }) {
     if (store.has(name) && !store.exists(name)) throw refusal('INVALID', `The surface "${name}" cannot be read: its files are damaged. Choose another name.`);
     return store.exists(name);
   }
-  /** What stands on the surface without data yet, such as `work (board)`. */
-  const waitingOn = (s) => [...store.made(s).values()].flatMap((r) => r.waits.map(({ at, kind }) => (kind ? `${at} (${kind})` : at)));
+  /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. */
+  function noData(s) {
+    const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
+    const empty = Object.keys(sources).filter((p) => contextAt(context, p.split('/')) === undefined); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
+    const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => { const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f)); return [called(at, kind), ...files.map(from)].join(', '); }));
+    // An entry of a list that is drawn without it.
+    return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.filter(([, r]) => r.binds.some((b) => lies(f, b))).map(([name, r]) => `${called(name, r.item.kind)}: ${f}, ${from(f)}`))];
+  }
+  /** What the user sent and the conductor has not written, each with the path to write it to. */
+  const unwritten = (s) => { const paths = store.paths(s); return Object.entries(surfaces.unwritten(s)).map(([ref, { label, value }]) => ({ ref, label, value, path: keyAt(paths, ref) ?? '' })); };
   const report = (s, notes = []) => {
     const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
     const outcomes = library.takeOutcomes(s);
-    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, waiting: waitingOn(s), library: outcomes };
+    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s), unwritten: unwritten(s), library: outcomes };
   };
-  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...(r.waiting.length ? [`Waiting for data: ${r.waiting.join(', ')}`] : []), ...r.library.map((l) => `Library: ${l}`)].join('\n');
+  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...(r.no_data.length ? [`Without data yet: ${r.no_data.join('; ')}`] : []),
+    ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, to write at ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`)].join('\n');
 
   const tools = {
     async update_surface(a, caller) {
@@ -86,7 +104,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         ...report(s), title: meta.title, session: meta.session, project: meta.project, template: meta.template,
         order: shown.order.map((n) => ({ name: n, kind: shown.items[n].kind ?? '', title: shown.items[n].title ?? '' })), components: Object.keys(meta.components),
         layout: Object.fromEntries(Object.entries(meta.layout).map(([n, { node }]) => [n, JSON.stringify(node)])), context: outlineOf(meta.context, meta.sources),
-        unwritten: Object.entries(surfaces.unwritten(s)).map(([ref, { label, value }]) => ({ ref, label, value })),
+        needs_you: surfaces.markedOpen(s),
         questions: surfaces.questions(s).map(({ ref, said }) => ({ ref, answer: said ?? '' })),
         plan: Object.entries(view.plans).map(([ref, p]) => ({ ref, open: !p.problem })), proposals: store.proposals(s).map((p) => `${p.type} ${p.name}`),
       };
@@ -95,7 +113,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         `Items in order: ${outline.order.map((i) => (i.kind ? `${i.name} (${i.kind})` : i.name)).join(', ') || 'none'}`,
         ...(outline.components.length ? [`Components: ${outline.components.join(', ')}`] : []),
         ...Object.entries(outline.layout).map(([n, v]) => `Layout ${n}: ${v}`), ...outline.context.map((c) => `Context ${c.path}: ${c.holds}${c.source ? `, from ${c.source}` : ''}`),
-        ...outline.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}`),
+        ...(outline.needs_you.length ? [`Marked with needs_you and still waiting for the user: ${outline.needs_you.join(', ')}`] : []),
         ...outline.questions.map((q) => `Question ${q.ref}: ${q.answer || 'open'}`), ...outline.plan.map((p) => `Plan ${p.ref}: ${p.open ? 'waiting for the user' : 'not open'}`),
         ...outline.proposals.map((p) => `Offered for the library: ${p}`),
         ...Object.entries(full.context).map(([n, v]) => `\nContext ${n}:\n${v}`), ...Object.entries(full.components).map(([n, v]) => `\nComponent ${n}:\n${v}`)];
@@ -109,5 +127,5 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       return surfaces.locked(s, async () => { const r = await library.propose(s, a); surfaces.changed(s); return r; });
     },
   };
-  return tools;
+  return Object.fromEntries(Object.entries(tools).map(([name, run]) => [name, async (a, caller) => { checkFields(name, a); return run(a, caller); }]));
 }

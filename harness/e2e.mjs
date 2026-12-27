@@ -272,7 +272,7 @@ step("a whole item in a worker's file, with fields that its kind does not know, 
   const dir = path.join(cc.root, 'work'); fs.mkdirSync(dir); execFileSync('git', ['init', '-q', dir]); await cc.api('POST', '/api/projects/external', { name: 'work', path: dir });
   const write = (title, more) => fs.writeFileSync(path.join(dir, 'plan.json'), JSON.stringify({ kind: 'idea', data: { pitch: title, ...more } }));
   const sid = await session('extra-demo', []); const f = await open('extra-demo'); const problems = (v) => (v.structured ?? v).problems.join('\n');
-  console.log('   seen, before the file is there:', problems(await update(sid, sent({ i: { file: { project: 'work', path: 'plan.json' } } })))); await f.getByText('Waiting for a file to be written').waitFor();
+  const before = await update(sid, sent({ i: { file: { project: 'work', path: 'plan.json' } } })); assert.deepEqual([problems(before), (before.structured ?? before).no_data], ['', ['i, from plan.json in work']]); await f.getByText('Waiting for a file to be written').waitFor();
   write('First pitch', { owner: 'me', sections: [{ id: 'a', title: 'A', text: 'T', priority: 1 }] }); await f.getByText('First pitch').waitFor();
   assert.equal(problems(await update(sid, QUIET)), '');
   write('Second pitch', { owner: 'you' }); await f.getByText('Second pitch').waitFor();

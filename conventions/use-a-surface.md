@@ -12,7 +12,7 @@ When the user asks for a surface, or a message starts with `Automatic message fr
 - Give the entries of a list ids, and keep them and the item names: updates, comments and drafts hang on them.
 - In each update, remove what is done and put what needs the user above what is only there to look up.
 - Ask with a `choice`. If you also call AskUserQuestion, put the `choice` up first and use the same question and labels.
-- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface.
+- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface. The block goes to this session's active surface, so create that first with `code-surface__update_surface`. For a revised plan, a block with only the `set` that changed is enough.
 
   ````markdown
   ```surface
@@ -26,6 +26,7 @@ When the user asks for a surface, or a message starts with `Automatic message fr
   ````
 - Mark a plan item `verified` only if you checked it.
 - For data that a worker produces, name its file in `sources` instead of copying it.
+- Write what the user changed on the surface into the context, with `set`: `unwritten` lists what is left.
 - Fix every entry in `problems` before you go on.
 - When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
 

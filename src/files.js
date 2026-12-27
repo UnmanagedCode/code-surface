@@ -31,7 +31,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
   function take(k, bytes, version) {
     const type = typeOf(k.ref.path);
     let content;
-    if (type === 'json') { try { content = { value: JSON.parse(bytes.toString('utf8')) }; } catch (e) { content = { problem: `${label(k.ref)} is not valid JSON: ${e.message}` }; } }
+    if (type === 'json') { try { content = { value: JSON.parse(bytes.toString('utf8')) }; } catch (e) { content = { problem: `${label(k.ref)} is not valid JSON: ${e.message}.` }; } }
     else if (type === 'text') content = { value: bytes.toString('utf8') };
     else content = { image: true };
     Object.assign(k, { content, version, hash: hash(bytes.toString('base64')) });
@@ -57,7 +57,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
           if (!st.isFile()) none(k, { problem: `${label(r)} is not a file.` }, version);
           else if (st.size > limit) tooLarge();
           else take(k, await fs.readFile(place.path), version);
-        } catch (e) { none(k, e.code === 'ENOENT' || e.code === 'ENOTDIR' ? { missing: `${label(r)} does not exist yet.` } : { problem: `${label(r)} cannot be read: ${e.code ?? e.message}.` }, 'missing'); }
+        } catch (e) { none(k, e.code === 'ENOENT' || e.code === 'ENOTDIR' ? { missing: `${label(r)} does not exist yet.`, absent: true } : { problem: `${label(r)} cannot be read: ${e.code ?? e.message}.` }, 'missing'); }
         return;
       }
       k.remote = true;
@@ -66,7 +66,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
       try {
         const out = await cc.exec(place, ['sh', '-c', READ, 'sh', place.path, k.content?.value !== undefined || k.content?.image ? k.version : '', String(limit)], { maxOutputBytes: limit + 1000 });
         k.unreachable = false; k.readAt = now();
-        if (out.code === 3) none(k, { missing: `${label(r)} does not exist yet.` }, 'missing');
+        if (out.code === 3) none(k, { missing: `${label(r)} does not exist yet.`, absent: true }, 'missing');
         else if (out.code === 4) tooLarge();
         else if (out.code !== 0) none(k, { problem: `${label(r)} cannot be read.` }, 'unreadable');
         else {
@@ -88,7 +88,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
     return k.reading;
   }
 
-  /** What a file held when it was read last: `{value, hash}`, or `{missing}` or `{problem}` in words; nothing before that. JSON gives data, a picture the address at which this surface serves it, anything else its text. */
+  /** What a file held when it was read last: `{value, hash}`, or `{missing}` or `{problem}` in words, with `absent` when there is no such file; nothing before that. JSON gives data, a picture the address at which this surface serves it, anything else its text. */
   function content(s, r) {
     const { content: c, hash: is, id } = stateOf(r);
     return !c ? {} : c.image ? { value: `file/${s}/${id}?v=${is}`, hash: is } : c.value === undefined ? { ...c, hash: is } : { value: c.value, hash: is };

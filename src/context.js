@@ -47,7 +47,7 @@ function holderOf(context, steps) {
     else if (!isObject(holder)) return { problem: `"${here}" is ${called(holder)}, so there is nothing in it to name.` };
     if (i === steps.length - 1) break;
     const next = child(holder, step);
-    if (next === undefined) return { problem: Array.isArray(holder) ? `There is no entry "${step}" in "${here}". ${some(holder.map((e) => e.id), 'It is empty.')}` : `There is no "${step}" in ${here ? `"${here}"` : 'the context'}. ${some(Object.keys(holder), 'It is empty.')}` };
+    if (next === undefined) return { problem: Array.isArray(holder) ? `There is no entry "${step}" in "${here}". ${some(holder.map((e) => e.id), 'It is empty.')}${ID_RE.test(step) ? ` To add it, set "${here}/${step}" to the whole entry.` : ''}` : `There is no "${step}" in ${here ? `"${here}"` : 'the context'}. ${some(Object.keys(holder), 'It is empty.')}` };
     holder = next;
   }
   return { holder };

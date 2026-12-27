@@ -8,12 +8,14 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 | You do | Effect | Needs an item of kind |
 |---|---|---|
-| Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message | `message-bar` |
+| Type in the message box, then **Send**, the round arrow (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message. While it is on its way the arrow is a turning circle and takes no press | `message-bar` |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet | the question, table or field; a comment button is on every card |
 | Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor sends the item again or the value itself changes in the data | one that takes values, such as `form` |
-| **Point**, then tap anything | A comment on that element. A solid outline shows what the tap names, a dashed one the part that the comment goes to: under the mouse before you tap; on a phone once you have tapped, while the comment box is open. If the conductor updates the item meanwhile, the solid one goes. **Done** without words drops it. An icon, a picture or a shape in a drawing can be named too, and so can a button that is switched off | `message-bar` |
+| **Point**, the target icon, then tap anything | A comment on that element, written in a box above the message bar. Press **Point** again or Escape to stop pointing. A solid outline shows what the tap names, a dashed one the part that the comment goes to: under the mouse before you tap; on a phone once you have tapped, while the comment box is open. If the conductor updates the item meanwhile, the solid one goes. An icon, a picture or a shape in a drawing can be named too, and so can a button that is switched off | `message-bar` |
+| **Add**, or **Update** for a comment that was there, in the comment box | Closes the box and keeps the words as a comment to send. **Add** takes no press without words; emptying an existing comment makes it **Remove**, which drops it | `message-bar` |
+| The cross of the comment box, or Escape in it | Cancels: a new comment is dropped, an existing one has its earlier words again | `message-bar` |
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways | `diagram` |
-| **N to send** | Lists the drafts, to edit or remove | `message-bar` |
+| **N to send**, a pill beside **Send**; **N not sent** when only picks whose field has gone are left | Lists the drafts, to edit or remove | `message-bar` |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them | `plan` |
 | **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
@@ -21,7 +23,8 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Refresh** under an item from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. Nothing that you had not sent shows then: a value is as you sent it last, or as the conductor gave it. All of it is there again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
-- On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone.
+- On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone. The pill beside **Send** is its number alone.
+- Escape closes one thing for each press, the first of these that is open: a diagram under **Enlarge**, the session, pointing, the comment box (while the focus is in it or nowhere), an item's own dialog.
 - A scoring table wider than its card keeps each total beside its name, has buttons to scroll it, and names an empty score that is out of view; pressing that goes there.
 
 ## What waits and what changed

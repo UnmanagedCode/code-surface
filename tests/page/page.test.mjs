@@ -144,7 +144,7 @@ test('free HTML, an agent-made component and a picture from a file work, and any
   await page.getByRole('button', { name: /Point/ }).click();
   await page.getByRole('button', { name: 'A box' }).click();
   await page.getByLabel('Your comment', { exact: true }).fill('bigger');
-  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
   await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<label>Size <input data-field="size"></label><i>v2</i>' } } });
   await page.getByText('v2').waitFor();
   assert.equal(await page.locator('[data-field=size]').inputValue(), 'XL');

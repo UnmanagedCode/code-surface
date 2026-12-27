@@ -35,7 +35,8 @@ const phone = async () => ({ context: await (await browser()).newContext({ viewp
 const desktop = { width: 1280, height: 800 };
 const point = (page) => page.getByRole('button', { name: 'Point', exact: true }).click();
 const field = (page) => page.getByLabel('Your comment', { exact: true });
-const done = (page) => page.getByRole('button', { name: 'Done' }).click();
+const add = (page) => page.getByRole('button', { name: 'Add', exact: true }).click();
+const cross = (page) => page.getByRole('button', { name: 'Cancel comment' });
 /** What is outlined, by the computed style: `[how, words, address]`, the solid one first. */
 const outlined = (page) => page.evaluate(() => {
   const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
@@ -46,7 +47,7 @@ const dashed = async (page) => [...new Set((await outlined(page)).filter(([how])
 const comments = (page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('code-surface:demo:comments:')).map(([, v]) => JSON.parse(v).v));
 /** Points at each, writes its number there, and gives the lines of the message. */
 async function send(r, page, targets) {
-  for (const [i, target] of targets.entries()) { await point(page); await target.click(); await field(page).fill(String(i)); await done(page); }
+  for (const [i, target] of targets.entries()) { await point(page); await target.click(); await field(page).fill(String(i)); await add(page); }
   await page.send(); await until('the message', () => r.cc.prompts().length); return r.cc.prompts()[0].split('\n');
 }
 const line = (page, words) => page.locator('main button', { hasText: words });
@@ -77,7 +78,7 @@ test('on a phone the outlines come with the tap and go with the box', async (t) 
   for (const [what, [at, quote, ref]] of Object.entries(TARGETS)) {
     await point(page); await at(page).tap(); await field(page).waitFor(); const [draft] = await comments(page); assert.deepEqual([draft.quote, draft.ref], [quote, ref], what);
     const seen = await outlined(page); assert.equal(seen[0][0], 'solid', what); assert.deepEqual(await dashed(page), what === 'a title' ? [] : [ref], what); assert.equal(await page.getByText('Then draw.').count(), 1, 'the step is still open');
-    await done(page); await until('no outline', async () => !(await outlined(page)).length); assert.deepEqual(await comments(page), []);
+    await cross(page).click(); await until('no outline', async () => !(await outlined(page)).length); assert.deepEqual(await comments(page), []);
   }
 });
 
@@ -85,7 +86,7 @@ test('on a phone the outlines come with the tap and go with the box', async (t) 
 test('the outline goes when Point is switched off, the mouse leaves, the page scrolls, or the comment is sent', async (t) => {
   const { r, page } = await start(t, { width: 1280, height: 400 }); const none = () => until('no outline', async () => !(await outlined(page)).length); const some = () => until('the outline', async () => (await outlined(page)).length);
   const hover = async () => { await page.getByText('Take one card.').hover(); await page.mouse.move(5, 5); await page.getByText('Take one card.').hover(); await some(); };
-  await point(page); await hover(); await page.getByRole('button', { name: /^Tap something/ }).evaluate((e) => e.click()); await none();
+  await point(page); await hover(); await page.getByRole('button', { name: 'Point', exact: true }).evaluate((e) => e.click()); await none();
   await point(page); await hover(); await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))); await none();
   await page.getByText('Take one card.').click(); await some(); await field(page).fill('x'); await page.send(); await until('the message', () => r.cc.prompts().length); await none();
 });
@@ -113,18 +114,18 @@ test('an update of the item takes the solid outline away while the box is open',
 // Pins: what gets no click, or swallows it, can be named too, and nothing around it is used.
 for (const [size, open] of [['desktop', () => desktop], ['phone', phone]]) test(`a disabled button and an iframe can be named (${size})`, async (t) => {
   const { page } = await start(t, await open()); const press = async (l) => { await l.scrollIntoViewIfNeeded(); const b = await l.boundingBox(); await (size === 'phone' ? page.touchscreen : page.mouse)[size === 'phone' ? 'tap' : 'click'](b.x + b.width / 2, b.y + b.height / 2); };
-  await point(page); await press(page.getByText('Not now')); await field(page).fill('why?'); await sleep(50); assert.deepEqual((await comments(page)).map((c) => c.quote), ['Not now']); assert.ok((await outlined(page)).some(([how, words]) => how === 'solid' && words === 'Not now')); await done(page);
-  await point(page); await press(page.locator('main iframe')); await field(page).fill('film'); assert.equal((await comments(page)).length, 2); await done(page);
+  await point(page); await press(page.getByText('Not now')); await field(page).fill('why?'); await sleep(50); assert.deepEqual((await comments(page)).map((c) => c.quote), ['Not now']); assert.ok((await outlined(page)).some(([how, words]) => how === 'solid' && words === 'Not now')); await add(page);
+  await point(page); await press(page.locator('main iframe')); await field(page).fill('film'); assert.equal((await comments(page)).length, 2); await add(page);
   await press(page.getByRole('button', { name: 'Used 0' })); await page.getByRole('button', { name: 'Used 1' }).waitFor();
 });
 
 // Pins: the tap that names a disabled button does not also press what opens under the finger.
-test('on a phone, a tap on a disabled button where Done will be leaves the box open', async (t) => {
+test('on a phone, a tap on a disabled button where the cross will be leaves the box open', async (t) => {
   const r = await rig(t); const Low = `export default () => <div className="relative h-full"><button type="button" disabled className="absolute inset-0 text-left">Not now</button></div>`;
   await r.put({ low: { kind: 'low' } }, { components: { Low } }); const page = await openPage(t, r, await phone()); const button = page.getByText('Not now');
-  await point(page); await button.tap({ force: true }); const b = await page.getByRole('button', { name: 'Done' }).boundingBox(); await done(page); await field(page).waitFor({ state: 'detached' });
+  await point(page); await button.tap({ force: true }); const b = await cross(page).boundingBox(); await cross(page).click(); await field(page).waitFor({ state: 'detached' });
   await point(page); await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await field(page).waitFor(); await sleep(100); assert.equal(await field(page).count(), 1);
-  await field(page).fill('why?'); await page.getByRole('button', { name: 'Done' }).tap(); await field(page).waitFor({ state: 'detached' });
+  await field(page).fill('why?'); await page.getByRole('button', { name: 'Add', exact: true }).tap(); await field(page).waitFor({ state: 'detached' });
 });
 
 // Pins: elements that their words do not tell apart have a comment and a message each.
@@ -192,7 +193,7 @@ test('unique words go out alone', async (t) => {
 
 // Pins: which element it was stays as it was at the tap, and a later version is told.
 test('a comment on an icon keeps its place when the data changes, and is marked', async (t) => {
-  const { r, page } = await start(t, desktop); await point(page); await line(page, 'Put it').locator('svg').click(); await field(page).fill('down'); await done(page);
+  const { r, page } = await start(t, desktop); await point(page); await line(page, 'Put it').locator('svg').click(); await field(page).fill('down'); await add(page);
   await r.put({ guide: guide({ steps: steps.map((s) => (s.id === 'play' ? { ...s, line: 'Lay it down.' } : s)) }) }); await page.getByText('Lay it down.').waitFor(); await page.send(); await until('the message', () => r.cc.prompts().length);
   assert.equal(r.cc.prompts()[0], 'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide) [written about an earlier version of it]: down');
 });

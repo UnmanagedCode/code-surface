@@ -13,32 +13,36 @@ import { showList } from '@/state/actions';
 import { goodbye, pageId, post, setSurface } from '@/state/api';
 import { loadAll, useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
+import { watchEscape } from '@/state/escape';
 import { calledOf, useEntry } from '@/state/entries';
 import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
-import { watchTaps } from '@/state/point';
+import { closeComment, watchTaps } from '@/state/point';
 import { openStream } from '@/state/stream';
 
 function Dialog({ session, close }: { session: string; close: () => void }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, []);
   // `in` is ignored by cc. It keeps this address different from every page around it: a browser blanks a frame that repeats an ancestor's.
   return <aside className="dialog fixed inset-y-0 right-0 z-10 flex w-full flex-col bg-background shadow-2xl md:w-[min(46rem,60vw)] md:border-l" role="dialog" aria-label="Session" data-ui>
     <header className="flex items-center justify-between border-b px-3 py-1.5"><strong className="min-w-0 truncate text-sm">Session {session}</strong><Button type="button" variant="outline" size="sm" onClick={close}>Close</Button></header>
     <iframe className="w-full flex-1 border-0" title="Session" src={`../../?focus=${encodeURIComponent(session)}&in=surface`} /></aside>;
 }
 
-function PointedBox({ id, close }: { id: string; close: () => void }) {
+/** It stands above the lower dock row, whose height the page sets as `--docked`. A tall row takes half the screen at most, so the box stays on it. */
+function PointedBox({ id }: { id: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const { value: c, set: setC } = useEntry('comments', id);
-  useEffect(() => { box.current?.focus(); }, []);
+  const point = useSurface((s) => s.point); const had = useSurface((s) => !!s.before);
+  useEffect(() => { if (!point) box.current?.focus(); }, [point]);
   if (!c) return null;
-  // Judged from the draft itself, not from what was last drawn: this must never drop typed text.
-  const called = calledOf(c);
-  const done = () => { if (!drafts.get('comments', id)?.text.trim()) setC(null); close(); };
-  return <div className="pointed fixed bottom-28 left-1/2 z-5 grid w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 gap-2 rounded-xl border border-primary bg-card p-3 shadow-xl" data-ui>
-    <strong className="text-sm [overflow-wrap:anywhere]">On {called ? `${called} in ${c.label}` : c.label}</strong>
-    <Textarea ref={box} rows={3} aria-label="Your comment" value={c.text} onChange={(e) => setC({ ...c, text: e.target.value })} />
-    <Button type="button" onClick={done}>Done</Button></div>;
+  const called = calledOf(c); const words = drafts.filled(c.text);
+  return <div className="pointed fixed bottom-[calc(max(var(--under),env(safe-area-inset-bottom))+0.75rem)] left-1/2 z-5 grid max-h-[calc(100dvh-var(--under)-1.5rem)] w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 gap-2 overflow-y-auto rounded-xl border border-primary bg-card p-3 shadow-xl [--under:min(var(--docked,0px),50dvh)]" data-ui>
+    <div className="flex items-start gap-2">
+      <strong className="min-w-0 flex-1 self-center text-sm [overflow-wrap:anywhere]">On {called ? `${called} in ${c.label}` : c.label}</strong>
+      <Button type="button" variant="ghost" size="icon" aria-label="Cancel comment" title="Cancel comment (Esc)" onClick={() => closeComment({ cancel: true })}>
+        <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg></Button>
+    </div>
+    <Textarea ref={box} rows={3} className="max-h-[30dvh]" aria-label="Your comment" value={c.text} onChange={(e) => setC({ ...c, text: e.target.value })} />
+    <Button type="button" className="justify-self-end" disabled={!had && !words} onClick={() => closeComment()}>{!had ? 'Add' : words ? 'Update' : 'Remove'}</Button></div>;
 }
 
 const typing = () => !!document.activeElement?.matches('textarea, input, select');
@@ -74,16 +78,22 @@ export function Surface({ name }: { name: string }) {
     const onError = (e: ErrorEvent) => { if (e.error?.stack) quietly('note', { message: e.error.message, stack: e.error.stack }); };
     const onRejection = (e: PromiseRejectionEvent) => { if (e.reason?.stack) quietly('note', { message: e.reason.message, stack: e.reason.stack }); };
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) location.reload(); };
-    const stopTaps = watchTaps();
+    const stopTaps = watchTaps(); const stopEscape = watchEscape();
     addEventListener('error', onError); addEventListener('unhandledrejection', onRejection); addEventListener('pagehide', goodbye); addEventListener('pageshow', onShow);
     return () => {
       on = false; clearTimeout(retry); clearInterval(beat); stopMarks(); goodbye(); close();
-      stopTaps();
+      stopTaps(); stopEscape();
       removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); removeEventListener('pagehide', goodbye); removeEventListener('pageshow', onShow);
     };
   }, [name]);
 
-  useEffect(() => { if (s.finished) setState({ point: false, pointed: null }); }, [s.finished]);
+  useEffect(() => { if (s.finished) setState({ point: false, pointed: null, before: null }); }, [s.finished]);
+  useEffect(() => {
+    if (!rows) return undefined;
+    const size = new ResizeObserver(() => canvas!.parentElement!.style.setProperty('--docked', `${rows.bottom.getBoundingClientRect().height}px`));
+    size.observe(rows.bottom);
+    return () => size.disconnect();
+  }, [rows]);
   if (!ready) return failed ? <main className="mx-auto mt-[10vh] max-w-xl p-4"><p>{failed}</p><button type="button" className={LINK} onClick={showList}>All surfaces</button></main> : null;
   return <div className={cn(s.point && 'pointing', s.finished && '[&_.comment-btn]:hidden')}>
     {/* `isolate` keeps whatever an item draws, at any z-index, below the page's own layers. */}
@@ -97,7 +107,7 @@ export function Surface({ name }: { name: string }) {
       <div data-dock="over" className="fixed inset-0 z-3 empty:hidden" />
     </div>
     <Message />
-    {s.pointed && <PointedBox key={s.pointed} id={s.pointed} close={() => setState({ pointed: null })} />}
+    {s.pointed && <PointedBox key={s.pointed} id={s.pointed} />}
     {s.dialog && <Dialog session={s.dialog} close={() => setState({ dialog: null })} />}
   </div>;
 }

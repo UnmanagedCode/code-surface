@@ -59,6 +59,8 @@ export type PageState = ServerState & {
   point: boolean;
   /** The draft of the comment that a tap in Point mode opened. */
   pointed: string | null;
+  /** What the draft at `pointed` was when its box opened, for cancel; null if it had no words. */
+  before: Record<string, any> | null;
   /** The session whose page is open beside the surface. */
   dialog: string | null;
   refusals: Refusal[];
@@ -67,7 +69,7 @@ export type PageState = ServerState & {
 };
 
 export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null, sentAt: {}, needs: [],
-  online: true, point: false, pointed: null, dialog: null, refusals: [], statuses: [] };
+  online: true, point: false, pointed: null, before: null, dialog: null, refusals: [], statuses: [] };
 let state: PageState = EMPTY;
 const listeners = new Set<() => void>();
 export const getState = () => state;

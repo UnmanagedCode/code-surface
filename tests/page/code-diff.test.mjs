@@ -146,7 +146,7 @@ test('a line that waits on the user says so, also in an unchanged stretch, until
   const point = (to) => page.getByRole('button', { name: 'Point', exact: true }).click().then(to); await point(() => row(3).getByText('L3', { exact: true }).click()); await page.keyboard.type('a'); await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], 'On "L3" in a.txt, line 3: L3 (x/n3): a');
   await r.put({ x: { ...x, needs_you: ['n5'] } }); await waits(5).waitFor(); const b = await waits(5).boundingBox(); await point(() => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)); await page.keyboard.type('b'); await page.send(); await sent(r, 3); assert.equal(r.cc.prompts()[2], 'On "a.txt, line 5: l5" (x/n5): b');
   // What Point made on something in a line, here the empty column of its sign, is not the comment of the line.
-  await point(() => row(5).locator('[data-line] + span').click()); await page.keyboard.type('c'); await page.getByRole('button', { name: 'Done' }).click(); await page.getByRole('button', { name: '1 to send' }).waitFor();
+  await point(() => row(5).locator('[data-line] + span').click()); await page.keyboard.type('c'); await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('button', { name: '1 to send' }).waitFor();
   assert.equal(await page.getByPlaceholder('Comment on this line').count(), 0); assert.equal(await number(page, 'a.txt, line 5: l5').getAttribute('aria-expanded'), 'false');
 });
 
@@ -221,7 +221,7 @@ describe('an unsent comment, when the code around its line changes', { concurren
   test('the line that now has its old number takes a comment of its own, by its number and by Point', async (t) => {
     const { page, r, make, at, after } = await begin(t, 'diff'); await after(make(edit((l) => { l.unshift('new();'); }, WAS)));
     await number(page, `${NAME}, line 9: h();`).click(); await page.keyboard.type('fine'); assert.equal(await box(page, `${NAME}, line 10: limit();`).inputValue(), 'too low');
-    await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator(`[data-ref="${at('n10')}"]`).getByText('limit();', { exact: true }).click(); await page.keyboard.type('really'); await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator(`[data-ref="${at('n10')}"]`).getByText('limit();', { exact: true }).click(); await page.keyboard.type('really'); await page.getByRole('button', { name: 'Add', exact: true }).click();
     await after(make(edit((l) => { l.unshift('newer();', 'new();'); }, WAS))); await page.send(); await sent(r);
     assert.equal(r.cc.prompts()[0], [`On "${NAME}, line 11: limit();" (${at('n11')})${MARKED}: too low`, `On "${NAME}, line 10: h();" (${at('n10')})${MARKED}: fine`, `On "limit();" in ${NAME}, line 11: limit(); (${at('n11')})${MARKED}: really`].join('\n'));
   });

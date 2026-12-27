@@ -85,9 +85,35 @@ try {
         const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'guide'); const line = f.getByText('Shuffle the discards.');
         for (const [name, at] of [['line', line], ['icon', f.locator('button', { has: line }).locator('svg')]]) {
           await f.getByRole('button', { name: 'Point', exact: true }).click(); await (size === 'phone' ? at.tap() : at.hover()); await l.page.waitForTimeout(200); await l.page.screenshot({ path: path.join(shots, `${size}-${scheme}-point-${name}.png`) });
-          if (size === 'desktop') await at.click(); await f.getByRole('button', { name: 'Done' }).click();
+          if (size === 'desktop') await at.click(); await f.getByRole('button', { name: 'Cancel comment' }).click();
         }
         await l.page.context().close();
+      }
+      // The message bar in each of its states, and the comment box of Point above it.
+      const sid7 = await conductor([turn('', ['Noted.'])]);
+      await cc.tool(sid7, 'update_surface', { surface: 'bar', title: 'The message bar', items: { top: { kind: 'top-strip' }, store: items.store, notes: { kind: 'text', title: 'Notes', data: { text: 'The old reader goes once the new one has run for a week.\n\nNobody has asked for an export so far.' } }, bar: { kind: 'message-bar' } } });
+      for (const scheme of ['light', 'dark']) for (const width of [320, 390, 1280]) {
+        const touch = width < 700; const l = { page: await (await browser.newContext({ viewport: { width, height: touch ? 844 : 800 }, colorScheme: scheme, isMobile: touch, hasTouch: touch })).newPage() };
+        const f = await visit(l, 'bar'); await f.locator('[data-dock] footer').waitFor();
+        const take = async (name) => { await l.page.mouse.move(1, 1); await l.page.waitForTimeout(250); await l.page.screenshot({ path: path.join(shots, `bar-${width}-${scheme}-${name}.png`) }); };
+        const button = (name) => f.getByRole('button', { name, exact: true }); const message = f.getByLabel('Message to the conductor'); const comment = f.getByLabel('Your comment', { exact: true }); const count = f.getByRole('button', { name: /to send$/ });
+        const aim = async (words) => { await button('Point').click(); await f.getByText(words).click(); await comment.waitFor(); };
+        const LONG = 'Keep the old reader for now.\nWe have no way back once the files are converted, and nobody has tried the export on a large project.\nAsk again on Friday.';
+        await take('1-empty');
+        await message.fill(LONG); await take('2-lines');
+        await message.fill(''); await button('Point').click(); await take('3-pointing');
+        await message.fill('About this one:'); await take('4-pointing-with-text');
+        await button('Point').click(); await message.fill('');
+        await aim('Nobody has asked'); await comment.fill('Somebody did, last week.'); await take('8-comment-new');
+        await button('Add').click(); await take('5-count');
+        await count.click(); await take('6-list'); await count.click();
+        await aim('Nobody has asked'); await take('9-comment-existing');
+        await message.fill(LONG); await take('10-comment-above-grown');
+        await message.fill(''); await l.page.setViewportSize({ width, height: 440 }); await take('11-comment-440'); await l.page.setViewportSize({ width, height: touch ? 844 : 800 });
+        await button('Cancel comment').click();
+        let held; await l.page.route('**/api/submit*', (route) => { held = route; }); await button('Send').click(); await button('Sending…').waitFor(); await take('7-sending');
+        await held.abort(); await l.page.unrouteAll(); await f.getByRole('alert').waitFor(); await take('12-refused');
+        await f.evaluate(() => localStorage.clear()); await l.page.context().close();
       }
       // Every component that comes with the plugin, one picture each.
       for (const { scheme, size, viewport } of looks) {

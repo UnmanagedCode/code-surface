@@ -43,8 +43,16 @@ const releaseItems = ({ fast, half, rows, risk }) => ({
   compare: { kind: 'text', title: 'Two ways to send the notes', data: { text: 'By mail: everyone gets them, few read them. In the app: only who opens it sees them, at the moment that it matters.' } },
   notes: { kind: 'choice', data: { prompt: 'How do the users hear about this release?', options: [{ id: 'app', label: 'In the app', description: 'A short message after signing in.' }, { id: 'mail', label: 'By mail', description: 'On the morning of the release.' }] } },
   risks: { kind: 'text', title: 'Risks', data: { text: `- The old version cannot read data written by the new one.\n- ${risk}` } },
+  walk,
   check: { kind: 'page', title: 'Try the new sign-in page', needs_you: true, data: { intro: 'Sign in once on your own phone and say here what you noticed. I cannot check the look on a real phone myself.', parts: [{ id: 'noticed', kind: 'comment', data: { prompt: 'What did you notice?' } }] } },
 });
+/** Steps with no gap between them, several of which wait. */
+const walk = { kind: 'walk', title: 'Before Monday', needs_you: ['backup', 'mail', 'phone'], data: { steps: [
+  step('backup', 'Restore a backup once', 'Nobody has tried it this year.'), step('mail', 'Read the mail to the users', 'It goes out at 07:00.'), step('phone', 'Name who answers the phone', 'For the first two days.')] } };
+const WALK = `import { Card, Part } from '@surface/kit';
+export const about = { description: 'Steps one under another.', example: { steps: [{ id: 'a', title: 'Draw', text: 'Take one card.' }] } };
+export const check = (d) => (Array.isArray(d.steps) ? null : '"steps" must be a list.');
+export default ({ data, title }) => <Card title={title}>{data.steps.map((s) => <Part key={s.id} id={s.id} label={s.title} className="border-t py-3"><b className="block">{s.title}</b><p className="text-sm text-muted-foreground">{s.text}</p></Part>)}</Card>;`;
 const later = { later: { kind: 'text', title: 'Moved to the next release', data: { text: '- Sign in with a passkey\n- Import from Google Sheets' } } };
 const HALF = 'On Monday at 07:00 instead of Friday. Going back takes two minutes.';
 export const release = {
@@ -53,7 +61,8 @@ export const release = {
   after: { ...releaseItems({ fast: '**The import is now four times as fast**: 40 000 rows in 11 seconds. That was the last measurement we were waiting for.', half: HALF, risk: 'Two customers use their own import.',
     rows: [row('import', 'Faster import', 'Merged', 212), row('signin', 'New sign-in page', 'Merged', 48), row('excel', 'Export to Excel', 'In review', 31), row('dark', 'Dark theme', 'Merged', 9), row('help', 'Help pages', 'Not started', '–')] }),
     help: { kind: 'text', title: 'First help page', data: { text: 'Draft of the page about importing, ready to read. The pictures follow tomorrow.' } }, ...later },
-  order: ['top', 'now', 'plan', 'work', 'compare', 'notes', 'risks', 'check', 'help', 'later', 'bar'],
+  components: { Walk: WALK },
+  order: ['top', 'now', 'plan', 'work', 'compare', 'notes', 'risks', 'walk', 'check', 'help', 'later', 'bar'],
   planText: block({ items: { plan: releasePlan(HALF) } }),
 };
 /** A component with marks of its own look, on a surface without a strip or a bar. */

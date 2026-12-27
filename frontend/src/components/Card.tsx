@@ -11,7 +11,7 @@ import { useComment } from './CommentBox';
 import { Mark } from './Mark';
 
 /** As wide as cc's own column, and a little in from the edges of the screen. */
-export const CARD = 'part mx-auto mt-3 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 md:w-[calc(100%-2rem)] md:p-4';
+export const CARD = 'part mx-auto mt-3 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 pt-4 md:w-[calc(100%-2rem)] md:p-4';
 
 function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ function Frame({ title, mark, className, children }: Props) {
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
   const waits = useMarkAt(ref) === 'waiting' && mark;
-  return <Marked.Provider value={mark}><section className={cn(CARD, 'part-card', waits && 'border-warning ring-1 ring-warning', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark />}
+  return <Marked.Provider value={mark}><section className={cn(CARD, 'part-card', waits && 'waits', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark className="-top-px -left-px" />}
     {title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}{children}
     {item?.sources && <Sources list={item.sources} />}
     {box && <div className="clear-both mt-2" data-ui>{box}</div>}</section></Marked.Provider>;

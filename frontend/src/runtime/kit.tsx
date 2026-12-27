@@ -52,7 +52,7 @@ export function useQueue(): { text: string; setText: (words: string) => void; en
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
 export const usePoint = (): [boolean, (on: boolean) => void] => [readSurface((s) => s.point), (on) => { if (!getState().finished) setState({ point: on }); }];
 
-/** `<Mark />` is the pill that `Card` has on its edge, for this element or, with `address`, another; what it stands in must be positioned.
+/** `<Mark />` is the label of `Card`, for this element or, with `address`, another; it lies over the top 16 px at the left of what it stands in, which must be positioned.
  *  `<Attention />` is the two counts in `top-strip`; a tap goes to the next. Both use only the two hooks below, so you can draw your own. */
 export { Attention, Mark } from '@/components/Mark';
 /** What to mark this element with, or the one at `address`: 'waiting' on the user, 'unsent' (entered, not sent), 'new' or 'changed' since the user last looked, or null.
@@ -122,7 +122,8 @@ export function useColors(): Colors {
 
 /** A named element the user can comment on. Its address is its parent's plus `id`.
  *  Its comment button is its first child. As a table row, `as="tr"`, it has none: the user comments on it with Point.
- *  It shows that it waits on the user, and where in it something changed; `mark={false}` leaves that to you, also in what it holds. */
+ *  It shows that it waits on the user, and where in it something changed; `mark={false}` leaves that to you, also in what it holds.
+ *  It has padding, room for the frame and label of what waits; your classes change it, per side. With less than 12 px at the top only the frame shows. `mark={false}` leaves out the marks and that padding. */
 export function Part({ id, label, as: As = 'div', mark: asked, className, children, ...rest }: { id: string; label?: string; as?: ElementType; mark?: boolean; className?: string; children?: ReactNode; [k: string]: unknown }) {
   const parent = useContext(Address);
   const ref = parent ? `${parent}/${id}` : id;
@@ -132,13 +133,13 @@ export function Part({ id, label, as: As = 'div', mark: asked, className, childr
   const around = useContext(Marked); const mark = asked ?? around ?? true;
   const { marks, ...place } = usePlace(ref, mark);
   return <Address.Provider value={ref}><Marked.Provider value={mark}>{As === 'tr' ? <tr {...rest} className={cn(className, marks)} {...place} data-ref={ref} data-label={name}>{children}</tr>
-    : <As {...rest} className={cn('part', className, marks)} {...place} data-ref={ref} data-label={name}>{button}{mark && <PartMark address={ref} />}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As>}</Marked.Provider></Address.Provider>;
+    : <As {...rest} className={cn('part', mark && 'roomy', className, marks)} {...place} data-ref={ref} data-label={name}>{button}{mark && <PartMark address={ref} />}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As>}</Marked.Provider></Address.Provider>;
 }
 
 /** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
 export function Parts({ parts }: { parts?: { id: string; kind: string; title?: string; data?: any }[] }) {
   const own = useContext(Address);
-  return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={{ ref: own ? `${own}/${p.id}` : p.id, title: p.title }}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-1">
+  return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={{ ref: own ? `${own}/${p.id}` : p.id, title: p.title }}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-3">
     {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part></Framed.Provider>)}</>;
 }
 

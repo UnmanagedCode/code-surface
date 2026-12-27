@@ -213,7 +213,7 @@ export default ({ data }) => <div className="p-4">{data.steps.map((s) => <Step k
     const page = await openPage(t, r, { width }); const line = (id) => page.locator(`[data-ref="own/${id}"] .flex-1`);
     for (const open of [false, true]) for (const id of ['a', 'b']) {
       if (open) await line(id).click(); await line(id).waitFor(); assert.equal(await page.locator(`[data-ref="own/${id}"] p`).count(), open ? 1 : 0);
-      const [top, gap] = await line(id).evaluate((e) => { const part = e.closest('.part'); const b = e.getBoundingClientRect(); return [b.top - part.getBoundingClientRect().top, part.querySelector('.comment-btn').getBoundingClientRect().left - b.right]; });
+      const [top, gap] = await line(id).evaluate((e) => { const part = e.closest('.part'); const b = e.getBoundingClientRect(); return [b.top - part.getBoundingClientRect().top - parseFloat(getComputedStyle(part).paddingTop), part.querySelector('.comment-btn').getBoundingClientRect().left - b.right]; });
       assert.equal(top, 0, `${id} at ${width} px`); assert.ok(gap >= 0 && gap < 6, `${id} at ${width} px: ${gap}`);
     }
   }

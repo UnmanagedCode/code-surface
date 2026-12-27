@@ -44,7 +44,7 @@ function Bars({ rows, series, x, unit }) {
       {!!r[s.id] && <span data-bar className={`absolute inset-y-0 min-w-px ${r[s.id] > 0 ? 'rounded-r' : 'rounded-l'} ${LOOKS[i].fill}`} style={{ left: share(Math.min(0, r[s.id]) - lo), width: share(Math.abs(r[s.id])) }} />}</div></div>;
   const [only] = series;
   return <>{series.length === 1 && <p className={`text-sm text-muted-foreground ${WRAP}`}>{only.label}</p>}
-    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} className="border-t pt-2.5 pb-3 first-of-type:border-t-0">
+    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} className="border-t pt-4 pb-3 first-of-type:border-t-0">
       <div className="min-w-0 overflow-hidden">{series.length === 1 ? bar(r, only, 0, nameOf(r, x)) : <><h3 className={`font-semibold ${WRAP}`}>{nameOf(r, x)}</h3>{series.map((s, i) => bar(r, s, i, s.label))}</>}</div></Part>)}</>;
 }
 
@@ -130,7 +130,7 @@ function Lines({ rows, series, x, unit }) {
           className="flex h-9 max-w-full flex-none cursor-pointer items-center gap-2 rounded-md border px-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring aria-pressed:bg-muted"><Shape is={is} /><span className="truncate">{label}</span><span className="flex-none text-muted-foreground">{word}</span></button>;
       })}
       {news.length > MOST_NEWS && <span className="flex-none py-2 text-muted-foreground">and {news.length - MOST_NEWS} more</span>}</div>}
-    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-3 rounded-lg border bg-background p-3">
+    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-3 rounded-lg border bg-background p-3 pt-4">
       <h3 className={`font-semibold ${WRAP}`}>{name}</h3>
       <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1">{series.map((s, i) => <li key={s.id} className="flex max-w-full items-baseline gap-2">
         <svg aria-hidden viewBox="0 0 26 8" className={`h-2 w-6.5 flex-none ${LOOKS[i].text}`}><path d="M0 4H26" stroke="currentColor" strokeWidth="2.5" strokeDasharray={LOOKS[i].dash} /></svg>

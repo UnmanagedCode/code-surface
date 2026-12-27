@@ -65,7 +65,7 @@ try {
       // What waits and what changed, as the user finds it after an update that came while the page was closed.
       const visit = async (l, name) => { await l.page.goto('about:blank'); await l.page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const f = await frameOf(l.page, name); await f.locator('.item').first().waitFor({ state: 'attached' }); await l.page.waitForTimeout(500); return f; };
       const sid3 = await conductor([turn('START', [{ plan: release.planText }]), turn('', ['Noted.'])]);
-      await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', items: release.before, order: release.order.filter((n) => release.before[n]) });
+      await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', items: release.before, components: release.components, order: release.order.filter((n) => release.before[n]) });
       const sid4 = await conductor([turn('', ['Noted.'])]);
       await cc.tool(sid4, 'update_surface', { surface: 'deliveries', title: 'Release 4.2', items: deliveries.before, components: deliveries.components });
       await Promise.all(looks.map(async (l) => { l.page = await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, reducedMotion: 'reduce', isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage(); await visit(l, 'release'); await visit(l, 'deliveries'); }));

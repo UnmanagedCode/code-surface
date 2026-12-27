@@ -13,7 +13,7 @@ export const check = (d: any) => (typeof d.pitch !== 'string' ? '"pitch" must be
 const TAG: Record<string, ['ok' | 'warn', string]> = { settled: ['ok', 'Settled'], open: ['warn', 'Open'], assumption: ['warn', 'Assumption'] };
 export default function Idea({ data }: { data: any }) {
   return <><Part id="pitch" label="The pitch" className="text-lg"><Md text={data.pitch} /></Part>
-    {(data.sections ?? []).map((s: any) => <Part key={s.id} id={s.id} label={s.title} className="mt-4 border-t pt-4 pb-1">
+    {(data.sections ?? []).map((s: any) => <Part key={s.id} id={s.id} label={s.title} className="mt-4 border-t pt-4 pb-3">
       <h3 className="mb-2 font-semibold"><Inline text={s.title} /> {TAG[s.status] && <Tag tone={TAG[s.status][0]}>{TAG[s.status][1]}</Tag>}</h3><Md text={s.text} /></Part>)}
     <Parts parts={data.parts} /></>;
 }

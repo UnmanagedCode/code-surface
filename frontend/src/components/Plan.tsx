@@ -28,7 +28,7 @@ export default function Plan({ data }: { data: any }) {
   const noun = n === 1 ? 'note' : 'notes';
   return <>{data.summary && <Md text={data.summary} />}
     {doubtful > 0 && <Warn>{doubtful} of {data.items.length} items are not verified.</Warn>}
-    <div>{data.items.map((i: any) => <Part key={i.id} id={i.id} label={i.title} className={cn('step my-3 border-l-3 px-3 py-1.5', i.verified === true ? 'border-success' : 'unverified border-dashed border-warning bg-warning/10')}>
+    <div>{data.items.map((i: any) => <Part key={i.id} id={i.id} label={i.title} className={cn('step my-3 border-l-3 p-3 pt-4', i.verified === true ? 'border-success' : 'unverified border-dashed border-warning bg-warning/10')}>
       <h3 className="mb-2 font-semibold"><Inline text={i.title} /> {i.verified === true ? <Tag tone="ok">Verified</Tag> : <Tag tone="warn">Unverified</Tag>}</h3>
       {i.text && <Md text={i.text} />}{i.basis && <p className="mt-1 text-sm text-muted-foreground">Basis: <Inline text={i.basis} /></p>}</Part>)}</div>
     <Parts parts={data.parts} />

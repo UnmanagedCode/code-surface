@@ -42,7 +42,7 @@ export default function Timeline({ data, title }) {
   return <Card title={title}>
     <ol className="ml-1.5">{events.map((e) => {
       const state = STATES[e.state];
-      return <Part key={e.id} as="li" id={e.id} label={e.title} className="border-l-2 pl-5">
+      return <Part key={e.id} as="li" id={e.id} label={e.title} className="border-l-2 pt-4 pb-3 pl-5">
         <span aria-hidden className={`absolute top-5.5 -left-[7px] z-2 size-3 rounded-full border-2 ${state?.dot ?? 'border-border bg-border'}`} />
         <p className="text-sm text-muted-foreground tabular-nums"><When at={e.at} />{e.to !== undefined && <> to <When at={e.to} /></>}
           {state && <span className={`ml-2 inline-block rounded-full border border-current px-2 text-xs font-semibold ${state.text}`}>{state.word}</span>}</p>

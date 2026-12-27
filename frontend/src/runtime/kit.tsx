@@ -139,7 +139,7 @@ export function Part({ id, label, as: As = 'div', mark: asked, className, childr
 /** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
 export function Parts({ parts }: { parts?: { id: string; kind: string; title?: string; data?: any }[] }) {
   const own = useContext(Address);
-  return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={{ ref: own ? `${own}/${p.id}` : p.id, title: p.title }}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t">
+  return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={{ ref: own ? `${own}/${p.id}` : p.id, title: p.title }}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-3">
     {p.title && <h3 className="mb-3 font-semibold">{p.title}</h3>}<Draw kind={p.kind} data={p.data} title={p.title} /></Part></Framed.Provider>)}</>;
 }
 

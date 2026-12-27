@@ -112,10 +112,10 @@
      `.canvas`: free HTML has this sheet too. `!important`, since a utility such as `outline-none` comes later; inward, since what clips would cut it off. */
   [data-aim=part], :where(.contents[data-aim=part] > :not([data-ui], [data-ref])) { outline: 1px dashed var(--primary) !important; outline-offset: -1px !important; }
   [data-aim=it], .contents[data-aim=it] > :not([data-ui], [data-ref]) { outline: 2px solid var(--primary) !important; outline-offset: -2px !important; }
-  /* Chrome paints an outline under the positioned content of its element: on what waits it goes further in, past the amber. A part's frame,
-     which starts inside whatever border the part has, draws it too. */
-  .waits[data-aim] > .frame { outline: inherit !important; }
-  .waits[data-aim=part], .waits[data-aim=part] > .frame { outline-offset: -3px !important; }
-  .waits[data-aim=it], .waits[data-aim=it] > .frame { outline-offset: -4px !important; }
+  /* Chrome paints an outline under the positioned content of its element: on what waits, and on a part with a frame, it goes further in,
+     past the amber. The frame, which starts inside whatever border the part has, draws it too. */
+  [data-aim] > .frame { outline: inherit !important; }
+  :is(.waits, :has(> .frame))[data-aim=part], [data-aim=part] > .frame { outline-offset: -3px !important; }
+  :is(.waits, :has(> .frame))[data-aim=it], [data-aim=it] > .frame { outline-offset: -4px !important; }
 }
 @media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

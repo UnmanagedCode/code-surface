@@ -222,7 +222,8 @@ export default ({ data }) => <Card title="Stack">{data.rows.map((x) => <Part key
     assert.deepEqual(Object.fromEntries(await page.locator('main .part-card > .mark').evaluateAll((all) => all.map((e) => { const a = e.parentElement.getBoundingClientRect(); const b = e.getBoundingClientRect(); return [e.dataset.is, b.left >= a.left && b.top >= a.top && b.right <= a.right && b.bottom <= a.bottom]; }))), { waiting: true, unsent: true, changed: true, new: true });
   });
 
-  // Pins: a part has padding for its marks; the author's classes change it per side, and mark={false} leaves it out.
+  // Pins: a part has padding for its marks; the author's classes change it per side, and mark={false} leaves it out. The entries that come with
+  // the plugin and are parted by a line keep their room above and below without it.
   test('a part has padding by default, which classes change and mark={false} leaves out', async (t) => {
     // In the source: the page makes rules for the classes that stand there.
     const Pads = `import { Part } from '@surface/kit';
@@ -231,14 +232,33 @@ export default () => <div>{ROWS.map(([id, pad, mark]) => <Part key={id} id={id} 
     const r = await rig(t); await r.put({ o: { kind: 'pads' } }, { components: { Pads } }); const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.locator('[data-ref="o/off"]').waitFor();
     assert.deepEqual(Object.fromEntries(await page.locator('[data-ref^="o/"]').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); return [e.dataset.ref.slice(2), [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat)]; }))),
       { bare: [16, 12, 12, 12], y: [12, 12, 12, 12], left: [16, 12, 12, 24], none: [0, 0, 0, 0], wide: size.width >= 768 ? [24, 24, 24, 24] : [16, 12, 12, 12], off: [0, 0, 0, 0] });
+    const Around = `import { Card, Draw } from '@surface/kit';
+import '@surface/components/Chart';
+import '@surface/components/Timeline';
+export default ({ data }) => <Card title="Around" mark={data.mark}>
+  <Draw kind="idea" data={{ pitch: 'A pitch.', sections: [{ id: 'who', title: 'Who', text: 'People.' }] }} />
+  <Draw kind="page" data={{ parts: [{ id: 'entry', kind: 'text', data: { text: 'An entry.' } }] }} />
+  <Draw kind="chart" data={{ type: 'bars', x: 'n', series: [{ id: 'v', label: 'V' }], rows: [{ id: 'bar', n: 'One', v: 1 }] }} />
+  <Draw kind="timeline" data={{ events: [{ id: 'event', title: 'Deployed', at: '2026' }] }} /></Card>;`;
+    const drawn = async (mark) => {
+      await r.put({ o: null, x: { kind: 'around', data: { mark } } }, { components: { Around } }); await page.getByText('Deployed').waitFor(); await page.getByText('An entry.').waitFor();
+      return Object.fromEntries(await page.locator('.part[data-ref^="x/"]').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); return [e.dataset.ref.slice(2), [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat)]; })));
+    };
+    const at = [16, 12, 12, 12]; const off = [16, 0, 12, 0];
+    assert.deepEqual(await drawn(true), { pitch: at, who: at, entry: at, bar: at, event: [16, 12, 12, 20] });
+    await r.put({ x: null }); await page.locator('[data-ref="x/event"]').waitFor({ state: 'detached' });
+    assert.deepEqual(await drawn(false), { pitch: [0, 0, 0, 0], who: off, entry: off, bar: off, event: [16, 0, 12, 20] });
   });
 
-  // Pins: the outline of Point is seen on what waits, inside its amber one, also on the edges where the element has a border.
+  // Pins: the outline of Point is seen on what waits or is not sent, inside its amber one, also on the edges where the element has a border.
   // Read off the picture: the computed style cannot tell what is painted over.
-  test('Point over a waiting part, card or table row shows both outlines', async (t) => {
-    const Edges = `import { Part } from '@surface/kit';
+  test('Point over a part, card or table row with an amber outline shows both outlines', async (t) => {
+    const Edges = `import { Part, useAddress, useDraft } from '@surface/kit';
+function Set({ id }) { const [, enter] = useDraft('fields', useAddress() + '/' + id); return <button onClick={() => enter({ label: id, value: 'yes' })}>Set {id}</button>; }
 const ROWS = [['plain', ''], ['box', 'border'], ['top', 'border-t'], ['left', 'border-l-2'], ['thick', 'border-l-3']];
-export default () => <div className="p-3">{ROWS.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><p>Words in {id}</p></Part>)}</div>;`;
+const LOW = [['low', 'py-1'], ['low-box', 'border py-1']];
+export default () => <div className="p-3">{ROWS.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><p>Words in {id}</p></Part>)}
+  {LOW.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><Set id="in" /><p>Words in {id}</p></Part>)}</div>;`;
     const r = await rig(t); await r.put({ o: { kind: 'edges', needs_you: ['plain', 'box', 'top', 'left', 'thick'] }, c: { ...text('Words in a card'), needs_you: true }, w: { kind: 'table', needs_you: ['a'], data: { columns: [{ id: 'n', label: 'N' }, { id: 'm', label: 'M' }], rows: [{ id: 'a', n: 'x', m: 'last cell' }] } } }, { components: { Edges } });
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 7);
     /** What is painted from an edge of `target` inward, halfway along it: the amber, and the colour of Point further in than the amber. */
@@ -255,10 +275,14 @@ export default () => <div className="p-3">{ROWS.map(([id, edge]) => <Part key={i
       }, [shot.toString('base64'), side]);
     };
     const part = (id) => page.locator(`[data-ref="o/${id}"]`); const words = (s) => page.getByText(s, { exact: true });
+    // With too little top padding for the label, what is not sent has a dashed frame.
+    for (const id of ['low', 'low-box']) await part(id).getByRole('button', { name: 'Set in' }).click();
+    await page.locator('.frame[data-is=unsent]').nth(1).waitFor();
     const card = page.locator('section[data-ref=c]'); const row = page.locator('tr[data-ref="w/a"]');
     const seen = {};
     for (const [what, at, host, sides, how] of [
       ...[['plain', ['left', 'top']], ['box', ['left', 'top']], ['top', ['top']], ['left', ['left']], ['thick', ['left']]].flatMap(([id, sides]) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), sides], [`${id} itself`, part(id), part(id), sides, { position: { x: 60, y: 8 } }]]),
+      ...['low', 'low-box'].flatMap((id) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), ['left']], [`${id} itself`, part(id), part(id), ['left'], { position: { x: 180, y: 8 } }]]),
       ['a card', words('Words in a card'), card, ['left']], ['a row', words('last cell'), row, ['left']]]) {
       await at.scrollIntoViewIfNeeded(); await settle(); await page.getByRole('button', { name: 'Point', exact: true }).click(); await at.hover(how);
       await until(`the outline of ${what}`, () => host.evaluate((e) => e.hasAttribute('data-aim')));

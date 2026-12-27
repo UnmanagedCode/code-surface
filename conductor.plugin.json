@@ -59,7 +59,7 @@
             },
             "needs_you": {
               "type": "object",
-              "description": "Item name → true, or a list of ids in the item (`part/row` for one inside a part): marks what waits on the user until they send something about it. Sending it again asks again; false ends it. An open `choice` and a plan to approve are marked by themselves."
+              "description": "Item name → true, or a list of ids in the item (`part/row` for one inside a part): marks what waits on the user until they send something about it. A list replaces the item's earlier marks. Sending it again asks again; false ends it. An open `choice` and a plan to approve are marked by themselves."
             },
             "order": {
               "type": "array",
@@ -127,11 +127,11 @@
               "items": {
                 "type": "string"
               },
-              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet. It does not wait on the user."
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet."
             },
             "unwritten": {
               "type": "array",
-              "description": "What the user changed and sent, and you have not written into the context: `path` is where to `set` it, `ref` its place on the page.",
+              "description": "What the user changed and sent, and you have not written into the context. `value` is what the page showed, `path` the entry that the change belongs to, empty if there is no single one, and `ref` its place on the page. `set` the field in that entry, for a lane to its `id`, or change the file that fills it.",
               "items": {
                 "type": "object",
                 "properties": {
@@ -240,11 +240,11 @@
               "items": {
                 "type": "string"
               },
-              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet. It does not wait on the user."
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet."
             },
             "unwritten": {
               "type": "array",
-              "description": "What the user changed and sent, and you have not written into the context: `path` is where to `set` it, `ref` its place on the page.",
+              "description": "What the user changed and sent, and you have not written into the context. `value` is what the page showed, `path` the entry that the change belongs to, empty if there is no single one, and `ref` its place on the page. `set` the field in that entry, for a lane to its `id`, or change the file that fills it.",
               "items": {
                 "type": "object",
                 "properties": {

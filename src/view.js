@@ -1,5 +1,4 @@
 // The state of a surface as a page gets it.
-import { lies } from './context.js';
 import { hash } from './items.js';
 import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
@@ -31,9 +30,9 @@ export function createView({ store, updates, files, link, tracked, finished, ope
   }
   /** The projects on other systems that this item's files come from: `[{project, system, at, unreachable}]`, with `at` of the file read longest ago. */
   function sourcesOf(s, name) {
-    const { binds } = store.made(s).get(name); const out = new Map();
+    const { shows } = store.made(s).get(name); const out = new Map();
     for (const [path, { file }] of Object.entries(store.meta(s).sources)) {
-      const is = binds.some((b) => lies(b, path) || lies(path, b)) && files.status(file);
+      const is = shows(path) && files.status(file);
       if (!is) continue;
       const id = `${is.project}@${is.system}`; const had = out.get(id);
       out.set(id, { ...is, at: Math.min(had?.at ?? Infinity, is.at), unreachable: is.unreachable || !!had?.unreachable });

@@ -116,8 +116,8 @@ function newsOf(ref: string): News | null {
 }
 /** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
 function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
-  const all = pending();
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
+  const all = pending(); const { kept } = all;
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
 /** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
 const isAsked = (ref: string) => { const { needs, plans, askedAt } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, (section, d) => isForNow(section, d, askedAt[ref]))); };

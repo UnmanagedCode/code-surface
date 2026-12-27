@@ -273,13 +273,13 @@ export default ({ data }) => <Card title="It"><Tabs defaultValue="a"><TabsList><
     await page.getByRole('tab', { name: 'Notes' }).click(); await field.waitFor({ state: 'detached' }); await r.put({ x: { kind: 'own', data: after }, zz: { kind: 'text', data: { text: 'it is there' } } }); await page.getByText('it is there').waitFor(); return { r, page, field };
   };
   test('in a closed tab: with the same field it goes out unmarked; with a changed one it is refused with what to do, and after a look at it, it goes', async (t) => {
-    const a = await inTab(t, 'Form', pick(ALL).data, 'Store', { fields: [...pick(ALL).data.fields, { id: 'more', label: 'More', type: 'text' }] }); await a.page.send(); await sent(a.r); assert.equal(a.r.cc.prompts()[0], '"Store" (x/store): Beta');
+    const a = await inTab(t, 'Form', pick(ALL).data, 'Store', { fields: [...pick(ALL).data.fields, { id: 'more', label: 'More', type: 'text' }] }); await a.page.send(); await arrived(a.r); assert.equal(a.r.cc.prompts()[0], '"Store" (x/store): Beta');
     const { r, page, field } = await inTab(t, 'Form', pick(ALL).data, 'Store', pick([...ALL, 'Delta']).data); await page.send(); await page.getByRole('alert').getByText('Open the item it is in, and look at the field again').waitFor(); assert.deepEqual(r.cc.prompts(), []);
     await page.getByRole('tab', { name: 'Here' }).click(); await field.waitFor(); assert.equal(await field.inputValue(), 'Beta'); await page.send(); await arrived(r); assert.match(r.cc.prompts()[0], /^"Store" \(x\/store\).*: Beta$/); await page.getByRole('alert').waitFor({ state: 'detached' });
   });
   test('in a closed tab, a move goes by its card and its lane: with another lane gone it goes out, without its own it does not', async (t) => {
     const board = (o, more = []) => ({ lanes: ['Todo', ...o].map((l) => ({ id: l.toLowerCase(), label: l })), cards: [{ id: 'one', title: 'One', lane: 'todo' }, ...more] });
-    const a = await inTab(t, 'Board', board(ALL), 'Lane of One', board(['Beta'], [{ id: 'two', title: 'Two', lane: 'todo' }])); await a.page.send(); await sent(a.r); assert.equal(a.r.cc.prompts()[0], '"One" (x/one): Beta');
+    const a = await inTab(t, 'Board', board(ALL), 'Lane of One', board(['Beta'], [{ id: 'two', title: 'Two', lane: 'todo' }])); await a.page.send(); await arrived(a.r); assert.equal(a.r.cc.prompts()[0], '"One" (x/one): Beta');
     const { r, page } = await inTab(t, 'Board', board(ALL), 'Lane of One', board(LEFT)); await page.getByRole('button', { name: '1 not sent' }).waitFor(); await page.box.fill('hello'); await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], 'hello');
   });
   for (const [what, list, get] of [['a list', (o) => `<label>Store <select data-field="store"><option></option>${o.map((x) => `<option>${x}</option>`).join('')}</select></label>`, (p) => p.locator('select').inputValue()],

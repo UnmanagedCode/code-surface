@@ -2,7 +2,7 @@
 // A pick or tick counts only for that version. What was typed stays and always goes out, marked if its element has changed.
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Address, OnScreen } from '@/runtime/host';
-import { isOutdated, itemOf, keyAt, namedBy, pickIs } from '../../../shared/names.js';
+import { isJudged, isOutdated, itemOf, keyAt, namedBy, pickIs, waitsAt } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import type { Pending, Section } from './drafts';
 import { isAmong, offeredVersion, optionsAt, positionsAt, positionsOf, tellPositions, watchOffered, type Position, type Positions } from './offered';
@@ -33,10 +33,13 @@ function placeOf(d: Draft, key: string | undefined, now: Positions | undefined):
   for (const h of d.holds ?? []) { const at = now?.of.get(h); if (at) return at; }
   return null;
 }
-/** `gone`: picks whose field, or what was picked, is no longer there. They are not sent. */
-type Now = Pending & { gone: Pending['fields'] };
-function now(p: Pending): Now {
-  const gone: Now['gone'] = [];
+type Judged = Pick<Pending, 'answers' | 'ticks' | 'fields'>;
+/** Not sent: `gone`, picks whose field, or what was picked, is no longer there; `kept`, what is judged by data that waits. */
+type Now = Pending & { gone: Pending['fields']; kept: Judged };
+function now(all: Pending): Now {
+  const { items } = getState(); const gone: Now['gone'] = [];
+  const split = (waits: boolean): Judged => { const of = (section: keyof Judged) => all[section].filter((d) => (isJudged(section, d) && waitsAt(items, (d as any).ref)) === waits); return { answers: of('answers'), ticks: of('ticks'), fields: of('fields') }; };
+  const p = { ...all, ...split(false) }; const kept = split(true);
   // A pick whose option is gone is no value: it stays a draft, and counts again when the option is back. Where the options are not known, as in a closed tab, its field tells.
   const fields = p.fields.flatMap((f) => {
     if (!f.option) return f;
@@ -51,7 +54,7 @@ function now(p: Pending): Now {
     const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key));
     return { ...c, place: at && { ref: at.ref, label: at.label, key } };
   });
-  return { ...p, comments, fields, gone };
+  return { ...p, comments, fields, gone, kept };
 }
 let last: { of: unknown[]; is: Now } | null = null;
 /** `place` and `given` say what the page knows in the version it shows: where a comment stands, and that an option is there. The server compares. */

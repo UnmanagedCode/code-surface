@@ -1,5 +1,5 @@
 {
-  "description": "Fields for the user to fill in or adjust, as one form: text, number, slider, date, a pick from a list, yes or no. `value` presets one. What the user changes comes with the next message; write it into the context. A preset they leave alone is not sent: it stands.",
+  "description": "Fields for the user to fill in or adjust, as one form: text, number, slider, date, a pick from a list, yes or no. `value` presets one. What the user changes comes with the next message. A preset they leave alone is not sent: it stands.",
   "example": {
     "fields": [
       { "id": "budget", "label": "Budget", "type": "slider", "min": 0, "max": 10, "step": 1, "unit": "k€", "value": 4 },

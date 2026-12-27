@@ -73,7 +73,7 @@ Every draft has:
 | `given` | Only for `fields` that were picked from a list: address → content key, of the entries that the pick is about, as `about` has them: the field, and what was picked if that is an entry of its own, such as a lane. They are of the version shown when the page knows the option to be there, else of the one it was picked in. When one has changed the field is refused, and when one has gone it is left out (`pickIs`, `shared/names.js`). A pick whose option is gone is not sent at all |
 | `key` | Its key in the queue of the page |
 
-- **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` the picks that were left out because their field is gone, or `{ok: true, repeated: true}` when all of it had gone out before.
+- **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` what was left out: picks whose field is gone, and answers, ticks and values whose item or part waits for its data, or `{ok: true, repeated: true}` when all of it had gone out before.
 - **`STALE`** for picks, ticks and `fields` with `given` has `details.held: [{section, key}]`: the drafts that no longer hold, also when nothing else was sent than picks whose field is gone.
 
 ### Refusals
@@ -115,7 +115,7 @@ What `update_surface` answers beside a refusal:
 | A file that is there but cannot be used: too large, not valid JSON, no access, an unknown project | A refusal |
 | A path that nothing on the surface shows | The update holds, and `problems` names it |
 | Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
-| The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`) and in the context (`path`, empty when it stands at no one path) |
+| The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
 | A field that the tool does not have | A refusal, in every tool |
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
@@ -188,7 +188,8 @@ Item name → node, or `null` to remove the item; its data stays in the context.
 - **The `id` of an entry** that is bound as a whole is not in its `data`. `{"record": "."}` gives the entry with its id.
 - **What is shown elsewhere is left out**: with a one-path `bind`, `data` is without the keys that the node's own title or its parts name in one relative step. An object `bind` gives exactly what it lists.
 - **A key that is not there**: the node waits, for any path of its `bind`. In `{"each", "bind"}` the key is left out of that entry.
-- **A file that is not there yet**, anywhere in what a node is bound to, makes the node wait too. Only a whole list entry does not: the list is shown without it.
+- **A file that is not there yet** makes the node wait when it fills a path of its `bind`, or a key directly in the object that its one path names (without `kind`, also one directly in that object's `data`). A key that the title or a part takes does not count.
+- **Deeper in**, as in an entry of a list, nothing makes the node wait: it is drawn without what is not there, and `no_data` names it. If the component cannot be drawn so, the update is refused, and the refusal names the files that are not there yet.
 - **A key twice**, in `settings` or `parts` and in what is bound, is refused.
 - A component of an agent that exports `fields` needs `parts: 'any'` there to hold parts.
 - In a list in `data`, `id` names an entry. `parts` in `data` holds items of their own, each with an `id`.

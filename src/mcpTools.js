@@ -1,8 +1,9 @@
 // The tools a conductor session calls. Each answers `{structured, text}`; refusals carry a code.
 import fs from 'node:fs';
-import { keyAt, NAME_RE } from '../shared/names.js';
+import { NAME_RE } from '../shared/names.js';
 import { CHANGES } from './blocks.js';
 import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
+import { unfilled } from './layout.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
@@ -34,20 +35,21 @@ export function createTools({ store, surfaces, updates, library, pages }) {
   /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. */
   function noData(s) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
-    const empty = Object.keys(sources).filter((p) => contextAt(context, p.split('/')) === undefined); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
+    const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
     const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => { const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f)); return [called(at, kind), ...files.map(from)].join(', '); }));
-    // An entry of a list that is drawn without it.
-    return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.filter(([, r]) => r.binds.some((b) => lies(f, b))).map(([name, r]) => `${called(name, r.item.kind)}: ${f}, ${from(f)}`))];
+    // What is drawn without it: the innermost item or part that would show it.
+    const without = (f, r) => { const all = [...r.places].filter(([, p]) => p.shows(f)); return all.filter(([ref]) => !all.some(([o]) => o !== ref && lies(o, ref))); };
+    return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.flatMap(([, r]) => without(f, r)).map(([ref, { kind }]) => `${called(ref, kind)}: ${f}, ${from(f)}`))];
   }
-  /** What the user sent and the conductor has not written, each with the path to write it to. */
-  const unwritten = (s) => { const paths = store.paths(s); return Object.entries(surfaces.unwritten(s)).map(([ref, { label, value }]) => ({ ref, label, value, path: keyAt(paths, ref) ?? '' })); };
+  /** What the user sent and the conductor has not written, each with the path of the entry that it belongs to. */
+  const unwritten = (s) => Object.entries(surfaces.unwritten(s)).map(([ref, { label, value, path }]) => ({ ref, label, value, path }));
   const report = (s, notes = []) => {
     const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
     const outcomes = library.takeOutcomes(s);
     return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s), unwritten: unwritten(s), library: outcomes };
   };
   const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...(r.no_data.length ? [`Without data yet: ${r.no_data.join('; ')}`] : []),
-    ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, to write at ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`)].join('\n');
+    ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, for a field of ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`)].join('\n');
 
   const tools = {
     async update_surface(a, caller) {

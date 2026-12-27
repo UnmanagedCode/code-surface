@@ -1,11 +1,11 @@
 // Applies a change to a surface, by the conductor (`apply`) or by files (`fill`): all of it or none, and only after the workshop has drawn what it touches.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken } from '../shared/names.js';
+import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken, waitsAt } from '../shared/names.js';
 import { background } from './background.js';
-import { at as contextAt, change as changeContext, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf } from './context.js';
+import { at as contextAt, change as changeContext, fileLabel, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf } from './context.js';
 import { componentsIn, eachPart, formProblems, hash, NAMED, plansOf, strangersIn } from './items.js';
-import { isRebound, kindsIn, nodeProblems, resolve, wayOut } from './layout.js';
+import { isRebound, kindsIn, nodeProblems, resolve, unfilled, wayOut } from './layout.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
@@ -55,11 +55,12 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     // ── What to draw: every item that is laid out anew, that holds something else now, or that a changed component draws ──
     const now = new Map(Object.entries(next.layout).map(([name, { node }]) => [name, resolve(name, node, next)]));
     const isSame = (name) => { const [a, b] = [before.get(name), now.get(name)].map((r) => r && [r.item, r.waiting]); return JSON.stringify(a) === JSON.stringify(b); };
+    const toFill = unfilled(next.context, next.sources).map((path) => ({ path, from: fileLabel(next.sources[path].file) }));
     const place = (name, ref) => { const { places } = now.get(name); let at = ref; while (!places.has(at)) at = at.slice(0, at.lastIndexOf('/')); return { at, ...places.get(at) }; };
     const redraw = [];
     for (const [name, r] of now) {
       const { node } = next.layout[name]; const old = store.record(s, name); const isNew = sent.has(name) || !isSame(name);
-      if (isNew) problems.push(...(r.problems.length ? r.problems : r.waiting ? [] : formProblems(name, r.item, r)).map((p) => located([p], touched, now, place)));
+      if (isNew) problems.push(...(r.problems.length ? r.problems : r.waiting ? [] : formProblems(name, r.item, r)).map((p) => located([p], touched, now, place, toFill)));
       componentsIn([node, r.item]).forEach(fetchFor); // of an item that waits too, so that it can be drawn once its data comes
       const versions = versionsOf([node, r.item], components, sourceOf);
       const gone = Object.keys(old?.components ?? {}).filter((n) => !components[n]);
@@ -79,9 +80,10 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       const record = next.layout[name];
       if (!Array.isArray(record.needs_you) || r.problems.length) continue;
       const placeAt = (id) => place(name, id ? `${name}/${id}` : name);
-      const isOpen = (id) => { const { at, kind } = placeAt(id); return r.waiting || !kind || r.waits.some((w) => w.at === at); };
-      /** Whether a file can bring this very entry: it fills the place where the entry stood, or else a list that can hold it, but not another entry there. */
+      const waits = (id) => waitsAt({ [name]: { ...r.item, waiting: r.waiting } }, id ? `${name}/${id}` : name); const isOpen = (id) => waits(id) || !placeAt(id).kind;
+      /** Whether this very entry can come: what it is in waits, or a file fills the place where the entry stood, or else a list that can hold it, but not another entry there. */
       const canCome = (id) => {
+        if (waits(id)) return true;
         const { at, node, kind, own, lists, pathOf } = placeAt(id); const steps = `${name}/${id}`.slice(at.length + 1).split('/'); const known = node.kind && isBuiltIn(askedBy(kind));
         const roots = [...(known ? [...(NAMED[kind] ?? []), 'parts'].map(pathOf).filter((p) => p !== undefined) : own), ...lists];
         const stood = placesOf(name).get(`${name}/${id}`); const files = Object.keys(next.sources);
@@ -93,7 +95,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       if (marked.has(name) && strangers.length) { problems.push({ at: name, message: strangers[0].message }); continue; }
       // An entry that was there and was taken out is gone for any component.
       const has = (made, id) => !!made && entriesOf(name, made.item.data).some(([ref]) => ref === `${name}/${id}`);
-      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id) && (r.waiting || canCome(id) || !has(before.get(name), id) || has(r, id))); const { needs_you: _, askedAt: __, ...rest } = record;
+      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id) && (canCome(id) || !has(before.get(name), id) || has(r, id))); const { needs_you: _, askedAt: __, ...rest } = record;
       if (left.length < record.needs_you.length) next.layout[name] = left.length ? { ...record, needs_you: left } : rest;
     }
     if (problems.length) return { problems };
@@ -105,7 +107,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       // The parts of one `each` that have the same problem have it once.
       const same = new Map();
       for (const p of tried.problems) { const of = now.has(itemOf(p.at)) ? place(itemOf(p.at), p.at) : null; const key = of?.isEach && p.at === of.at ? of.node : p; const all = same.get(key) ?? same.set(key, new Map()).get(key); all.set(p.message, [...(all.get(p.message) ?? []), p]); }
-      problems.push(...[...same.values()].flatMap((all) => [...all.values()]).map((all) => located(all, touched, now, place)));
+      problems.push(...[...same.values()].flatMap((all) => [...all.values()]).map((all) => located(all, touched, now, place, toFill)));
     }
     if (problems.length) return { problems };
 
@@ -170,8 +172,8 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const patch = { at, order: [...new Set([...first, ...old, ...sent.keys()])] };
     for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
     save(patch);
-    const shown = [...store.made(s).values()].flatMap((r) => r.binds);
-    for (const p of paths) if (!shown.some((b) => lies(p, b) || lies(b, p))) notes.push({ at: p, message: 'Nothing on the surface shows this.' });
+    const made = [...store.made(s).values()];
+    for (const p of paths) if (!made.some((r) => r.shows(p))) notes.push({ at: p, message: 'Nothing on the surface shows this.' });
     const times = store.times(s); const { items } = store.read(s);
     return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s) };
   }
@@ -220,17 +222,22 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   return { apply, fill, prepare, sheetOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }
 
+const first10 = (all, between = ', ') => all.slice(0, 10).join(between) + (all.length > 10 ? ` and ${all.length - 10} more` : '');
 const isMark = (v) => typeof v === 'boolean' || (Array.isArray(v) && v.every((id) => typeof id === 'string' && id.split('/').every((x) => ID_RE.test(x))));
-/** A problem with an item or a part, with the paths of this update that it shows and its kind, and what to bind instead when that is the way out. `all`: the same problem of several parts of one `each`. */
-function located(all, touched, now, placeAt) {
+/** A problem with an item or a part, with the paths of this update that it shows and its kind, which of its files are not there yet, and what to bind instead when that is the way out.
+ *  `all`: the same problem of several parts of one `each`; `toFill`: `[{path, from}]`, the sources without content. */
+function located(all, touched, now, placeAt, toFill) {
   const [{ takes, ...p }] = all;
   const name = itemOf(p.at); const r = now.get(name);
   if (!r) return p; // it is of a component
   const place = placeAt(name, p.at); let spec = r.item; const data = {};
-  eachPart(name, r.item, (ref, x) => { if (ref === p.at) spec = x; if (all.some((o) => o.at === ref)) Object.assign(data, x.data); });
+  // Whatever the same node made: a new `bind` there is for all of it.
+  eachPart(name, r.item, (ref, x) => { if (ref === p.at) spec = x; if (x.kind !== 'waiting' && r.places.get(ref)?.node === place.node) for (const [k, v] of Object.entries(x.data ?? {})) data[k] = Array.isArray(v) && Array.isArray(data[k]) ? [...data[k], ...v] : data[k] ?? v; });
   const binds = all.flatMap((o) => placeAt(name, o.at).binds); const paths = [...new Set(touched)].filter((t) => binds.some((b) => lies(t, b) || lies(b, t)));
   const more = all.length > 1 ? ` The same goes for ${all.length - 1} more of these parts.` : '';
-  return { ...p, message: p.message + more + (takes && place.at === p.at ? wayOut(place, data, takes) : ''), ...(paths.length ? { path: paths.join(', '), ...(p.message.startsWith(noComponent(spec.kind)) ? {} : { kind: spec.kind ?? place.kind }) } : {}) };
+  const files = toFill.filter(({ path: f }) => all.some((o) => placeAt(name, o.at).shows(f))).map(({ path: f, from }) => `"${f}", from ${from}`);
+  const late = files.length ? ` Not there yet: ${first10(files, '; ')}.` : '';
+  return { ...p, message: p.message + more + late + (takes && place.at === p.at ? wayOut(place, data, takes) : ''), ...(paths.length ? { path: first10(paths), ...(p.message.startsWith(noComponent(spec.kind)) ? {} : { kind: spec.kind ?? place.kind }) } : {}) };
 }
 /** One line per problem, with its place: the path that was written and what shows it, or the address. */
 export const problemLine = ({ at, message, where, path: p, kind }) => {

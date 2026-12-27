@@ -41,8 +41,8 @@ export { finish, openSession, reopen, showList } from '@/state/actions';
 export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read);
 
 /** What the user entered and has not sent: `{ text, setText, entries, gone }`. `text` is the message they are writing; it is also an entry, with the section "text".
- *  An entry is `{ section, key, ref, label, says, old, held, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
- *  `gone` lists picks that are not sent, since their field is no longer there; list them where you list `entries`. They leave with the next `send()`.
+ *  An entry is `{ section, key, ref, label, says, old, held, waits, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
+ *  `gone` lists what is not sent; list it where you list `entries`. A pick whose field is no longer there leaves with the next `send()`. One with `waits` stays: what it is about waits for its data.
  *  `old`: that has changed since; `held`: it is why a send was refused. On a finished surface both are empty; after Reopen all of it is there again. */
 export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[]; gone: Entry[] } {
   const { text } = usePending(); const entries = useQueued(); const gone = useGone(); const finished = readSurface((s) => s.finished);

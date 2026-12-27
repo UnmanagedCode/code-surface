@@ -163,10 +163,25 @@ describe('a file that is not there yet inside a piece that one path binds', () =
     assert.match((await r.tool('read_surface', {}, { format: 'text' })).text, /^Without data yet: b \(board\), from .*cards\.json$/m);
     fs.writeFileSync(f.file.path, JSON.stringify(CARDS)); await until('the cards', () => r.view().items.b.data.cards?.length === 2); assert.deepEqual((await say(r, { no_change: true })).no_data, []);
   });
-  test('also as a key of an entry; a whole entry that is to come leaves the list as it is, and is named', async (t) => {
+  test('in a list it leaves the item as it is, as an entry or as a key of one, and the answer names both', async (t) => {
     const r = await start(t); const f = later(r, 'text.json'); const g = later(r, 'c13.json');
     const v = await say(r, { sources: { 'board/cards/c13': g } }); assert.deepEqual([r.view().items.work.data.cards.length, v.no_data], [2, ['work (board)', 'list (table)'].map((x) => `${x}: board/cards/c13, from ${g.file.path}`)]);
-    await say(r, { sources: { 'board/cards/c11/text': f } }); assert.equal(r.view().items.work.waiting, 'file');
+    const w = await say(r, { sources: { 'board/cards/c11/text': f } }); assert.deepEqual([w.error, r.view().items.work.waiting, r.view().items.work.data.cards.length], [undefined, undefined, 2]); assert.ok(w.no_data.includes(`work (board): board/cards/c11/text, from ${f.file.path}`));
+  });
+  test('and the part that would show it is named, not what is around it', async (t) => {
+    const r = await start(t); const f = later(r, 'text.json'); const v = await say(r, { layout: { p: { kind: 'page', parts: [{ id: 'in', kind: 'board', bind: 'own' }] } }, set: { own: { lanes: LANES, cards: CARDS } }, sources: { 'own/cards/c11/text': f } }); assert.deepEqual(v.no_data, [`p/in (board): own/cards/c11/text, from ${f.file.path}`]);
+  });
+  test('that nothing shows is said to be so, and no item is named for it', async (t) => {
+    const r = await start(t); const f = later(r, 'owner.json'); const some = { b: { kind: 'board', bind: { lanes: 'own/lanes', cards: { each: 'own/cards', bind: { title: 'title', lane: 'lane' } } } } };
+    const v = await say(r, { layout: some, set: { own: { lanes: LANES, cards: CARDS } }, sources: { 'own/cards/c11/owner': f } }); assert.deepEqual([v.no_data, v.problems], [[], ['own/cards/c11/owner: Nothing on the surface shows this.']]);
+  });
+  test('without which the component cannot be drawn is named in the refusal', async (t) => {
+    const r = await start(t); const f = later(r, 'title.json'); const before = stored(r); const v = await say(r, { set: { 'board/cards': [CARDS[0], { id: 'c12', lane: 'todo' }] }, sources: { 'board/cards/c12/title': f } });
+    assert.match(v.error, /\(shown by board "work"\): .* Not there yet: "board\/cards\/c12\/title", from .*title\.json\./); assert.equal(stored(r), before);
+  });
+  test('that has filled a list: an entry without a key that is bound is shown without it', async (t) => {
+    const r = await start(t); const v = await say(r, { layout: { b: { kind: 'board', bind: { lanes: 'board/lanes', cards: { each: 'filed', bind: { title: 'title', lane: 'lane', text: 'text' } } } } }, sources: { filed: r.file('cards.json', [{ ...CARDS[0], text: 'Words' }, CARDS[1]]) } });
+    assert.deepEqual([v.error, v.no_data, r.view().items.b.waiting, r.view().items.b.data.cards.map((c) => c.text)], [undefined, [], undefined, ['Words', undefined]]);
   });
   test('in a key that a part shows: only the part waits', async (t) => {
     const r = await start(t); await say(r, { layout: { p: { kind: 'page', bind: 'p', parts: [{ id: 'in', kind: 'text', bind: 'sum' }] } }, set: { p: { intro: 'Here' } }, sources: { 'p/sum': later(r, 'sum.json') } });
@@ -178,6 +193,19 @@ test('a refusal names every path of the call that the component shows, taken out
   const r = await start(t); await r.put(undefined, { layout: { n: { kind: 'text', bind: 'n' } }, set: { n: { text: 'x' }, 'board/cards/c12/lane': 'done' } });
   const { details } = await say(r, { remove: ['board/lanes/done'], set: { 'board/cards/c11/title': 'x', 'n/text': 'y' }, list_order: { 'board/cards': ['c12'] } });
   assert.deepEqual(details.problems.map((p) => [p.at, p.path]), [['work', 'board/lanes/done, board/cards/c11/title, board/cards']]);
+});
+
+test('a refusal names the first ten of many paths, and how many more there are', async (t) => {
+  const many = Array.from({ length: 14 }, (_, i) => ({ id: `n${i}`, title: `T${i}`, lane: 'todo' })); const r = await rig(t); await r.put(undefined, board(many));
+  const { details } = await say(r, { set: Object.fromEntries(many.map(({ id }) => [`board/cards/${id}/lane`, 'nope'])) }); const [p] = details.problems.filter((x) => x.at === 'work');
+  assert.match(p.path, / and 4 more$/); assert.equal(p.path.split(', ').length, 10);
+});
+
+test('the bind suggested for the parts of one `each` keeps every known key that any of them has, and works as it stands', async (t) => {
+  const r = await rig(t); const boards = [{ id: 'one', lanes: LANES, cards: [{ ...CARDS[0], text: 'Words', owner: 'Ada' }] }, { id: 'two', lanes: LANES, cards: [{ ...CARDS[1], owner: 'Ada' }] }, { id: 'three', lanes: LANES, cards: [{ id: 'c13', title: 'Print', lane: 'todo' }] }];
+  const put = (bind) => say(r, { layout: { p: { kind: 'page', parts: [{ each: 'boards', kind: 'board', ...(bind ? { bind } : {}) }] } }, set: { boards } }); const v = await put();
+  const bind = JSON.parse(/"bind": (\{.*\})\./.exec(v.error)[1]); assert.equal((await put(bind)).error, undefined);
+  assert.deepEqual(r.view().items.p.data.parts.map((x) => x.data.cards), boards.map((b) => b.cards.map(({ owner: _, ...c }) => c)));
 });
 
 test('a field that the kind does not know is said once for all entries, and for all parts of one `each`', async (t) => {
@@ -197,7 +225,7 @@ test('the answer to an update lists what was sent and not written, with the path
   const tasks = [{ id: 'audit', name: 'Audit', state: 'todo' }]; const r = await start(t, { layout: { b: { kind: 'board', bind: { lanes: 'lanes', cards: { each: 'tasks', bind: { title: 'name', lane: 'state' } } } } }, set: { lanes: LANES, tasks } });
   await r.submit({ fields: [{ ref: 'b/audit', key: 'b/audit', label: 'Audit', value: 'Done', start: 'To do', ...r.words('b/audit') }] }); const want = [{ ref: 'b/audit', label: 'Audit', value: 'Done', path: 'tasks/audit' }];
   const v = await say(r, { set: { aside: 1 } }); assert.deepEqual([v.unwritten, (await r.tool('read_surface')).unwritten], [want, want]);
-  assert.match((await r.tool('update_surface', { no_change: true }, { format: 'text' })).text, /^Sent by the user and not written yet: Audit \(b\/audit\): Done, to write at tasks\/audit$/m);
+  assert.match((await r.tool('update_surface', { no_change: true }, { format: 'text' })).text, /^Sent by the user and not written yet: Audit \(b\/audit\): Done, for a field of tasks\/audit$/m);
   assert.deepEqual((await say(r, { set: { [`${v.unwritten[0].path}/state`]: 'done' } })).unwritten, []);
 });
 

@@ -1,5 +1,6 @@
 // What goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
 import { block, choice, plan, rig, sent, settle, text, until } from '../rig.mjs';
 
@@ -376,5 +377,51 @@ describe('after one card was written', () => {
     await r.put(undefined, { set: { 'board/cards/c12/lane': 'done', 'board/cards/c11/owner': 'Bo' } }); assert.deepEqual(await left(), ['work/c11=done'], 'the board does not show the owner');
     assert.match((await r.tool('read_surface', {}, { format: 'text' })).text, /Sent by the user and not written yet: Card c11 \(work\/c11\): done/);
     await r.put(undefined, { set: { 'board/cards/c11/lane': 'todo' } }); assert.deepEqual(await left(), [], 'writing the value that was there is an answer too');
+  });
+});
+
+// Rule: what waits cannot be judged, which is not the same as gone. Whatever the user did there stays as it is until it is shown again, or leaves the layout.
+describe('a send leaves alone what belongs to something that waits', () => {
+  const LANES = [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }]; const CARDS = ['c1', 'c2'].map((id) => ({ id, title: `Card ${id}`, lane: 'todo' }));
+  const asks = [{ id: 'q', kind: 'choice', title: 'Store', data: choice().data }];
+  const PLACES = { 'an item': [(kind, bind) => ({ i: { kind, bind } }), 'i'], 'a part': [(kind, bind) => ({ i: { kind: 'page', parts: [{ id: 'in', kind, bind }] } }), 'i/in'] };
+  const later = (r, name, value) => { const f = r.file(name, ''); fs.rmSync(f.file.path); return { f, come: () => fs.writeFileSync(f.file.path, JSON.stringify(value)) }; };
+  /** Until nothing waits any more: a key alone may be that of what is around it. */
+  const back = (r) => until('the data', () => { const { waiting, data } = r.view().items.i; return !waiting && !data.parts?.some((p) => p.kind === 'waiting'); });
+  const left = async (r) => (await r.tool('read_surface')).unwritten.map((u) => [u.ref, u.value, u.path]);
+  for (const [what, [lay, at]] of Object.entries(PLACES)) {
+    /** A board on screen, one of whose cards was moved, and what makes it wait and come back. */
+    const open = async (t) => {
+      const r = await rig(t); await r.put(undefined, { layout: lay('board', 'b'), set: { b: { lanes: LANES, cards: CARDS } } }); const late = later(r, 'lanes.json', LANES);
+      const move = (id, more = {}) => ({ ref: `${at}/${id}`, key: `${at}/${id}`, label: `Card ${id}`, value: 'Done', start: 'To do', ...r.words(`${at}/${id}`), ...more });
+      return { r, move, hide: () => r.put(undefined, { remove: ['b/lanes'], sources: { 'b/lanes': late.f } }), show: async () => { late.come(); await back(r); } };
+    };
+    test(`${what}: a value that was sent stays in \`unwritten\`, with its path, until it is written`, async (t) => {
+      const { r, move, hide, show } = await open(t); await r.submit({ fields: [move('c1')] }); await hide(); const want = [[`${at}/c1`, 'Done', 'b/cards/c1']];
+      assert.deepEqual(await left(r), want); await r.submit({ text: 'about something else' }); assert.deepEqual(await left(r), want); await show(); assert.deepEqual(await left(r), want);
+      await r.put(undefined, { set: { 'b/cards/c1/lane': 'done' } }); assert.deepEqual(await left(r), []);
+    });
+    test(`${what}: a value, a pick and a tick that were not sent are left out and named, and the rest goes`, async (t) => {
+      const { r, move, hide } = await open(t); const [plain, given] = [move('c1'), { ...move('c2'), option: true }]; given.given = given.about; const ticked = { ref: `${at}/c1`, key: 'tick', label: 'Card c1', seen: plain.seen }; await hide();
+      const v = await r.submit({ text: 'hello', fields: [plain, given], ticks: [ticked] }); assert.deepEqual([v.text, v.left.map((l) => l.key).sort()], ['hello', [plain.key, given.key, 'tick'].sort()]);
+      assert.match((await r.submit({ fields: [plain] })).error, /wait.* for data/); assert.equal(r.cc.prompts().length, 1);
+    });
+    test(`${what}: words on it go out`, async (t) => {
+      const { r, move, hide } = await open(t); const { value: _, start: __, ...on } = move('c1'); await hide(); await r.submit({ comments: [{ ...on, text: 'why?' }] }); assert.match(r.cc.prompts().at(-1), /why\?/);
+    });
+    test(`${what}: a question that was answered does not open again`, async (t) => {
+      const r = await rig(t); await r.put(undefined, { layout: lay('page', 'b'), set: { b: { parts: asks, intro: 'Read this' } } }); const q = `${at}/q`; await r.submit({ answers: [{ ref: q, picks: [choice().data.options[0].id], label: 'Store', seen: r.key(q) }] }); assert.deepEqual(r.view().needs, []);
+      const late = later(r, 'intro.json', 'Read this'); await r.put(undefined, { remove: ['b/intro'], sources: { 'b/intro': late.f } }); await r.submit({ text: 'about something else' });
+      late.come(); await back(r); assert.deepEqual(r.view().needs, []); assert.ok(r.view().answered[q]);
+    });
+    test(`${what}: once it leaves the layout, or is bound in another way, what was sent there is no longer listed`, async (t) => {
+      const { r, move, hide } = await open(t); await r.submit({ fields: [move('c1')] }); await hide(); await r.put(undefined, { layout: lay('board', 'other') }); assert.deepEqual(await left(r), []);
+      const again = await open(t); await again.r.submit({ fields: [again.move('c1')] }); await again.hide(); await again.r.put(undefined, { layout: { i: null } }); assert.deepEqual(await left(again.r), []);
+    });
+  }
+  test('a whole list of parts: an answer in one of them, and a mark on one, are there when the list is', async (t) => {
+    const r = await rig(t); const list = asks.concat({ id: 'n', kind: 'text', data: { text: 'x' } }); const lay = { i: { kind: 'page', parts: [{ each: 'b/list' }] } }; await r.put(undefined, { layout: lay, set: { b: { list } }, needs_you: { i: ['n'] } });
+    await r.submit({ answers: [{ ref: 'i/q', picks: [choice().data.options[0].id], label: 'Store', seen: r.key('i/q') }] }); const late = later(r, 'list.json', list); await r.put(undefined, { remove: ['b/list'], sources: { 'b/list': late.f } }); await r.submit({ text: 'about something else' });
+    late.come(); await back(r); assert.deepEqual(r.view().needs, ['i/n']);
   });
 });

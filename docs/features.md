@@ -15,7 +15,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Add**, or **Update** for a comment that was there, in the comment box | Closes the box and keeps the words as a comment to send. **Add** takes no press without words; emptying an existing comment makes it **Remove**, which drops it | `message-bar` |
 | The cross of the comment box, or Escape in it | Cancels: a new comment is dropped, an existing one has its earlier words again | `message-bar` |
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways | `diagram` |
-| **N to send**, a pill beside **Send**; **N not sent** when only picks whose field has gone are left | Lists the drafts, to edit or remove | `message-bar` |
+| **N to send**, a pill beside **Send**; **N not sent** when only what cannot be sent now is left | Lists the drafts, to edit or remove | `message-bar` |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them | `plan` |
 | **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
@@ -51,9 +51,10 @@ A surface is empty until the conductor puts something on it, and shows only that
 - A pick or tick on something that changed since, or whose title, question or list did, is no longer shown as made; a notice names it. Make it again if it still holds, or **Discard** it.
 - A pick from the list of a field, or the lane of a card on a board, counts as long as that option is there. When it is removed, the field shows no choice and says so, and nothing of it is sent. It is back if the option comes back before you choose another; another choice counts as made now.
 - When the field or its item is removed, your pick is not sent either, and does not hold up the rest. The list of what is to be sent says so until your next send.
+- While an item or part waits for its data, what you picked, ticked, answered or changed in it is kept and not sent, and the list says so. It counts again once the data is there. A comment on it goes out.
 - A pick in a closed tab or dialog goes out if its field is as it was. If the field changed, the page asks you to open the item and look at the field again.
 - A comment on a line of code that you have not sent goes along with its line when others are added or removed above it. If the line changed, went, has other lines on both sides, or cannot be told apart from another one, the comment stands at no line: it is in **N to send**, and goes out with the text of its line.
-- What you typed always goes out. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
+- What you typed goes out, unless it is a value or an answer in an item that waits for its data. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
 - A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
 - An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
 - The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.

@@ -1,5 +1,5 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
-import { isOutdated, itemOf, keyAt, pickIs, placed } from '../shared/names.js';
+import { isJudged, isOutdated, itemOf, keyAt, pickIs, placed, waitsAt } from '../shared/names.js';
 import { isObject } from './context.js';
 import { titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
@@ -16,7 +16,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
     const fresh = (k) => (Array.isArray(body[k]) ? body[k] : []).filter((d) => isObject(d) && d.ref && !gone.has(d.rev)).map((d) => ({ ...d, ref: str(d.ref) }));
-    const [picks, ticks] = ['answers', 'ticks'].map(fresh);
+    let [picks, ticks] = ['answers', 'ticks'].map(fresh);
     const comments = fresh('comments').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, place: d.place === undefined ? undefined : isObject(d.place) && str(d.place.ref) ? { ...d.place, ref: str(d.place.ref) } : null, text: str(d.text) })); let fields = fresh('fields').map((d) => ({ ...d, about: isObject(d.about) ? d.about : undefined, value: str(d.value) }));
     const text = gone.has(body.textRev) ? '' : str(body.text);
     if (!plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) {
@@ -38,6 +38,9 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (!DECIDED[plan.action]) throw refusal('INVALID', 'unknown plan action');
     }
     const shown = { keys, entries: allEntries(s) };
+    // What is judged by data that waits is left out, and stays with the page.
+    const { items } = store.read(s); const waits = (section) => (d) => isJudged(section, d) && waitsAt(items, d.ref); const kept = Object.entries({ answers: picks, ticks, fields }).flatMap(([section, all]) => all.filter(waits(section)).map((d) => ({ ...d, section })));
+    const rest = (section, all) => all.filter((d) => !waits(section)(d)); picks = rest('answers', picks); ticks = rest('ticks', ticks); fields = rest('fields', fields);
     // A pick or tick counts for what it was made on, and a value from a list (`given`) for its field. Anything typed always goes, marked if what it is about has changed.
     const same = (d) => !!d.seen && d.seen === keyAt(keys, d.ref);
     const held = [...picks.filter((d) => !same(d) || asked.get(d.ref)?.said !== null).map((d) => ({ ...d, section: 'answers' })), ...ticks.filter((d) => !same(d)).map((d) => ({ ...d, section: 'ticks' }))];
@@ -46,8 +49,8 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     if (held.length || changed.length) throw refusal('STALE', `Nothing was sent: ${[held.length && `${named(held)} changed, was removed or was already answered since you entered it.`,
       changed.length && `${named(changed)} changed since you made your pick there. Open the item it is in, and look at the field again.`].filter(Boolean).join(' ')}`, { held: [...held, ...changed].map(at) });
     // One whose field is gone is left out, and the page is told.
-    const left = fields.filter((d) => how(d) === 'gone'); fields = fields.filter((d) => !left.includes(d));
-    if (left.length && !plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) throw refusal('STALE', `Nothing was sent: ${named(left)} ${left.length > 1 ? 'are' : 'is'} no longer there.`, { held: left.map(at) });
+    const lost = fields.filter((d) => how(d) === 'gone'); fields = fields.filter((d) => !lost.includes(d)); const left = [...kept, ...lost];
+    if (left.length && !plan && !text && ![picks, ticks, comments, fields].some((l) => l.length)) throw refusal('STALE', `Nothing was sent: ${[lost.length && `${named(lost)} ${lost.length > 1 ? 'are' : 'is'} no longer there.`, kept.length && `${named(kept)} ${kept.length > 1 ? 'wait' : 'waits'} for data.`].filter(Boolean).join(' ')}`, { held: left.map(at) });
     // Own words at a question are an answer: like a pick they go by the question alone, not by what is around it.
     for (const f of fields) if (asked.has(f.ref)) f.about = undefined;
     for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
@@ -64,11 +67,11 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
     // What is sent settles the marks it is about, if it was entered on what the conductor sent last, after it asked: what a file changed since makes no difference.
-    const times = store.times(s); const isAfter = (d, at) => !d.seen || same(d) || (d.itemAt >= keyAt(times, d.ref) && d.itemAt >= at);
+    const times = store.times(s); const paths = store.paths(s); const isAfter = (d, at) => !d.seen || same(d) || (d.itemAt >= keyAt(times, d.ref) && d.itemAt >= at);
     const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)];
     const settled = marked(s).filter(({ ref, at }) => [...about.filter((d) => isAfter(d, at)).map((d) => d.ref), ...(plan ? [plan.item] : [])].some((a) => `${a}/`.startsWith(`${ref}/`)));
     // What the user set in place of a value that the data gave: the conductor sees which of these it has not written yet.
-    const values = Object.fromEntries(fields.filter((f) => f.start !== undefined).map((f) => [f.ref, { label: str(f.label) || f.ref, value: f.value, start: str(f.start), at: keyAt(times, f.ref), key: keyAt(shown.entries, f.ref) }]));
+    const values = Object.fromEntries(fields.filter((f) => f.start !== undefined).map((f) => [f.ref, { label: str(f.label) || f.ref, value: f.value, start: str(f.start), at: keyAt(times, f.ref), key: keyAt(shown.entries, f.ref), path: keyAt(paths, f.ref) ?? '' }]));
 
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
     try {
@@ -79,7 +82,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);
     }
     update(s, (now) => {
-      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref]), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
+      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref] || waitsAt(store.read(s).items, ref)), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
       now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);
       now.values = Object.fromEntries(Object.entries({ ...unwritten(s), ...values }).filter(([, v]) => v.value !== v.start));
       if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;

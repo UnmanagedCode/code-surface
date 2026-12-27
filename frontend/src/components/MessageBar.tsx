@@ -36,7 +36,7 @@ export default function MessageBar() {
       {open && listed.length > 0 && <ul className="tray max-h-[30vh] overflow-y-auto">{listed.map((e) => {
         const line = e.section === 'comments' ? `On ${e.label}` : e.section === 'ticks' ? `Ticked: ${e.label}` : `${e.label}: ${e.says}`;
         return <li key={e.section + e.key} className="flex flex-wrap items-center gap-1.5 border-b py-1">
-          <span className="min-w-0 flex-[1_1_12rem] text-sm [overflow-wrap:anywhere]">{line}{gone.includes(e) ? <em className="text-muted-foreground"> (no longer there, so not sent)</em> : e.old && <em className="text-muted-foreground"> (changed or removed since)</em>}</span>
+          <span className="min-w-0 flex-[1_1_12rem] text-sm [overflow-wrap:anywhere]">{line}{gone.includes(e) ? <em className="text-muted-foreground"> ({e.waits ? 'waits for data' : 'no longer there'}, so not sent)</em> : e.old && <em className="text-muted-foreground"> (changed or removed since)</em>}</span>
           {e.section === 'comments' && <Textarea rows={1} className="min-h-9 w-auto flex-[2_1_14rem]" aria-label={`Edit: ${line}`} value={e.says} onChange={(x) => e.edit(x.target.value)} />}
           <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" aria-label={`Remove: ${line}`} onClick={e.remove}>Remove</button>
         </li>;

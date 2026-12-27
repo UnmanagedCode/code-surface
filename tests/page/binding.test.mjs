@@ -80,3 +80,12 @@ test('a plan whose layout stands already is approved after a block that sets one
   await r.cc.turn(() => r.cc.plan('Go on\n```surface\n{"set":{"plan/items/two/title":"Another step"}}\n```\n')); await settle(); await page.getByText('Another step').first().waitFor();
   await page.getByRole('button', { name: 'Approve' }).click(); await until('the approval', () => r.cc.prompts().some((x) => x.startsWith('I approve')));
 });
+
+test('a move that was not sent, and one that was, are still there after the board has waited for a file while something else was sent; the list says why the one is kept', async (t) => {
+  const { r, page } = await start(t, { work }); await lane(page, 'Export').selectOption('Done'); await page.send(); await until('the move', () => r.cc.prompts().length); await lane(page, 'Import').selectOption('Done');
+  const { file } = r.file('lanes.json', ''); fs.rmSync(file.path); await r.put(undefined, { remove: ['board/lanes'], sources: { 'board/lanes': { file } } }); await page.getByText('Waiting for a file to be written.').waitFor();
+  await page.getByRole('button', { name: /not sent/ }).click(); await page.getByText('waits for data, so not sent').waitFor(); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await page.box.fill('something else'); await page.send(); await until('the message', () => r.cc.prompts().length === 2); assert.equal(r.cc.prompts()[1], 'something else');
+  fs.writeFileSync(file.path, JSON.stringify(LANES)); await lane(page, 'Import').waitFor(); assert.deepEqual([await lane(page, 'Import').inputValue(), await lane(page, 'Export').inputValue()], ['Done', 'Done']);
+  await page.send(); await until('the move', () => r.cc.prompts().length === 3); assert.match(r.cc.prompts()[2], /Import.*Done/); assert.doesNotMatch(r.cc.prompts()[2], /earlier version/);
+});

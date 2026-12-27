@@ -60,8 +60,23 @@ describe('what is not there yet', () => {
   });
   test('waits as a part of its own, also a whole list of parts, and the rest is there', () => {
     const r = make({ kind: 'page', parts: [{ id: 'a', kind: 'text', title: 'A', bind: 'later' }, { each: 'review/none', kind: 'text' }, { id: 'c', kind: 'text', bind: { text: 'note' } }] }, { sources });
-    assert.deepEqual(r.item.data.parts, [{ id: 'a', title: 'A', kind: 'waiting', data: { for: 'file' } }, { id: 'none', kind: 'waiting', data: { for: 'content' } }, { id: 'c', kind: 'text', data: { text: 'some words' } }]); assert.equal(r.waiting, null);
+    assert.deepEqual(r.item.data.parts, [{ id: 'a', title: 'A', kind: 'waiting', data: { for: 'file' } }, { id: 'none', kind: 'waiting', data: { for: 'content', list: true } }, { id: 'c', kind: 'text', data: { text: 'some words' } }]); assert.equal(r.waiting, null);
     assert.deepEqual(r.waits.map(({ at, kind }) => ({ at, kind })), [{ at: 'i/a', kind: 'text' }, { at: 'i/none', kind: 'text' }]); assert.ok(r.binds.includes('review/none'));
+  });
+  const cards = { each: 'board/cards', bind: { title: 'title', who: 'owner' } };
+  for (const [what, node, path, waiting] of [
+    ['a key of the object that one path binds', { kind: 'x', bind: 'review' }, 'review/more', 'file'], ['the data of a piece with its own kind', { bind: 'report' }, 'report/data/more', 'file'],
+    ['a key that a part takes', { kind: 'page', bind: 'review', parts: [{ id: 'm', kind: 'x', bind: 'more' }] }, 'review/more', null], ['something deeper in', { kind: 'x', bind: 'review' }, 'review/summary/more', null],
+    ['a key of an entry bound whole', { kind: 'board', bind: 'board' }, 'board/cards/c2/owner', null], ['a key of an entry, with only some keys', { kind: 'board', bind: { cards } }, 'board/cards/c2/owner', null],
+    ['something in a piece that a key binds', { kind: 'x', bind: { s: 'review/summary' } }, 'review/summary/more', null], ['a whole entry', { kind: 'board', bind: 'board' }, 'board/cards/c3', null],
+  ]) test(`${what}: ${waiting ? 'waits' : 'does not wait'} for its file`, () => { const r = make(node, { sources: { [path]: sources.later } }); assert.equal(r.waiting, waiting); assert.ok(r.shows(path)); });
+  test('a list that a file has filled does not wait for what an entry of it lacks, nor does a path in such a file count as a file to come', () => {
+    const filled = { sources: { 'board/cards': sources.later } }; const r = make({ kind: 'board', bind: { cards } }, filled); assert.deepEqual([r.waiting, r.item.data.cards[1]], [null, { id: 'c2', title: 'Export' }]);
+    assert.equal(make({ kind: 'x', bind: { who: 'board/cards/c2/owner' } }, filled).waiting, 'content');
+  });
+  test('shows a path only if its data would hold it', () => {
+    const r = make({ kind: 'board', bind: { lanes: 'board/lanes', cards: { each: 'board/cards', bind: { title: 'title' } } } });
+    assert.deepEqual(['board', 'board/cards', 'board/cards/c2', 'board/cards/c9', 'board/cards/c2/title', 'board/lanes/todo/label', 'board/cards/c2/owner', 'risks'].map(r.shows), [true, true, true, true, true, true, false, false]);
   });
 });
 

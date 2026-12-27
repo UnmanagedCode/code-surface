@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { block, plan, rig as plain, settle, text, until } from '../rig.mjs';
+import { block, plan, rig as plain, sent, settle, text, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
 
 const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
@@ -170,7 +170,7 @@ export default () => <><p>in the page</p><Dock><div data-testid="low" className=
   // Pins: a decision takes along every note that is queued when it is pressed, except what was the reason for the refusal.
   for (const own of [false, true]) test(`Approve without this takes along a note made after the refusal, ${own ? 'without' : 'with'} a bar${at(size)}`, async (t) => {
     const rows = (name) => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: name }] } });
-    const r = await plain(t, { items: { tab: rows('Loss'), n: note, ...(own ? {} : { b: bar }) } }); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan('Archive it') } }))); await settle();
+    const r = await plain(t, { items: { tab: rows('Loss'), n: note, ...(own ? {} : { b: bar }) } }); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan('Archive it') })))); await settle();
     const page = await openPage(t, r, { ...size, wait: false }); await page.getByLabel('Tick Loss').click(); await r.put({ tab: rows('Theft') }); await page.getByText('Theft', { exact: true }).waitFor();
     await page.getByRole('button', { name: /^Approve with 1/ }).click(); await alert(page).getByText('“Loss” changed').waitFor(); assert.deepEqual(r.cc.acts(), []);
     await noteOf(page).fill('mind the backup'); await press(page, 'Approve without this'); await until('the approval', () => r.cc.prompts().length);
@@ -180,7 +180,7 @@ export default () => <><p>in the page</p><Dock><div data-testid="low" className=
   // Pins: a decision that did not arrive stays named, whatever else is sent, until the user decides again, dismisses it or has another plan.
   for (const own of [false, true]) test(`an approval that did not arrive stays named when something else is sent, ${own ? 'without' : 'with'} a bar${at(size)}`, async (t) => {
     const r = await plain(t); await r.put(own ? { v: { kind: 'verdict' } } : { b: bar }, own ? { components: { Verdict: VERDICT(false) } } : {});
-    const present = async (title) => { await r.cc.turn(() => r.cc.plan(block({ items: { p: { ...plan(title), title: `Plan: ${title}` } } }))); await settle(); await page.getByText(title, { exact: true }).waitFor(); };
+    const present = async (title) => { await r.cc.turn(() => r.cc.plan(block(sent({ p: { ...plan(title), title: `Plan: ${title}` } })))); await settle(); await page.getByText(title, { exact: true }).waitFor(); };
     const page = await openPage(t, r, { ...size, wait: false }); const approve = () => page.getByRole('button', { name: /^Approve( with|$)/ }).click();
     const listed = () => alert(page).locator('li span').allInnerTexts(); const named = (title) => [`Approve: Plan: ${title}`];
     const fails = async () => { await page.route('**/api/submit', (route) => route.abort()); await approve(); await alert(page).getByText('could not be reached').waitFor(); await page.unroute('**/api/submit'); };

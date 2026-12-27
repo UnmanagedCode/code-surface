@@ -1,9 +1,11 @@
-// Applies a change to a surface: all of it or none, and only after the workshop has drawn what it touches.
+// Applies a change to a surface, by the conductor (`apply`) or by files (`fill`): all of it or none, and only after the workshop has drawn what it touches.
 import fs from 'node:fs';
 import path from 'node:path';
-import { COMPONENT_RE, isBuiltIn, NAME_RE, taken } from '../shared/names.js';
+import { askedBy, COMPONENT_RE, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken } from '../shared/names.js';
 import { background } from './background.js';
-import { componentsIn, formProblems, hash, plansOf } from './items.js';
+import { at as contextAt, change as changeContext, fillIn, isObject, lies, sourceProblem, stamp, stepsOf } from './context.js';
+import { componentsIn, eachPart, formProblems, hash, plansOf, strangersIn } from './items.js';
+import { kindsIn, nodeProblems, resolve, wayOut } from './layout.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
@@ -19,20 +21,12 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     return out;
   }
   /**
-   * `change`: `{title, items, order, components, template}`, as in the tool; `remove` lists items as in a plan block.
-   * `at`: when the conductor sent it.
-   * Resolves to `{plans, notes, broken}`: the addresses of the plans in it, problems that did not stop it, and those of `prepare`.
+   * Draws whatever is not as it was. `next`: `{layout, context, sources, written}` as they are to be stored; `sent`: the items whose layout is new; `marked`: those that
+   * the conductor marked in this update; `touched`: the paths that were written; `change`: the components, project and template of an update; `found`: what is already known to be wrong with it.
+   * Resolves to `{problems, save}`; `save(patch)` stores it all, and is there only without problems.
    */
-  async function apply(s, change, { at = Date.now() } = {}) {
-    const problems = []; const notes = [];
-    const meta = store.meta(s);
-    const items = Object.entries({ ...Object.fromEntries((change.remove ?? []).map((n) => [n, null])), ...change.items });
-    for (const [name] of items) if (!NAME_RE.test(name)) problems.push({ at: name, message: 'An item name is lower-case letters, digits and dashes.' });
-    const removed = items.filter(([, v]) => v === null).map(([n]) => n);
-    const written = items.filter(([, v]) => v !== null);
-    for (const [name, v] of written) problems.push(...formProblems(name, v));
-    if (change.order !== undefined && !(Array.isArray(change.order) && change.order.every((n) => typeof n === 'string'))) problems.push({ at: 'order', message: '"order" must be a list of item names.' });
-    else for (const n of change.order ?? []) if (change.items?.[n] === null || (!change.items?.[n] && (!store.record(s, n) || removed.includes(n)))) problems.push({ at: 'order', message: `There is no item "${n}".` });
+  async function bring(s, next, { sent = new Set(), marked = new Set(), touched = [], change = {}, found = [] }) {
+    const problems = []; const meta = store.meta(s); const before = store.made(s);
 
     // ── Components: those sent, and those taken from the library because an item or another component asks for them ──
     const sources = new Map();
@@ -55,68 +49,127 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       take(name);
     };
     for (const source of [...sources.values()]) usesOf(source).forEach(fetchFor);
-    if (problems.length) throw refused(problems);
 
-    // ── What to draw: every item written, and every item that a changed component draws ──
-    const specs = new Map();
-    for (const [name, v] of written) specs.set(name, v);
-    const contents = new Map();
-    for (const [name, v] of specs) {
-      const filled = await files.read(s, name, v);
-      if (!filled) continue;
-      contents.set(name, filled);
-      problems.push(...filled.problems.map((message) => ({ at: name, message })));
-      if (filled.waiting) notes.push({ at: name, message: `${filled.waiting} The page shows that it is waiting for this file.` });
-    }
-    const filledOf = (name, v) => contents.get(name) ?? files.live(s, name, v);
-    const shownSpec = (name, v) => filledOf(name, v)?.item ?? v;
-    for (const [name, v] of specs) componentsIn(shownSpec(name, v)).forEach(fetchFor);
-    const next = new Map([...store.records(s)].filter(([n]) => !removed.includes(n)).map(([n, r]) => [n, r.item]));
-    for (const [n, v] of specs) next.set(n, v);
+    problems.push(...found);
+
+    // ── What to draw: every item that is laid out anew, that holds something else now, or that a changed component draws ──
+    const now = new Map(Object.entries(next.layout).map(([name, { node }]) => [name, resolve(name, node, next)]));
+    const isSame = (name) => { const [a, b] = [before.get(name), now.get(name)].map((r) => r && [r.item, r.waiting]); return JSON.stringify(a) === JSON.stringify(b); };
+    const place = (name, ref) => { const { places } = now.get(name); let at = ref; while (!places.has(at)) at = at.slice(0, at.lastIndexOf('/')); return { at, ...places.get(at) }; };
     const redraw = [];
-    for (const [name, v] of next) {
-      const spec = shownSpec(name, v);
-      const versions = versionsOf(spec, components, sourceOf);
-      const old = store.record(s, name);
+    for (const [name, r] of now) {
+      const { node } = next.layout[name]; const old = store.record(s, name); const isNew = sent.has(name) || !isSame(name);
+      if (isNew) problems.push(...(r.problems.length ? r.problems : r.waiting ? [] : formProblems(name, r.item, r)).map((p) => located(p, touched, now, place)));
+      componentsIn([node, r.item]).forEach(fetchFor); // of an item that waits too, so that it can be drawn once its data comes
+      const versions = versionsOf([node, r.item], components, sourceOf);
       const gone = Object.keys(old?.components ?? {}).filter((n) => !components[n]);
-      if (gone.length && !specs.has(name)) problems.push({ at: `${gone[0]}.tsx`, message: `The item "${name}" still uses this component.` });
-      // What its file holds is not known now: the follower sees to its components once it is.
-      if (!specs.has(name) && filledOf(name, v)?.waiting) continue;
-      if (specs.has(name) || JSON.stringify(old?.components ?? {}) !== JSON.stringify(versions)) redraw.push({ name, item: v, spec, versions, waiting: !!filledOf(name, v)?.waiting });
+      if (gone.length && !isNew) problems.push({ at: `${gone[0]}.tsx`, message: `The item "${name}" still uses this component.` });
+      if (isNew || JSON.stringify(old?.components ?? {}) !== JSON.stringify(versions)) redraw.push({ name, r, versions });
+      // A kind that nothing is drawn with yet is not judged by the workshop.
+      if (!isNew) continue;
+      const drawn = new Set(); if (!r.waiting) eachPart(name, r.item, (_, { kind }) => drawn.add(kind));
+      for (const { at, kind } of kindsIn(name, node)) if (!drawn.has(kind) && !components[askedBy(kind)] && !isBuiltIn(askedBy(kind))) problems.push({ at, message: noComponent(kind) });
     }
-    const build = toBuild(Object.fromEntries([...sources.keys(), ...redraw.flatMap((r) => Object.keys(r.versions))].filter((n) => components[n]).map((n) => [n, components[n]])), sourceOf);
-    const draw = redraw.filter((r) => !r.waiting);
-    if (problems.length) throw refused(problems);
-    if (draw.length || Object.keys(build).length) {
-      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map((r) => ({ address: r.name, spec: r.spec, versions: r.versions, lenient: !!filledOf(r.name, r.item)?.whole })) });
-      problems.push(...tried.problems);
-    }
-    if (problems.length) throw refused(problems);
 
-    // ── Write ──
-    const before = store.read(s).order;
-    for (const [name, source] of sources) if (components[name]) store.putComponent(s, name, components[name], source);
-    for (const { name, item, versions } of redraw) {
-      if (contents.has(name)) files.adopt(s, name, item, contents.get(name));
-      const { at: was, failed } = store.record(s, name) ?? {};
-      store.putRecord(s, name, { at: specs.has(name) ? at : was, item, components: versions, ...(failed ? { failed } : {}) });
+    // ── Marks of the conductor: one on what is certainly not there is refused when it is new, and ends when it was there ──
+    for (const [name, r] of now) {
+      const record = next.layout[name];
+      if (!Array.isArray(record.needs_you) || r.problems.length) continue;
+      const isOpen = (id) => { const { at, own, kind } = place(name, id ? `${name}/${id}` : name); return r.waiting || !kind || r.waits.some((w) => w.at === at) || own.some((b) => Object.keys(next.sources).some((f) => lies(b, f) || lies(f, b))); };
+      const strangers = strangersIn(record.needs_you, r.item, isOpen);
+      if (marked.has(name) && strangers.length) { problems.push({ at: name, message: strangers[0].message }); continue; }
+      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id)); const { needs_you: _, askedAt: __, ...rest } = record;
+      if (strangers.length) next.layout[name] = left.length ? { ...record, needs_you: left } : rest;
     }
-    for (const name of removed) store.removeItem(s, name);
-    // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
-    const first = change.order ?? change.templateOrder ?? meta.order.filter((n) => !removed.includes(n));
-    const patch = { components, order: [...new Set([...first, ...before.filter((n) => !removed.includes(n)), ...written.map(([n]) => n)])] };
-    for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
-    store.patchMeta(s, patch);
-    void background(`clearing old components of ${s}`, () => store.dropUnused(s)); // the update holds without it
-    const broken = await prepare(s);
-    const shown = store.read(s).items;
-    return { plans: written.flatMap(([n]) => plansOf(n, shown[n])), notes, broken };
+    if (problems.length) return { problems };
+
+    const build = toBuild(Object.fromEntries([...sources.keys(), ...redraw.flatMap((x) => Object.keys(x.versions))].filter((n) => components[n]).map((n) => [n, components[n]])), sourceOf);
+    const draw = redraw.filter((x) => !x.r.waiting);
+    if (draw.length || Object.keys(build).length) {
+      const tried = await workshop.tryOut({ components: build, known: Object.keys(components), items: draw.map(({ name, r, versions }) => ({ address: name, spec: r.item, versions, lenient: r.lenient })) });
+      problems.push(...tried.problems.map((p) => located(p, touched, now, place)));
+    }
+    if (problems.length) return { problems };
+
+    return { problems, save(patch = {}) {
+      for (const [name, source] of sources) if (components[name]) store.putComponent(s, name, components[name], source);
+      const drawn = new Map(redraw.map((x) => [x.name, x.versions]));
+      const layout = Object.fromEntries(Object.entries(next.layout).map(([name, { failed: _, ...record }]) => {
+        const { failed } = store.record(s, name) ?? {}; // a page may have told it while this was tried out
+        return [name, { ...record, components: drawn.get(name) ?? record.components, ...(failed ? { failed } : {}) }];
+      }));
+      store.save(s, { ...patch, components, layout, context: next.context, sources: next.sources, written: next.written });
+      void background(`clearing old components of ${s}`, () => store.dropUnused(s)); // the update holds without it
+    } };
   }
 
-  /** Whether the spec names a kind that the library has and the surface does not have yet. */
-  function lacks(s, spec) {
-    const { components, project, template } = store.meta(s);
-    return componentsIn(spec).some((n) => !components[n] && !isBuiltIn(n) && !!library.component(n, project, template));
+  /**
+   * An update of the conductor. `change`: what the tool or a plan block says, in the fields of `update_surface`, and `templateOrder`.
+   * Resolves to `{plans, notes, broken}`: the addresses of the plans that it wrote, problems that did not stop it, and those of `prepare`.
+   */
+  async function apply(s, change) {
+    const problems = []; const notes = []; const meta = store.meta(s); const bad = (at, message) => { problems.push({ at, message }); };
+    const at = Math.max(Date.now(), meta.at + 1); // no two updates of a surface have the same time
+    const isLayout = change.layout === undefined || isObject(change.layout); const isMarks = change.needs_you === undefined || (isObject(change.needs_you) && Object.values(change.needs_you).every(isMark));
+    if (!isLayout) bad('layout', '"layout" must be an object: item name → what stands there, or null to remove the item.');
+    const nodes = Object.entries((isLayout && change.layout) || {}); const sent = new Map(nodes.filter(([, v]) => v !== null));
+    for (const [name] of nodes) if (!NAME_RE.test(name)) bad(name, 'An item name is lower-case letters, digits and dashes.');
+    for (const [name, v] of [...sent]) { const wrong = nodeProblems(name, v); if (wrong.length) { problems.push(...wrong); sent.delete(name); } }
+    const isNamed = (n) => Object.hasOwn(layout, n) || nodes.some(([name, v]) => name === n && v !== null);
+    const layout = Object.fromEntries(Object.entries(meta.layout).filter(([name]) => !nodes.some(([n, v]) => n === name && v === null)));
+    for (const [name, node] of sent) layout[name] = { ...layout[name], node, at };
+    if (!isMarks) bad('needs_you', '"needs_you" must be an object: item name → true, false or a list of ids in the item.');
+    const marks = Object.entries((isMarks && change.needs_you) || {});
+    for (const [name, mark] of marks) {
+      if (!Object.hasOwn(layout, name)) { if (!isNamed(name)) bad('needs_you', `There is no item "${name}".`); continue; }
+      const { needs_you: _, askedAt: __, ...rest } = layout[name];
+      layout[name] = mark === false || mark.length === 0 ? rest : { ...rest, needs_you: mark, askedAt: at };
+    }
+    const late = []; const badOrder = (message) => { late.push({ at: 'order', message }); };
+    if (change.order !== undefined && !(Array.isArray(change.order) && change.order.every((n) => typeof n === 'string'))) badOrder('"order" must be a list of item names.');
+    else for (const n of change.order ?? []) if (!isNamed(n)) badOrder(`There is no item "${n}".`);
+
+    // ── The context, with the files that are named now ──
+    const contents = new Map();
+    await Promise.all(Object.entries(isObject(change.sources) ? change.sources : {}).map(async ([p, v]) => { if (!sourceProblem(v)) contents.set(p, await files.read(s, v.file)); }));
+    const { context, sources, touched, problems: wrong } = changeContext(meta.context, meta.sources, change, (p) => (contents.get(p)?.value === undefined ? null : contents.get(p)));
+    problems.push(...wrong);
+    for (const [p, c] of contents) {
+      if (c.problem) bad(p, c.problem);
+      else if (c.value === undefined) notes.push({ at: p, message: `${c.missing} ${sources[stepsOf(p)?.join('/')]?.hash ? 'The page keeps what was last read.' : 'The page shows that it is waiting for this file.'}` });
+    }
+
+    const next = { layout, context, sources, written: stamp(meta.written, touched, at) };
+    const paths = touched.filter((x) => x.as === x.path && !x.path.endsWith('/') && (contextAt(context, x.path.split('/')) !== undefined || sources[x.path])).map((x) => x.path);
+    const { problems: refusals, save } = await bring(s, next, { sent, marked: new Set(marks.map(([n]) => n)), touched: paths, change, found: problems });
+    if (refusals.length || late.length) throw refused([...refusals, ...late]);
+    // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
+    const has = (n) => Object.hasOwn(layout, n); const old = store.read(s).order.filter(has);
+    const first = change.order ?? change.templateOrder ?? meta.order.filter((n) => !nodes.some(([name, v]) => name === n && v === null));
+    const patch = { at, order: [...new Set([...first, ...old, ...sent.keys()])] };
+    for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
+    save(patch);
+    const shown = [...store.made(s).values()].flatMap((r) => r.binds);
+    for (const p of paths) if (!shown.some((b) => lies(p, b) || lies(b, p))) notes.push({ at: p, message: 'Nothing on the surface shows this.' });
+    const times = store.times(s); const { items } = store.read(s);
+    return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s) };
+  }
+
+  /**
+   * New content of files, `[{path, value, hash}]`, all of it or none. It is no update of the conductor, so it has no time.
+   * Resolves to `{problems, broken}`. With problems nothing was changed: `at` is the path where the content cannot stand there, else the item, part or component that it does not go with.
+   */
+  async function fill(s, contents) {
+    const { layout, sources: old, written, context: was } = store.meta(s); let context = was; const sources = { ...old }; const problems = [];
+    for (const { path: p, value, hash: is } of contents) {
+      const r = fillIn(context, p, value);
+      if (r.problem) problems.push({ at: p, message: r.problem }); else { ({ context } = r); sources[p] = { ...sources[p], hash: is }; }
+    }
+    if (problems.length) return { problems };
+    const { problems: refusals, save } = await bring(s, { layout: { ...layout }, context, sources, written }, { touched: contents.map((c) => c.path) });
+    if (refusals.length) return { problems: refusals };
+    save();
+    return { problems: [], broken: await prepare(s) };
   }
 
   /** The page's stylesheet file for the components in use, or null when there are none. */
@@ -143,9 +196,24 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     if (sheet && !fs.existsSync(path.join(cacheDir, sheet))) await workshop.styles({ file: sheet, sources: store.versionsInUse(s).map(([n, v]) => store.componentSource(s, n, v) ?? '') });
     return problems.map((p) => ({ ...p, message: `${p.message} What uses this component cannot be shown until you send it again.` }));
   }
-  return { apply, lacks, prepare, sheetOf, versionsOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
+  return { apply, fill, prepare, sheetOf, ready: (s) => { const f = sheetOf(s); return f && fs.existsSync(path.join(cacheDir, f)) ? f : null; } };
 }
 
-/** One line per problem, with its place. */
-export const problemLine = (p) => `${p.where ?? p.at}: ${p.message}${p.where && p.at && !p.where.startsWith(p.at) ? ` (drawing "${p.at}")` : ''}`;
-export const refused = (problems) => refusal('INVALID', `Nothing was changed. ${problems.length === 1 ? 'There is a problem' : `There are ${problems.length} problems`}:\n${problems.map((p) => `- ${problemLine(p)}${p.frame ? `\n${p.frame}` : ''}`).join('\n')}`, { problems: problems.map(({ at, message, where }) => ({ at, message, ...(where ? { where } : {}) })) });
+const isMark = (v) => typeof v === 'boolean' || (Array.isArray(v) && v.every((id) => typeof id === 'string' && id.split('/').every((x) => ID_RE.test(x))));
+const few = (paths) => `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}`;
+/** A problem with an item or a part, with the written path that it came by and the kind that shows it, and what to bind instead when that is the way out. */
+function located({ takes, ...p }, touched, now, placeAt) {
+  const name = itemOf(p.at); const r = now.get(name);
+  if (!r) return p; // it is of a component
+  const place = placeAt(name, p.at); let spec = r.item;
+  eachPart(name, r.item, (ref, x) => { if (ref === p.at) spec = x; });
+  const paths = touched.filter((t) => place.binds.some((b) => lies(t, b) || lies(b, t)));
+  return { ...p, message: p.message + (takes && place.at === p.at ? wayOut(place, spec.data, takes) : ''), ...(paths.length ? { path: few(paths), ...(p.message.startsWith(noComponent(spec.kind)) ? {} : { kind: spec.kind ?? place.kind }) } : {}) };
+}
+/** One line per problem, with its place: the path that was written and what shows it, or the address. */
+export const problemLine = ({ at, message, where, path: p, kind }) => {
+  const shows = `${kind ? `${kind} ` : ''}"${at}"`;
+  if (where) return `${where}: ${message}${at && !where.startsWith(at) ? ` (drawing ${shows}${p ? ` with ${p}` : ''})` : ''}`;
+  return `${p ? `${p} (shown by ${shows})` : at}: ${message}`;
+};
+export const refused = (problems) => refusal('INVALID', `Nothing was changed. ${problems.length === 1 ? 'There is a problem' : `There are ${problems.length} problems`}:\n${problems.map((p) => `- ${problemLine(p)}${p.frame ? `\n${p.frame}` : ''}`).join('\n')}`, { problems: problems.map(({ frame: _, ...p }) => p) });

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { until } from '../rig.mjs';
+import { sent, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const SERIES = [{ id: 'a', label: 'Median' }, { id: 'b', label: 'Slowest' }];
@@ -17,7 +17,7 @@ const points = async (page, id) => [...(await page.locator(`[data-line=${id}]`).
 const near = (got, want) => { assert.equal(got.length, want.length); got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 0.002, `${got} is not ${want}`)); };
 
 test('what it cannot draw is refused, with the row and field and what to send instead', async (t) => {
-  const r = await rig(t); const why = async (item) => (await r.tool('update_surface', { items: { x: item } })).error ?? '';
+  const r = await rig(t); const why = async (item) => (await r.tool('update_surface', sent({ x: item }))).error ?? '';
   const one = [row('h9', '09:00')];
   assert.match(await why(chart(one, { type: 'pie' })), /"type" is "pie"\. It can be "lines" or "bars"/);
   assert.match(await why(chart(one, { x: undefined })), /"x" must name the field of a row/);
@@ -87,7 +87,7 @@ test('bars share one scale that includes zero, with a part for each row', async 
 test('rows come from a JSON file, and a point it adds is shown while the user chose none', async (t) => {
   const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const { file } = r.file('rows.json', []);
   assert.deepEqual((await r.put({ x: { ...item, data, files: { rows: file } } })).problems, []);
-  const twice = r.file('twice.json', [DAYS[0], DAYS[0]]); assert.match(JSON.stringify(await r.tool('update_surface', { items: { y: { ...item, data, files: { rows: twice.file } } } })), /id .*d1.* is used twice in .*rows/);
+  const twice = r.file('twice.json', [DAYS[0], DAYS[0]]); assert.match(JSON.stringify(await r.tool('update_surface', sent({ y: { ...item, data, files: { rows: twice.file } } }))), /id .*d1.* is used twice in .*rows/);
   const page = await openPage(t, r); await page.getByText('No rows yet').waitFor();
   fs.writeFileSync(file.path, JSON.stringify(DAYS.slice(0, 2))); await slider(page).waitFor(); await shows(page, 'x/d2');
   fs.writeFileSync(file.path, JSON.stringify(DAYS)); await shows(page, 'x/d4'); assert.equal((await points(page, 'a')).length, 4);

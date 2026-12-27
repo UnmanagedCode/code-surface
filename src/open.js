@@ -1,4 +1,5 @@
 // What is open on a surface: its questions, the plans that can be decided, and what the conductor marked as waiting on the user.
+import { keyAt } from '../shared/names.js';
 import { entryKeysOf, keysOf, markedOf, questionsOf } from './items.js';
 import { questionIndex } from './message.js';
 
@@ -29,14 +30,19 @@ export function createOpen({ store, tracked, finished }) {
   }
   /** The addresses of the plans that can be decided now. */
   const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
-  /** Every address that the conductor marked, with when its item was sent: `[{ref, at}]`. */
-  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => (i.waiting ? [] : markedOf(n, i).map((ref) => ({ ref, at: store.record(s, n).at }))));
+  /** Every address that the conductor marked, with when it asked: `[{ref, at}]`. */
+  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => { const record = store.record(s, n); return i.waiting ? [] : markedOf(n, record).map((ref) => ({ ref, at: record.askedAt })); });
   /** What waits on the user: open questions, plans to decide, and what the conductor marked, until something about it was sent. */
   function needs(s) {
     if (finished(s)) return [];
     const t = tracked.get(s); const { replied = {} } = store.state(s);
     return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
   }
+  /** The values that the user sent and the conductor has not written since: address → `{label, value, start, at, key}`. */
+  function unwritten(s) {
+    const { values = {} } = store.state(s); const times = store.times(s); const entries = allEntries(s);
+    return Object.fromEntries(Object.entries(values).filter(([ref, v]) => keyAt(times, ref) === v.at && keyAt(entries, ref) === v.key));
+  }
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
-  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, unwritten, needs, isShown };
 }

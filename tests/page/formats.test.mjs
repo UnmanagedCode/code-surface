@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../../server.js';
-import { rig } from '../rig.mjs';
+import { rig, sent } from '../rig.mjs';
 import { openPage } from './browser.mjs';
 
 const FORMAT_1 = fileURLToPath(new URL('../fixtures/format-1', import.meta.url));
@@ -32,7 +32,7 @@ test('a surface in format 1 shows its items and nothing beside them, and its com
 test('its library entries are found and draw on another surface', async (t) => {
   const r = await on(t);
   r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' });
-  const v = await r.tool('update_surface', { surface: 'new', title: 'New', template: 'measure', items: { m: { kind: 'meter', data: { value: 1, marks: [] } } } }, { sessionId: 'sess2' });
+  const v = await r.tool('update_surface', { surface: 'new', title: 'New', template: 'measure', ...sent({ m: { kind: 'meter', data: { value: 1, marks: [] } } }) }, { sessionId: 'sess2' });
   assert.deepEqual([v.error, v.problems], [undefined, []]);
   assert.equal((await r.tool('search_library', { name: 'measure' })).matches[0].guide, 'Ask what to measure.');
 });

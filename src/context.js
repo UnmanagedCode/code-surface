@@ -188,7 +188,8 @@ const prefixes = (path) => { const out = ['']; for (let i = path.indexOf('/'); i
 export function timesIn(written) {
   const inside = new Map();
   for (const [as, time] of Object.entries(written)) for (const p of prefixes(as)) inside.set(p, Math.max(inside.get(p) ?? 0, time));
-  return (paths) => Math.max(0, ...paths.map((p) => Math.max(inside.get(p) ?? 0, ...prefixes(p).map((x) => written[x] ?? 0))));
+  const at = (p) => prefixes(p).reduce((most, x) => Math.max(most, written[x] ?? 0), inside.get(p) ?? 0);
+  return (paths) => paths.reduce((most, p) => Math.max(most, at(p)), 0);
 }
 /** Entry of a list → its path. One that cannot be named has none. */
 export function pathsIn(context) {

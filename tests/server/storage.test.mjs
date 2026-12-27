@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { rig, settle, sharedWorkshop, text, until } from '../rig.mjs';
+import { rig, sent, settle, sharedWorkshop, text, until } from '../rig.mjs';
 
 const item = { p: { kind: 'price', data: {} } };
 const good = 'export default () => <b>1</b>;';
@@ -15,7 +15,7 @@ const logged = (t) => { const log = t.mock.method(console, 'error', () => {}); r
 /** Leaves the item with a component version that was stored by another version of the plugin. */
 async function outdated(r, source, version = '0123456789ab') {
   await r.stop(); fs.writeFileSync(inDemo(r, 'components/Price', `${version}.tsx`), source);
-  for (const f of ['surface.json', 'items/p.json']) { const v = JSON.parse(fs.readFileSync(inDemo(r, f))); v.components = { Price: version }; fs.writeFileSync(inDemo(r, f), JSON.stringify(v)); }
+  const f = inDemo(r, 'surface.json'); const v = JSON.parse(fs.readFileSync(f)); v.components = { Price: version }; v.layout.p.components = v.components; fs.writeFileSync(f, JSON.stringify(v));
   await r.boot();
 }
 const openPage = async (t, r) => { const page = await fetch(`${r.url}api/events?s=demo&page=p`); t.after(() => page.body.cancel().catch(() => {})); /* a restart has closed it */ return page; };
@@ -63,7 +63,7 @@ test('a version that no longer compiles is told once, however often a page opens
 
 test('a session that takes over a surface hears of a version that no longer compiles, though the one before it was told', async (t) => {
   const r = await rig(t); await r.put(item, { components: { Price: good } }); await outdated(r, "import x from 'left-out';\nexport default () => <b>{x}</b>;");
-  const put = async (words, sessionId) => (await r.tool('update_surface', { surface: 'demo', items: { a: text(words) } }, { sessionId })).problems;
+  const put = async (words, sessionId) => (await r.tool('update_surface', { surface: 'demo', ...sent({ a: text(words) }) }, { sessionId })).problems;
   assert.match((await put('one', 'sess1')).join(), /'left-out' cannot be imported/); assert.deepEqual(await put('two', 'sess1'), []);
   r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' }); r.cc.set({ status: 'exited' });
   assert.match((await put('three', 'sess2')).join(), /'left-out' cannot be imported/); assert.deepEqual(await put('four', 'sess2'), []);

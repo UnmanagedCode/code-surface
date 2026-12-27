@@ -62,7 +62,7 @@ export function createReminders({ store, link, cc, cacheDir, graceMs = 800, trac
     const name = itemOf(body.at); const r = store.record(s, name);
     if (!r) return tell(s, [problemOf(s, body)]); // the example of a proposal
     if (r.failed === body.key || allKeys(s)[name] !== body.key) return;
-    store.putRecord(s, name, { ...r, failed: body.key });
+    store.save(s, { layout: { ...store.meta(s).layout, [name]: { ...r, failed: body.key } } });
     tell(s, [{ ...problemOf(s, body), due: true }]);
     if (tracked.has(s)) void remind(tracked.get(s));
   }

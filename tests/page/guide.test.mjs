@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentOf } from '../../shared/names.js';
-import { rig, settle, until } from '../rig.mjs';
+import { rig, sent, settle, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -87,7 +87,7 @@ test('the skill\'s components work: one as a kind of its own, one that sends a p
   assert.deepEqual(v.problems, []);
   assert.ok((await r.tool('propose_save', { type: 'component', name: 'stops', description: 'Stops along a line' })).proposal, 'its own example is enough to offer it');
   await r.post('dismiss', { id: r.view().proposals[0].id });
-  assert.match((await r.tool('update_surface', { items: { x: { kind: 'stops', data: {} } } })).error, /"stops" must be a list/);
+  assert.match((await r.tool('update_surface', sent({ x: { kind: 'stops', data: {} } }))).error, /"stops" must be a list/);
   // The library is a stand-in with the calls the example makes; the web is not asked.
   const lib = 'export default class { constructor(o, data, box) { this.el = document.createElement("p"); this.el.textContent = "chart of " + data[1].join(); this.el.dataset.colors = JSON.stringify([o.axes[0].stroke, o.axes[1].grid.stroke, o.series[1].stroke]); box.append(this.el); } destroy() { this.el.remove(); } }';
   const page = await openPage(t, r, { init: (p) => p.route(/^https:/, (route) => route.fulfill({ body: route.request().url().endsWith('.css') ? '' : lib, contentType: route.request().url().endsWith('.css') ? 'text/css' : 'text/javascript', headers: { 'access-control-allow-origin': '*' } })) });

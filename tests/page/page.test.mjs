@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { openPage, rig } from './browser.mjs';
-import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const table = { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'cost', label: 'Cost' }], rows: [{ id: 'a', name: 'Alpha', cost: 10 }, { id: 'b', name: 'Beta', cost: 9 }] } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -98,7 +98,7 @@ test('pressing Send again after a lost reply does not send twice', async (t) => 
 test('a missing "verified" reads as unverified, the full plan is one click away, and approving works', async (t) => {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
-  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block({ items: { p: plan() } })}`)); await settle();
+  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block(sent({ p: plan() }))}`)); await settle();
   const page = await openPage(t, r);
   await page.getByText('1 of 2 items are not verified').waitFor();
   assert.match(await page.locator('.step.unverified').innerText(), /Step two\s+Unverified/);
@@ -226,7 +226,7 @@ test('with two tabs open no draft is lost and none goes out twice', async (t) =>
 test('a plan inside another layout has the full text and the decision, and can be approved', async (t) => {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
-  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })}`)); await settle();
+  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block(sent({ p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } }))}`)); await settle();
   const page = await openPage(t, r);
   await page.getByText('Full plan text').click();
   assert.equal(await page.getByText('The whole reasoning.').isVisible(), true);
@@ -386,7 +386,7 @@ test('the list of what is to be sent names a question and what was picked, at bo
 
 test('small things: the title of the list, a confirmation of Save, focus in a comment that was opened, a word with a dash, a long refusal on a phone, and a plan whose text alone changed', async (t) => {
   const long = Array.from({ length: 9 }, (_, i) => ({ id: `r${i}`, name: `USB-C ${i} ${'and a rather long name '.repeat(6)}`, note: 'USB-C' })); const table = (rows) => ({ kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'note', label: 'Note' }], rows } });
-  const r = await rig(t, { offers: true, items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block({ items: { p: plan() } })}`));
+  const r = await rig(t, { offers: true, items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block(sent({ p: plan() }))}`));
   await present('First.'); await settle(); await present('Second.'); await settle(); await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description: 'A note', example: {} });
   const page = await openPage(t, r, { width: 390 });
   await page.getByText('its full text changed').waitFor();

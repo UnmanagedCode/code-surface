@@ -1,7 +1,7 @@
 // What goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, rig, settle, text, until } from '../rig.mjs';
+import { block, choice, plan, rig, sent, settle, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
 const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
@@ -189,7 +189,7 @@ test('a comment at a position goes out with the address where that thing is now,
 });
 
 test('a comment settles what was asked at the address it was written at, also when a file moved its line since', async (t) => {
-  const r = await rig(t); await r.put({ x: { kind: 'own', needs_you: ['n9'], data: {}, files: { words: r.file('w.txt', 'one').file } } }, OWN); const c = { ref: 'x/n9', label: 'line 9', text: 'hm', ...r.words('x/n9') };
+  const r = await rig(t); await r.put({ x: { kind: 'own', needs_you: ['n9'], data: { words: r.file('w.txt', 'one') } } }, OWN); const c = { ref: 'x/n9', label: 'line 9', text: 'hm', ...r.words('x/n9') };
   r.file('w.txt', 'two'); await until('the file', () => r.key('x/n9') !== c.seen); assert.deepEqual(r.view().needs, ['x/n9']);
   await r.submit({ comments: [{ ...c, place: { ref: 'x/n10', label: 'line 10', key: r.key('x/n9') } }] }); assert.equal(r.cc.prompts()[0], `On "line 10" (x/n10)${MARKED}: hm`); assert.deepEqual(r.view().needs, []);
 });
@@ -230,7 +230,7 @@ test('words go out marked when what they were written about has changed or gone,
 async function planned(t) {
   const r = await rig(t, { options: { graceMs: 600_000 } });
   r.cc.row.mode = 'plan';
-  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
+  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block(sent({ p: plan() }))}`); });
   await until('the plan', () => r.view().plans.p);
   return { r, id, decide: (action, more = {}, by = {}) => r.submit({ plan: { action, toolUseId: id, item: 'p', ...by }, ...more }) };
 }
@@ -253,7 +253,7 @@ test('sending back stays in plan mode and names each commented item', async (t) 
 });
 
 for (const [why, act, message] of [
-  ['replaced by a newer plan', (r) => r.cc.turn(() => r.cc.plan(block({ items: { p: plan('New') } }))), /replaced by a newer|no longer waiting/],
+  ['replaced by a newer plan', (r) => r.cc.turn(() => r.cc.plan(block(sent({ p: plan('New') })))), /replaced by a newer|no longer waiting/],
   ['replaced by one without a block', (r) => { r.cc.set({ status: 'turn' }); r.cc.plan('bare'); }, /no longer waiting/],
   ['decided in chat', (r) => r.cc.echo('I approve the plan. Please proceed with the implementation.'), /no longer waiting/],
   ['overwritten by a later update', (r) => r.put({ p: plan('Something else') }), /no longer the plan/],
@@ -285,7 +285,7 @@ test('an approval that cannot be delivered restores plan mode', async (t) => {
 
 test('a plan that is a part of another item is approved like any other', async (t) => {
   const r = await rig(t); r.cc.row.mode = 'plan';
-  let toolUseId; await r.cc.turn(() => { toolUseId = r.cc.plan(block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })); }); await settle();
+  let toolUseId; await r.cc.turn(() => { toolUseId = r.cc.plan(block(sent({ p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } }))); }); await settle();
   assert.equal((await r.submit({ plan: { action: 'approve', toolUseId, item: 'p/steps' } })).ok, true);
 });
 
@@ -341,7 +341,7 @@ describe('what waits on the user', { concurrency: 8 }, () => {
 
   test('ends with words begun before a file of the item changed, and with a row inside a part', async (t) => {
     const r = await rig(t); const at = (name) => r.view().sentAt[name];
-    await r.put({ n: { kind: 'comment', needs_you: true, files: { prompt: r.file('why.md', 'Why?').file } }, p: { kind: 'page', needs_you: ['tbl/l'], data: { parts: [{ id: 'tbl', ...TABLE() }] } } });
+    await r.put({ n: { kind: 'comment', needs_you: true, data: { prompt: r.file('why.md', 'Why?') } }, p: { kind: 'page', needs_you: ['tbl/l'], data: { parts: [{ id: 'tbl', ...TABLE() }] } } });
     const begun = { ...words('because', 'n', 'Why?'), seen: r.key('n'), itemAt: at('n') }; const key = begun.seen;
     r.file('why.md', 'Why not?'); await until('the file to be read', () => r.key('n') !== key);
     assert.equal((await r.submit({ fields: [begun] })).ok, true); assert.deepEqual(r.view().needs, ['p/tbl/l']);

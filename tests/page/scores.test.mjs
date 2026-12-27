@@ -2,7 +2,7 @@
 // it until the conductor answers, and refuses what it cannot score.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { until } from '../rig.mjs';
+import { sent, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const CRITERIA = [{ id: 'speed', label: 'Speed', weight: 3 }, { id: 'ops', label: 'Upkeep' }];
@@ -14,7 +14,7 @@ const cells = (page, words) => page.locator('main select').evaluateAll((l, w) =>
 /** The totals as read, row by row in the order shown, with * at what is tagged as highest. */
 const totals = (page) => page.locator('main tbody tr').evaluateAll((rows) => rows.map((r) => { const t = r.cells[1]; return `${r.cells[0].querySelector('[data-label]').dataset.label} ${t.querySelector('strong').textContent}${t.textContent.includes('Highest') ? '*' : ''}`; }));
 const reads = (page, ...want) => until(want.join(', '), async () => (await totals(page)).join() === want.join());
-const sent = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
+const arrived = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
 const waiting = (page) => page.getByText('Waiting for the next update').waitFor();
 const open = async (t, item = scores(), more) => { const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, more); await at(page, 'SQLite, Speed').waitFor(); return { r, page }; };
 
@@ -34,7 +34,7 @@ test('by keyboard alone: one message holds scores and weights, and they and thei
   const up = async () => { await keys.press('ArrowUp'); await keys.press('ArrowUp'); };
   await on('Weight of Speed'); await up(); await on('SQLite, Speed'); await up(); await on('JSON files, Upkeep'); await keys.press('End');
   await reads(page, 'SQLite 3.5*', 'JSON files 3.5*');
-  await page.send(); await sent(r);
+  await page.send(); await arrived(r);
   assert.equal(r.cc.prompts()[0], '"Weight of Speed" (x/speed): 1\n"SQLite, Speed" (x/sqlite/speed): 3\n"JSON files, Upkeep" (x/files/ops): 5');
   await waiting(page);
   const shows = async (p) => { await reads(p, 'SQLite 3.5*', 'JSON files 3.5*'); assert.deepEqual([await at(p, 'Weight of Speed').inputValue(), await at(p, 'SQLite, Speed').inputValue(), await at(p, 'JSON files, Upkeep').inputValue()], ['1', '3', '5']); };
@@ -50,9 +50,9 @@ test('by touch on a phone; a refused send keeps what was picked, and a value put
   r.cc.hooks.prompt = () => 'refuse'; await send.tap(); await page.getByRole('alert').waitFor();
   await reads(page, 'SQLite 1.8', 'JSON files –'); await page.getByRole('button', { name: '1 to send' }).waitFor();
   let reply; r.cc.hooks.prompt = () => new Promise((done) => { reply = done; }); await send.tap(); await until('the send', () => reply);
-  await at(page, 'SQLite, Speed').selectOption('5'); r.cc.hooks.prompt = null; reply(); await sent(r, 2);
+  await at(page, 'SQLite, Speed').selectOption('5'); r.cc.hooks.prompt = null; reply(); await arrived(r, 2);
   await page.getByRole('button', { name: '1 to send' }).waitFor(); await reads(page, 'SQLite 4.8', 'JSON files –');
-  await send.tap(); await sent(r, 3); assert.equal(r.cc.prompts()[2], '"SQLite, Speed" (x/sqlite/speed): 5');
+  await send.tap(); await arrived(r, 3); assert.equal(r.cc.prompts()[2], '"SQLite, Speed" (x/sqlite/speed): 5');
 });
 
 test('what was sent gives way to an update, to the same item sent again and to a changed file', async (t) => {
@@ -70,7 +70,7 @@ test('a score above a scale that has since shrunk stays, says so in its cell, co
   await at(page, 'SQLite, Speed').selectOption('9'); await r.put({ x: scores() });
   await reads(page, 'SQLite –', 'JSON files –'); assert.equal(await at(page, 'SQLite, Speed').inputValue(), '9');
   assert.deepEqual(await cells(page, 'Above 5'), ['SQLite, Speed']);
-  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /^"SQLite, Speed" \(x\/sqlite\/speed\).*: 9$/);
+  await page.send(); await arrived(r); assert.match(r.cc.prompts()[0], /^"SQLite, Speed" \(x\/sqlite\/speed\).*: 9$/);
 });
 
 test('an unsent score or weight says so in its own cell until it is sent', async (t) => {
@@ -78,14 +78,14 @@ test('an unsent score or weight says so in its own cell until it is sent', async
   assert.deepEqual(await cells(page, 'Not sent'), []);
   await at(page, 'JSON files, Upkeep').selectOption('1'); await at(page, 'Weight of Speed').selectOption('2');
   await until('the marks', async () => (await cells(page, 'Not sent')).join('; ') === 'Weight of Speed; JSON files, Upkeep');
-  await page.send(); await sent(r); await waiting(page); assert.deepEqual(await cells(page, 'Not sent'), []);
+  await page.send(); await arrived(r); await waiting(page); assert.deepEqual(await cells(page, 'Not sent'), []);
 });
 
 // Pins: a wide table has the names in its headers alone for the eye; Point still says which option and criterion a cell is of. They scroll with their cell.
 test('a wide table names option and criterion to Point, and no name widens or scrolls the page', async (t) => {
   const r = await rig(t, { items: { x: scores({ criteria: Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, label: `Criterion ${i}` })), options: [{ id: 'sqlite', title: 'SQLite', scores: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`c${i}`, 4])) }, { id: 'files', title: 'JSON files' }] }) } }); const page = await openPage(t, r, { width: 1280 }); await at(page, 'SQLite, Criterion 0').waitFor();
   const point = async (l, words) => { await page.getByRole('button', { name: 'Point', exact: true }).click(); await l.click({ position: { x: 3, y: 3 } }); await page.getByLabel('Your comment', { exact: true }).fill(words); await page.getByRole('button', { name: 'Add', exact: true }).click(); };
-  const row = page.locator('main tbody tr').first(); await point(row.locator('td').nth(0), 'total'); await point(row.locator('td').nth(1), 'cell'); await page.send(); await sent(r);
+  const row = page.locator('main tbody tr').first(); await point(row.locator('td').nth(0), 'total'); await point(row.locator('td').nth(1), 'cell'); await page.send(); await arrived(r);
   const [total, cell] = r.cc.prompts()[0].split('\n'); assert.match(total, /^On "SQLite 4 out of 5 Highest"|^On "SQLite 4 out of 5"/); assert.match(cell, /^On "Criterion 0 /);
   const seen = await page.evaluate(() => { const m = document.querySelector('main'); const cells = [...document.querySelectorAll('main tbody td')]; return { wide: [document.documentElement, m].some((e) => e.scrollWidth > e.clientWidth), out: cells.filter((c) => [...c.children].some((s) => getComputedStyle(s).position === 'absolute' && s.offsetParent !== c)).length, big: cells.flatMap((c) => [...c.children]).filter((s) => getComputedStyle(s).position === 'absolute' && s.offsetWidth > 1).length }; });
   assert.deepEqual(seen, { wide: false, out: 0, big: 0 });
@@ -106,7 +106,7 @@ test('finished, no cell shows an unsent score or says that it is not sent', asyn
 });
 
 test('what it cannot score is refused, with the entry and what to send instead', async (t) => {
-  const r = await rig(t); const why = async (data) => (await r.tool('update_surface', { items: { x: scores(data) } })).error ?? '';
+  const r = await rig(t); const why = async (data) => (await r.tool('update_surface', sent({ x: scores(data) }))).error ?? '';
   const crit = (more) => ({ criteria: [{ ...CRITERIA[0], ...more }, CRITERIA[1]] });
   const opt = (more) => ({ options: [{ ...OPTIONS[0], ...more }] });
   for (const max of [undefined, 1, 11, 4.5, '5']) assert.match(await why({ max }), /a whole number from 2 to 10, such as 5/, String(max));
@@ -126,7 +126,7 @@ test('what it cannot score is refused, with the entry and what to send instead',
 test('a comment on an option or a criterion goes out under its name; only what changed is marked', async (t) => {
   const { r, page } = await open(t);
   for (const [name, words] of [['JSON files', 'really?'], ['Upkeep', 'what is it?']]) { await page.getByRole('button', { name: `Comment on ${name}` }).click(); await page.getByLabel(`Your comment on ${name}`).fill(words); }
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'On "JSON files" (x/files): really?\nOn "Upkeep" (x/ops): what is it?');
+  await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], 'On "JSON files" (x/files): really?\nOn "Upkeep" (x/ops): what is it?');
   await r.put({ x: scores({ options: [OPTIONS[0], { ...OPTIONS[1], scores: { speed: 3 } }] }) }); await until('the score', async () => await at(page, 'JSON files, Speed').inputValue() === '3');
   const marked = () => page.locator('main [data-mark]').evaluateAll((l) => l.map((x) => x.dataset.ref));
   assert.deepEqual(await marked(), ['x/files']);

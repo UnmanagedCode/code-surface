@@ -9,7 +9,7 @@ import { createSubmit } from './submit.js';
 import { createView } from './view.js';
 
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
-export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) {
+export function createSurfaces({ store, updates, files, link, cc, cacheDir, graceMs }) {
   const bus = new EventEmitter();
   /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
   const tracked = new Map();
@@ -26,8 +26,8 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
   const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
   const open = createOpen({ store, tracked, finished });
-  const { allKeys, questions, needs } = open;
-  const view = createView({ store, updates, link, tracked, finished, open });
+  const { allKeys, questions, needs, unwritten } = open;
+  const view = createView({ store, updates, files, link, tracked, finished, open });
   /** What the conductor should hear and has not: it goes with the next tool answer. A problem of a component's `version` is told once. */
   const tell = (s, all) => {
     const { toldVersions = [] } = store.state(s); const problems = all.filter((p) => !toldVersions.includes(p.version));
@@ -147,7 +147,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {
-    bus, view, questions, tracked, tell, finished, changed, failed, noted, update, spoke, refresh: refreshSoon,
+    bus, view, questions, unwritten, tracked, tell, finished, changed, failed, noted, update, spoke, refresh: refreshSoon,
     locked: (s, fn) => locked(`surface:${s}`, fn),
     async submit(s, body) {
       const sid = store.read(s).session;
@@ -162,8 +162,7 @@ export function createSurfaces({ store, updates, link, cc, cacheDir, graceMs }) 
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
     takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
     /** Every surface for the list of them, the one changed last first. `waits`: the session is idle and something here is for the user to decide. */
-    list: () => store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: finished(s), waits: tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0, running: !!rowOf(store.meta(s).session),
-      at: Math.max(store.meta(s).at, ...[...store.records(s).values()].map((r) => r.at)) })).sort((a, b) => b.at - a.at),
+    list: () => store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: finished(s), waits: tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0, running: !!rowOf(store.meta(s).session), at: store.meta(s).at })).sort((a, b) => b.at - a.at),
     async open(s) {
       known(s);
       update(s, (st) => { st.openedAt = Date.now(); });

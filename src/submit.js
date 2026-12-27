@@ -1,6 +1,7 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
 import { isOutdated, itemOf, keyAt, pickIs, placed } from '../shared/names.js';
-import { isObject, titlesOf } from './items.js';
+import { isObject } from './context.js';
+import { titlesOf } from './items.js';
 import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
@@ -10,7 +11,7 @@ const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')
 
 /** `session(sid)`: the row of a live session, read afresh. */
 export function createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh }) {
-  const { allKeys, allEntries, planProblem, questions, marked } = open;
+  const { allKeys, allEntries, planProblem, questions, marked, unwritten } = open;
   return async function submit(s, sid, body) {
     const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
     // Every draft carries the id of its last edit. One that already went out, from another tab or before a lost reply, is left out.
@@ -62,9 +63,12 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired.text, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
 
-    // What is sent settles the marks it is about, if it was entered on what the conductor sent last: what a file changed since makes no difference.
-    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)].filter((d) => !d.seen || same(d) || d.itemAt === store.record(s, itemOf(d.ref))?.at).map((d) => d.ref).concat(plan ? plan.item : []);
-    const settled = marked(s).filter(({ ref }) => about.some((a) => `${a}/`.startsWith(`${ref}/`)));
+    // What is sent settles the marks it is about, if it was entered on what the conductor sent last, after it asked: what a file changed since makes no difference.
+    const times = store.times(s); const isAfter = (d, at) => !d.seen || same(d) || (d.itemAt >= keyAt(times, d.ref) && d.itemAt >= at);
+    const about = [...picks, ...ticks, ...comments.filter((c) => c.text), ...fields.filter((f) => f.value)];
+    const settled = marked(s).filter(({ ref, at }) => [...about.filter((d) => isAfter(d, at)).map((d) => d.ref), ...(plan ? [plan.item] : [])].some((a) => `${a}/`.startsWith(`${ref}/`)));
+    // What the user set in place of a value that the data gave: the conductor sees which of these it has not written yet.
+    const values = Object.fromEntries(fields.filter((f) => f.start !== undefined).map((f) => [f.ref, { label: str(f.label) || f.ref, value: f.value, start: str(f.start), at: keyAt(times, f.ref), key: keyAt(shown.entries, f.ref) }]));
 
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
     try {
@@ -77,6 +81,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     update(s, (now) => {
       now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref]), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
       now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);
+      now.values = Object.fromEntries(Object.entries({ ...unwritten(s), ...values }).filter(([, v]) => v.value !== v.start));
       if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;
       now.sentDrafts = [...(now.sentDrafts ?? []), ...[...picks, ...ticks, ...comments, ...fields].map((d) => d.rev), body.textRev].filter(Boolean).slice(-1000);
       // The conductor may have updated the surface before the message was confirmed: then it is not waiting to be read.

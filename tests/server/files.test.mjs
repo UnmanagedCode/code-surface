@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { choice, rig, settle, sleep, text, until } from '../rig.mjs';
+import { choice, rig, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** A page's stream, as the browser holds it. */
@@ -42,8 +42,8 @@ test('a local file: its change is shown, in a project, in a worktree and by abso
   fs.writeFileSync(path.join(r.dirs.here, 'rows.json'), '[{"id":"x","n":1}]');
   fs.writeFileSync(path.join(r.dirs.tree, 'note.md'), 'one');
   await r.put({
-    a: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }] }, files: { rows: { project: 'here', path: 'rows.json' } } },
-    b: { kind: 'text', files: { text: { project: 'here', worktree: 'fix-1', path: 'note.md' } } },
+    a: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows: { file: { project: 'here', path: 'rows.json' } } } },
+    b: { kind: 'text', data: { text: { file: { project: 'here', worktree: 'fix-1', path: 'note.md' } } } },
     c: r.file('whole.json', text('whole')),
   });
   assert.deepEqual([shown(r).data.rows[0].n, shown(r, 'b').data.text, shown(r, 'c').data.text], [1, 'one', 'whole']);
@@ -66,7 +66,7 @@ test('a half-written file keeps what was there; one that stays wrong is told to 
   r.file('a.json', '{"kind": "nonsense"}'); await r.later(400); await r.later(1100); await r.later(1100);
   assert.equal(shown(r).data.text, 'better');
   const { problems } = await r.quiet();
-  assert.equal(problems.length, 1); assert.match(problems[0], /^a: .*"nonsense".*keeps the last content/);
+  assert.equal(problems.length, 1); assert.match(problems[0], /^a \(.*"nonsense".*keeps the last content/);
   fs.rmSync(path.join(r.dir, 'a.json')); await r.later(400);
   assert.equal(shown(r).data.text, 'better', 'a file that vanished');
 });
@@ -79,7 +79,7 @@ test('a file that does not exist yet, one that is too large and an unknown proje
   fs.writeFileSync(path.join(r.dirs.here, 'later.json'), JSON.stringify(text('there now'))); await r.later(400);
   assert.equal(shown(r).data.text, 'there now');
   r.file('big.txt', 'x'.repeat(1024 * 1024 + 1));
-  const say = async (file) => (await r.tool('update_surface', { items: { b: { kind: 'text', files: { text: file } } } })).error;
+  const say = async (file) => (await r.tool('update_surface', sent({ b: { kind: 'text', data: { text: { file } } } }))).error;
   assert.match(await say({ path: path.join(r.dir, 'big.txt') }), /larger than the limit of 1 MB/);
   assert.match(await say({ project: 'nope', path: 'x' }), /no project "nope"/);
   assert.match(await say({ project: 'here', worktree: 'nope', path: 'x' }), /no worktree "nope"/);
@@ -98,7 +98,7 @@ test('a question that comes from a file is asked and answered under the same rul
 test('another system: asked only with a page open, from 10 s up to 60 s apart, and at once again after a change or Refresh', async (t) => {
   const r = await world(t);
   fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'one');
-  await r.put({ a: { kind: 'text', files: { text: { project: 'far', path: 'n.txt' } } } });
+  await r.put({ a: { kind: 'text', data: { text: { file: { project: 'far', path: 'n.txt' } } } } });
   assert.equal(shown(r).data.text, 'one');
   assert.deepEqual([r.far.last.system, r.far.last.remoteId, r.far.last.argv[0]], ['box', 'r1', 'sh']);
   let calls = r.far.calls;
@@ -123,7 +123,7 @@ test('another system: asked only with a page open, from 10 s up to 60 s apart, a
 test('another system that cannot be reached: what was read stays, it is said, and asking goes on', async (t) => {
   const r = await world(t);
   fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'one');
-  await r.put({ a: { kind: 'text', files: { text: { project: 'far', path: 'n.txt' } } } });
+  await r.put({ a: { kind: 'text', data: { text: { file: { project: 'far', path: 'n.txt' } } } } });
   await openStream(t, r); await settle();
   assert.deepEqual(r.view().items.a.sources.map((s) => [s.project, s.system, s.unreachable]), [['far', 'box', false]]);
   r.far.down = true; await r.later(61_000);
@@ -136,7 +136,7 @@ test('another system that cannot be reached: what was read stays, it is said, an
 test('images are served by the surface that names them, and no other file is', async (t) => {
   const r = await world(t);
   fs.writeFileSync(path.join(r.dirs.far, 'far.png'), PNG); r.file('near.png', PNG); r.file('secret.png', PNG);
-  await r.put({ a: { kind: 'image', data: { alt: 'Near' }, files: { src: { path: path.join(r.dir, 'near.png') } } }, b: { kind: 'image', data: { alt: 'Far' }, files: { src: { project: 'far', path: 'far.png' } } }, c: { kind: 'text', files: { text: { path: path.join(r.dir, 'a.txt') } } } });
+  await r.put({ a: { kind: 'image', data: { alt: 'Near', src: { file: { path: path.join(r.dir, 'near.png') } } } }, b: { kind: 'image', data: { alt: 'Far', src: { file: { project: 'far', path: 'far.png' } } } }, c: { kind: 'text', data: { text: { file: { path: path.join(r.dir, 'a.txt') } } } } });
   for (const n of ['a', 'b']) {
     const res = await fetch(r.url + shown(r, n).data.src);
     assert.equal(res.status, 200); assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);
@@ -150,7 +150,7 @@ test('images are served by the surface that names them, and no other file is', a
   assert.equal((await fetch(`${r.url}file/demo/..%2f..%2fstore.json`)).status, 404);
 });
 
-test('a finished surface reads its files once and does not follow them', async (t) => {
+test('a finished surface does not read its files', async (t) => {
   const r = await world(t);
   await r.put({ a: r.file('a.json', text('one')) });
   await r.post('finish'); await settle();
@@ -182,20 +182,20 @@ test("a whole item from a worker's file is shown without a field that its kind d
   const r = await rig(t); const item = (words) => r.file('w.json', { kind: 'plan', version: 1, data: { items: [{ id: 'a', title: words, why: 'lost' }], notes: 'x' } });
   assert.deepEqual((await r.put({ w: item('One') })).problems, []);
   item('Two'); await until('the change', () => r.view().items.w.data.items[0].title === 'Two');
-  assert.match((await r.tool('update_surface', { surface: 'demo', items: { x: { kind: 'text', data: { text: 'x', note: 'mine' } } } })).error, /no field "note"/);
+  assert.match((await r.tool('update_surface', { surface: 'demo', ...sent({ x: { kind: 'text', data: { text: 'x', note: 'mine' } } }) })).error, /no field "note"/);
 });
 
 // Rule: a file may name any kind that an item may, also one that came with the plugin or was saved after the item was sent; that does not count as an update.
 test('a kind that a file names later is taken from the library, and the item keeps the time it was sent; wrong data for it is told once', async (t) => {
   const r = await world(t); const line = (title) => ({ kind: 'timeline', data: { events: [{ id: 'a', title, at: '2026' }] } });
   await r.put({ w: r.file('w.json', text('one')), p: { kind: 'page', data: { parts: [{ id: 'in', ...r.file('p.json', text('one')) }] } } });
-  const { sentAt } = r.view(); const { spoke } = r.app.store.state('demo');
+  const times = () => ['w', 'p', 'p/in'].map((ref) => r.view().sentAt[ref]); const sentAt = times(); const { spoke } = r.app.store.state('demo');
   r.file('w.json', { kind: 'timeline', data: { events: 'none' } });
   for (const ms of [400, 1100, 1100]) await r.later(ms);
   const told = r.app.surfaces.takeProblems('demo'); assert.equal(told.length, 1); assert.match(told[0].message, /"events" must be a list.*keeps the last content/); assert.equal(r.view().items.w.data.text, 'one');
   r.file('w.json', line('Copy')); r.file('p.json', line('Switch')); await r.later(400);
   assert.deepEqual([r.view().items.w.kind, r.view().items.p.data.parts[0].kind], ['timeline', 'timeline']);
-  assert.deepEqual([r.view().sentAt, r.app.store.state('demo').spoke], [sentAt, spoke]);
+  assert.deepEqual([times(), r.app.store.state('demo').spoke], [sentAt, spoke]);
   assert.deepEqual([Object.keys(r.view().items.w.components), Object.keys(r.view().items.p.components), (await r.quiet()).problems], [['Timeline'], ['Timeline'], []]);
   r.file('w.json', { kind: 'nonsense' }); for (const ms of [400, 1100]) await r.later(ms);
   assert.match((await r.quiet()).problems.join(), /"nonsense"/, 'a kind that the library does not have either');
@@ -203,7 +203,7 @@ test('a kind that a file names later is taken from the library, and the item kee
 
 // Rule: `fields` means the same in every component: the conductor's stray field is refused, a worker's is left out.
 test('a component of an agent that exports `fields` refuses others; one that does not takes any', async (t) => {
-  const r = await rig(t); const draw = `export default ({ data }) => <p>{data.n}</p>;`; const put = (kind, data) => r.tool('update_surface', { items: { x: { kind, data } } });
+  const r = await rig(t); const draw = `export default ({ data }) => <p>{data.n}</p>;`; const put = (kind, data) => r.tool('update_surface', sent({ x: { kind, data } }));
   await r.put(undefined, { components: { Strict: `export const fields = { n: 'text' };\n${draw}`, Loose: draw } });
   assert.match((await put('strict', { n: 1, m: 2 })).error, /"data" has no field "m".*It takes "n"/); assert.equal((await put('strict', { n: 1 })).error, undefined); assert.equal((await put('loose', { n: 1, m: 2 })).error, undefined);
   assert.deepEqual((await r.put({ w: r.file('w.json', { kind: 'strict', data: { n: 1, m: 2 } }) })).problems, []);
@@ -213,10 +213,10 @@ test('an export called `fields` in another shape is refused once, on the compone
   const r = await rig(t); const own = (fields) => ({ Own: `export const fields = ${fields};\nexport default ({ data }) => <p>{data.n}</p>;` });
   const items = { x: { kind: 'own', data: { n: 1 } }, y: { kind: 'own', data: { n: 2 } } };
   for (const odd of ["['name', 'size']", "'n'", '{ n: { label: 1 } }', '{ n: String }']) {
-    const v = await r.tool('update_surface', { items, components: own(odd) });
+    const v = await r.tool('update_surface', { ...sent(items), components: own(odd) });
     assert.equal(v.details?.problems.length, 1, `${odd}: ${v.error}`); assert.match(v.error, /Own\.tsx: .*"fields".*'text'/); assert.doesNotMatch(v.error, /"0"/);
   }
-  assert.equal((await r.tool('update_surface', { items, components: own("{ n: 'text', more: [{ id: 'text', state: { one: ['a'] } }], own: 'any', on: 'flag' }") })).error, undefined);
+  assert.equal((await r.tool('update_surface', { ...sent(items), components: own("{ n: 'text', more: [{ id: 'text', state: { one: ['a'] } }], own: 'any', on: 'flag' }") })).error, undefined);
 });
 
 test('after a restart, an update beside an item whose file was not read yet leaves that item its component', async (t) => {

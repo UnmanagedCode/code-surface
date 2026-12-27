@@ -49,7 +49,7 @@ function takenBy(node) {
  * The item that a node makes of the context. Gives
  * - `item`: `{kind, title, data}`, as far as its data is there; a part that has to wait is one of the kind `waiting`;
  * - `waiting`: why the item itself has nothing to show: 'file', 'content' or null; `waits`: `[{at, kind}]`, what waits, with the kind it will have, but not what is in something that waits itself;
- * - `binds`: the paths that it shows, there or not; `places`: address of the item or a part → `{binds, kind, node}`, with the paths of what it holds too;
+ * - `binds`: the paths that it shows, there or not; `places`: address of the item or a part → `{binds, own, kind, node, isEach}`, `own` without the paths of its parts;
  * - `made`: the entries that do not stand in the context themselves → the paths they show; none for one from the layout;
  * - `lenient`: a file holds the data of the item or of a part as a whole;
  * - `problems`: `[{at, message}]`.
@@ -67,8 +67,7 @@ export function resolve(name, node, { context, sources }) {
     const scope = entry ?? single ?? around;
     const binds = new Set(); const missing = [];
     const read = (steps) => { const path = pathOf(steps); binds.add(path); const v = at(context, steps); if (v === undefined) missing.push(path); return v; };
-    const done = (spec) => { places.set(ref, { binds: [...binds], kind: spec.kind, node: n, isEach: !!entry }); return spec; };
-    /** The entries of a list, each with the steps to it; undefined when it is not there or no such list. */
+        /** The entries of a list, each with the steps to it; undefined when it is not there or no such list. */
     const listAt = (steps) => {
       const v = read(steps);
       if (v === undefined) return undefined;
@@ -111,6 +110,7 @@ export function resolve(name, node, { context, sources }) {
     } else if (bind) {
       for (const [k, x] of Object.entries(bind)) { const v = isObject(x) ? some(x, own) : read(stepsOf(x, own)); if (v !== undefined) data[k] = v; }
     }
+    const shows = [...binds];
     const waiting = missing.length ? (missing.every(inFile) ? 'file' : 'content') : null;
     if (waiting) waits.push({ at: ref, kind });
 
@@ -125,7 +125,7 @@ export function resolve(name, node, { context, sources }) {
         const path = pathOf(stepsOf(p.each, scope));
         if (!missing.includes(path)) return []; // it is no list, as said
         const id = lastOf(p.each); const spec = { id, ...(typeof p.title === 'string' ? { title: p.title } : {}), kind: 'waiting', data: { for: inFile(path) ? 'file' : 'content' } };
-        waits.push({ at: `${ref}/${id}`, kind: p.kind }); places.set(`${ref}/${id}`, { binds: [path], kind: p.kind, node: p, isEach: true }); made.set(spec, [path]);
+        waits.push({ at: `${ref}/${id}`, kind: p.kind }); places.set(`${ref}/${id}`, { binds: [path], own: [path], kind: p.kind, node: p, isEach: true }); made.set(spec, [path]);
         return [spec];
       });
       const double = parts.map((p) => p.id).find((id, i, all) => all.indexOf(id) !== i);
@@ -133,7 +133,7 @@ export function resolve(name, node, { context, sources }) {
       data = { ...data, parts };
     }
     const spec = { kind, ...(title === undefined ? {} : { title }), data };
-    done(spec);
+    places.set(ref, { binds: [...binds], own: shows, kind, node: n, isEach: !!entry });
     return waiting ? (ref === name ? Object.assign(spec, { waiting }) : { ...spec, kind: 'waiting', data: { for: waiting } }) : spec;
   }
 
@@ -141,8 +141,8 @@ export function resolve(name, node, { context, sources }) {
   return { item: waiting ? { ...item, data: {} } : item, waiting, waits: waits.filter((w) => !waits.some((o) => o !== w && lies(w.at, o.at))), binds: places.get(name).binds, places, made, lenient, problems };
 }
 
-/** The kinds that a node names, for itself and its parts. */
-export const kindsIn = (node) => [...(node.kind ? [node.kind] : []), ...(node.parts ?? []).flatMap(kindsIn)];
+/** The kinds that a node names, for itself and its parts: `[{at, kind}]`. */
+export const kindsIn = (at, { kind, parts = [] }) => [...(kind ? [{ at, kind }] : []), ...parts.flatMap((p) => kindsIn(`${at}/${p.id ?? lastOf(p.each)}`, p))];
 
 const isShape = (f) => isObject(f) && !Array.isArray(f.one);
 const straysIn = (v, shape) => (isShape(shape) && isObject(v) ? Object.keys(v).filter((k) => !Object.hasOwn(shape, k)) : []);

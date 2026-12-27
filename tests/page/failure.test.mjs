@@ -2,7 +2,7 @@
 // conductor hears of it, with the place in the source. What the workshop refuses never replaces what works.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { settle, text, until } from '../rig.mjs';
+import { sent, settle, text, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const NOTICE = "This part doesn't work right now. The conductor has been told.";
@@ -123,7 +123,7 @@ const LEFT = {
 };
 for (const [what, [url, more, says]] of Object.entries(LEFT)) test(`${what}: told to the conductor of its surface, also when the user has gone to another one by then`, async (t) => {
   const r = await rig(t); r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null });
-  await r.tool('update_surface', { surface: 'other', title: 'Other one', items: { a: text('the other surface') } }, { sessionId: 'sess2' });
+  await r.tool('update_surface', { surface: 'other', title: 'Other one', ...sent({ a: text('the other surface') }) }, { sessionId: 'sess2' });
   const page = await openPage(t, r); let left = false; const held = [];
   await page.route(url, (route) => { if (!left) held.push(route); else if (url.endsWith('failed')) route.continue(); else route.abort(); });
   await r.put(item, more); await until('the request', () => held.length);

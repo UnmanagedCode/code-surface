@@ -135,6 +135,28 @@ export function sharedWorkshop() {
 }
 sharedWorkshop();
 
+const isFile = (v) => !!v?.file?.path && Object.keys(v).every((k) => k === 'id' || k === 'file');
+/** Items as they are shown, `{kind, title?, data?, needs_you?}`, or null, as an update that lays each out and puts its data in the context under its name.
+ *  What `r.file` gives stands for the content of that file: as an item, as a value in its data, or as an entry of a list there. */
+export function sent(items, more = {}) {
+  const out = { layout: {}, set: {}, sources: {}, needs_you: {} };
+  const without = (at, v) => {
+    if (Array.isArray(v)) return v.flatMap((e) => (isFile(e) ? (out.sources[`${at}/${e.id}`] = { file: e.file }, []) : [without(`${at}/${e?.id}`, e)]));
+    if (!v || typeof v !== 'object') return v;
+    return Object.fromEntries(Object.entries(v).flatMap(([k, x]) => (isFile(x) ? (out.sources[`${at}/${k}`] = { file: x.file }, []) : [[k, without(`${at}/${k}`, x)]])));
+  };
+  for (const [name, item] of Object.entries(items ?? {})) {
+    if (isFile(item)) { out.layout[name] = { bind: name }; out.sources[name] = { file: item.file }; out.needs_you[name] = false; continue; }
+    if (!item || typeof item !== 'object') { out.layout[name] = item; continue; }
+    const { data, needs_you: marks = false, ...node } = item; out.needs_you[name] = marks;
+    // One key that waits for its file makes the item wait.
+    const bind = data && Object.values(data).some(isFile) ? Object.fromEntries(Object.keys(data).map((k) => [k, `${name}/${k}`])) : name;
+    out.layout[name] = data === undefined ? node : { ...node, bind };
+    if (data !== undefined) out.set[name] = without(name, data);
+  }
+  return { ...Object.fromEntries(Object.entries(out).filter(([, v]) => Object.keys(v).length)), ...more };
+}
+
 export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'surface-test-'));
   const cc = await startCc();
@@ -146,11 +168,17 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
     return v.structured ?? v;
   };
   const good = (v) => { if (v.error) throw new Error(v.error); return v; };
+  /** `sent`, for items that may take the place of others: the files that filled those end. */
+  const anew = (its, more) => {
+    const out = sent(its, more); const had = r.app.store.exists('demo') ? Object.keys(r.app.store.meta('demo').sources) : [];
+    const remove = had.filter((p) => Object.hasOwn(its ?? {}, p.split('/')[0]) && !out.sources?.[p]);
+    return remove.length ? { remove, ...out } : out;
+  };
   /** An update from a script (run_code), which leaves no event of its own in the session. */
-  r.put = async (its, more = {}) => good(await r.tool('update_surface', { surface: 'demo', items: its, ...more }));
+  r.put = async (its, more = {}) => good(await r.tool('update_surface', { surface: 'demo', ...anew(its, more) }));
   /** The same as a tool call of the session, with the events cc emits for it. */
   r.call = async (its, more = {}) => {
-    const input = { items: its, ...more }; const toolUseId = `call${++cc.n}`;
+    const input = anew(its, more); const toolUseId = `call${++cc.n}`;
     cc.emit({ kind: 'tool_use', toolUseId, name: 'mcp__code-conductor__code-surface__update_surface', input });
     const v = await r.tool('update_surface', { surface: 'demo', ...input });
     cc.emit({ kind: 'tool_result', toolUseId, content: v.error ?? 'ok', isError: !!v.error });
@@ -158,7 +186,7 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   };
   /** The session says that nothing needs to change. While the backend is stopped it cannot. */
   r.quiet = async () => r.app.stopped || good(await r.tool('update_surface', { surface: 'demo', no_change: true }));
-  /** A file outside the surface, and the item that shows it. */
+  /** Writes a file outside the surface, and gives what stands for its content (`sent`). */
   r.file = (name, v) => { fs.writeFileSync(path.join(dir, name), typeof v === 'string' || Buffer.isBuffer(v) ? v : JSON.stringify(v)); return { file: { path: path.join(dir, name) } }; };
   r.stop = async () => { r.app.stopped = true; await r.app.close(); };
   r.boot = async (port = 0) => {
@@ -174,7 +202,7 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   /** The content key of an address, as a page has it that shows the newest version. */
   r.key = (ref) => keyAt(r.view().items[itemOf(ref)]?.keys, ref);
   /** What a page puts on words that are entered at an address now. */
-  r.words = (ref) => ({ seen: r.key(ref), about: namedBy(r.view().items[itemOf(ref)]?.entries ?? {}, ref), itemAt: r.view().sentAt[itemOf(ref)] });
+  r.words = (ref) => ({ seen: r.key(ref), about: namedBy(r.view().items[itemOf(ref)]?.entries ?? {}, ref), itemAt: r.view().at });
   /** Sends as a page does that shows everything in its newest version, unless a draft says otherwise with `seen`, or the plan with `key`. */
   r.submit = (body) => r.post('submit', { ...body, ...(body.plan ? { plan: { key: r.key(body.plan.item), ...body.plan } } : {}),
     ...Object.fromEntries(['answers', 'ticks', 'comments', 'fields'].filter((k) => Array.isArray(body[k])).map((k) => [k, body[k].map((d) => (d?.ref ? { seen: r.key(d.ref), ...d } : d))])) });
@@ -184,7 +212,7 @@ export async function rig(t, { open = true, items = {}, options = {} } = {}) {
   const wasOpen = open; open = false;
   await r.boot();
   t.after(async () => { if (!r.app.stopped) await r.app.close(); await cc.close(); fs.rmSync(dir, { recursive: true, force: true }); });
-  good(await r.tool('update_surface', { surface: 'demo', title: 'Demo', items }));
+  good(await r.tool('update_surface', { surface: 'demo', title: 'Demo', ...sent(items) }));
   open = wasOpen; if (open) await r.open();
   return r;
 }

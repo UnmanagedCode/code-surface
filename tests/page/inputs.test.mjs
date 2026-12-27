@@ -2,7 +2,7 @@
 // is never lost and goes out once, marked when what it is about has changed or gone.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, sleep, text, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const rows = (name, days = 1) => ({ kind: 'table', title: 'Cleanup', data: { tick: true, columns: [{ id: 'name', label: 'Action' }, { id: 'days', label: 'Days' }], rows: [{ id: 'a', name, days }, { id: 'b', name: 'Other', days: 2 }] } });
@@ -98,7 +98,7 @@ describe('a press on something that is replaced before it is let go does nothing
     space: async (page, l, change) => { await l.focus(); await page.keyboard.down(' '); await change(); await page.keyboard.up(' '); },
   };
   const checked = (r, page) => page.locator('main :checked').count(); const sent = (r) => r.cc.prompts().length;
-  const present = (title) => (r) => r.cc.turn(() => r.cc.plan(block({ items: { x: plan(title) } })));
+  const present = (title) => (r) => r.cc.turn(() => r.cc.plan(block(sent({ x: plan(title) }))));
   const offer = (description) => async (r) => { await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description, example: {} }); };
   const put = (x) => (r) => r.put({ x });
   const WHAT = {
@@ -121,7 +121,7 @@ describe('a press on something that is replaced before it is let go does nothing
 
 // Rule: the server refuses a decision from a page that is behind, and what was written stays.
 test('Approve on a plan that was replaced while its page could not follow approves nothing', async (t) => {
-  const r = await rig(t); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan('Archive the database') } }))); await settle();
+  const r = await rig(t); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan('Archive the database') })))); await settle();
   const page = await openPage(t, r); await page.getByText('Archive the database', { exact: true }).waitFor(); await page.box.fill('careful');
   await page.evaluate(() => { const real = window.fetch; window.fetch = async (u, o) => { if (String(u).endsWith('submit')) await new Promise((go) => { window.go = go; }); return real(u, o); }; });
   await page.getByRole('button', { name: /^Approve/ }).click(); await r.put({ p: plan('DROP the database') }); await page.evaluate(() => window.go());

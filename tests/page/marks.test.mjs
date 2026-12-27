@@ -233,27 +233,39 @@ export default () => <div>{ROWS.map(([id, pad, mark]) => <Part key={id} id={id} 
       { bare: [16, 12, 12, 12], y: [12, 12, 12, 12], left: [16, 12, 12, 24], none: [0, 0, 0, 0], wide: size.width >= 768 ? [24, 24, 24, 24] : [16, 12, 12, 12], off: [0, 0, 0, 0] });
   });
 
-  // Pins: the outline of Point is seen on what waits, inside its amber one. Read off the picture: the computed style cannot tell what is painted over.
+  // Pins: the outline of Point is seen on what waits, inside its amber one, also on the edges where the element has a border.
+  // Read off the picture: the computed style cannot tell what is painted over.
   test('Point over a waiting part, card or table row shows both outlines', async (t) => {
-    const One = "import { Part } from '@surface/kit';\nexport default () => <div className=\"p-3\"><Part id=\"in\" label=\"in\"><p>Words in a part</p></Part></div>;";
-    const r = await rig(t); await r.put({ o: { kind: 'one', needs_you: ['in'] }, c: { ...text('Words in a card'), needs_you: true }, w: { kind: 'table', needs_you: ['a'], data: { columns: [{ id: 'n', label: 'N' }, { id: 'm', label: 'M' }], rows: [{ id: 'a', n: 'x', m: 'last cell' }] } } }, { components: { One } });
-    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
-    /** Which of the two colours are painted in the first pixels from the left edge of `target`, halfway up. */
-    const edge = async (target) => {
-      const b = await target.boundingBox(); const shot = await page.screenshot({ clip: { x: b.x, y: b.y + b.height / 2 - 8, width: 6, height: 16 } });
-      return page.evaluate(async (data) => {
+    const Edges = `import { Part } from '@surface/kit';
+const ROWS = [['plain', ''], ['box', 'border'], ['top', 'border-t'], ['left', 'border-l-2'], ['thick', 'border-l-3']];
+export default () => <div className="p-3">{ROWS.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><p>Words in {id}</p></Part>)}</div>;`;
+    const r = await rig(t); await r.put({ o: { kind: 'edges', needs_you: ['plain', 'box', 'top', 'left', 'thick'] }, c: { ...text('Words in a card'), needs_you: true }, w: { kind: 'table', needs_you: ['a'], data: { columns: [{ id: 'n', label: 'N' }, { id: 'm', label: 'M' }], rows: [{ id: 'a', n: 'x', m: 'last cell' }] } } }, { components: { Edges } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 7);
+    /** What is painted from an edge of `target` inward, halfway along it: the amber, and the colour of Point further in than the amber. */
+    const edge = async (target, side) => {
+      const b = await target.boundingBox();
+      const clip = side === 'left' ? { x: b.x, y: b.y + b.height / 2 - 8, width: 10, height: 16 } : { x: b.x + b.width / 2 - 8, y: b.y, width: 16, height: 10 };
+      const shot = await page.screenshot({ clip });
+      return page.evaluate(async ([data, side]) => {
         const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()); const c = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
         const rgb = (name) => { c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name); c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
-        const colours = { amber: rgb('--warning'), point: rgb('--primary') }; c.drawImage(picture, 0, 0); const all = c.getImageData(0, 0, picture.width, picture.height).data;
-        return Object.keys(colours).filter((k) => all.some((_, i) => i % 4 === 0 && colours[k].every((v, j) => Math.abs(all[i + j] - v) < 20)));
-      }, shot.toString('base64'));
+        const [amber, point] = [rgb('--warning'), rgb('--primary')]; c.drawImage(picture, 0, 0);
+        const depths = (colour) => Array.from({ length: 10 }, (_, d) => d).filter((d) => { const line = side === 'left' ? c.getImageData(d, 0, 1, picture.height).data : c.getImageData(0, d, picture.width, 1).data; return line.some((_, i) => i % 4 === 0 && colour.every((v, j) => Math.abs(line[i + j] - v) < 20)); });
+        const [first] = depths(amber); return [...(first === undefined ? [] : ['amber']), ...(depths(point).some((d) => d >= first + 2) ? ['point'] : [])];
+      }, [shot.toString('base64'), side]);
     };
-    const part = page.locator('[data-ref="o/in"]'); const card = page.locator('section[data-ref=c]'); const row = page.locator('tr[data-ref="w/a"]');
-    for (const [what, at, host] of [['a part, by its words', page.getByText('Words in a part'), part], ['a part itself', part, part], ['a card', page.getByText('Words in a card'), card], ['a row', page.getByText('last cell'), row]]) {
-      await at.scrollIntoViewIfNeeded(); await settle(); await page.getByRole('button', { name: 'Point', exact: true }).click(); await at.hover(what === 'a part itself' ? { position: { x: 60, y: 6 } } : {});
+    const part = (id) => page.locator(`[data-ref="o/${id}"]`); const words = (s) => page.getByText(s, { exact: true });
+    const card = page.locator('section[data-ref=c]'); const row = page.locator('tr[data-ref="w/a"]');
+    const seen = {};
+    for (const [what, at, host, sides, how] of [
+      ...[['plain', ['left', 'top']], ['box', ['left', 'top']], ['top', ['top']], ['left', ['left']], ['thick', ['left']]].flatMap(([id, sides]) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), sides], [`${id} itself`, part(id), part(id), sides, { position: { x: 60, y: 8 } }]]),
+      ['a card', words('Words in a card'), card, ['left']], ['a row', words('last cell'), row, ['left']]]) {
+      await at.scrollIntoViewIfNeeded(); await settle(); await page.getByRole('button', { name: 'Point', exact: true }).click(); await at.hover(how);
       await until(`the outline of ${what}`, () => host.evaluate((e) => e.hasAttribute('data-aim')));
-      assert.deepEqual(await edge(host), ['amber', 'point'], what); await page.reload(); await page.box.waitFor(); await countIs(page, 'waiting', 3);
+      for (const side of sides) seen[`${what}, ${side}`] = await edge(host, side);
+      await page.reload(); await page.box.waitFor(); await countIs(page, 'waiting', 7);
     }
+    assert.deepEqual(Object.entries(seen).filter(([, colours]) => colours.join() !== 'amber,point'), []);
   });
 
   // Pins: the room for a mark is there before it comes, also in parts and sections.

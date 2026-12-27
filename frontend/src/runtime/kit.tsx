@@ -52,7 +52,7 @@ export function useQueue(): { text: string; setText: (words: string) => void; en
 /** `[on, setOn]`: while it is on, the user's next tap opens a comment on what they tap, and uses nothing. Mark with `data-ui` what must stay usable meanwhile. */
 export const usePoint = (): [boolean, (on: boolean) => void] => [readSurface((s) => s.point), (on) => { if (!getState().finished) setState({ point: on }); }];
 
-/** `<Mark />` is the label that `Card` has in its corner, for this element or, with `address`, another; what it stands in must be positioned.
+/** `<Mark />` is the label of `Card`, for this element or, with `address`, another; it lies over the top 16 px at the left of what it stands in, which must be positioned.
  *  `<Attention />` is the two counts in `top-strip`; a tap goes to the next. Both use only the two hooks below, so you can draw your own. */
 export { Attention, Mark } from '@/components/Mark';
 /** What to mark this element with, or the one at `address`: 'waiting' on the user, 'unsent' (entered, not sent), 'new' or 'changed' since the user last looked, or null.

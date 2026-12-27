@@ -113,7 +113,7 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - **Where the change is**: the smallest named element that changed, unless only some of its text did; then the paragraph or list entry. `isPlace` and the rules for `.bar` and `.fresh` in `index.css` say the same, and change together.
 - **`take` runs right before the page draws a state**, so a mark comes with its content. Labels and bars are positioned out of the flow, so nothing moves. A frame and label lie within their element; a `Part` has the room for them at all times (`.part.roomy` in `index.css`, which any class of the author beats; not with `mark={false}`).
 - **Own components** have no mark unless they ask. `Card` and `Part` mark themselves, and the texts of `Md` and the built-in kinds in them, unless `mark={false}`, which holds for all that is inside. A waiting `Part` has a frame, and the label only where its top padding leaves room (`PartMark`). `Mark` and `Attention` use only `useMark` and `useAttention`, so both can be rebuilt.
-- **Point on what waits**: Chrome paints the outline of an element under its positioned content, so on `.waits` the outlines of Point are offset further inward, inside the amber frame.
+- **Point on what waits**: Chrome paints the outline of an element under its positioned content, so on `.waits` the outlines of Point are offset further inward, past the amber. A waiting `Part`'s frame draws them too: it starts inside the part's border, whatever its width.
 
 `tests/page/marks.test.mjs` pins these.
 

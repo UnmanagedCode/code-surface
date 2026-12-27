@@ -130,7 +130,7 @@ function Lines({ rows, series, x, unit }) {
           className="flex h-9 max-w-full flex-none cursor-pointer items-center gap-2 rounded-md border px-2.5 outline-none focus-visible:ring-[3px] focus-visible:ring-ring aria-pressed:bg-muted"><Shape is={is} /><span className="truncate">{label}</span><span className="flex-none text-muted-foreground">{word}</span></button>;
       })}
       {news.length > MOST_NEWS && <span className="flex-none py-2 text-muted-foreground">and {news.length - MOST_NEWS} more</span>}</div>}
-    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-3 rounded-lg border bg-background p-3">
+    <Part key={row.id} id={row.id} label={name} onFocus={() => pick(row.id)} className="mt-3 rounded-lg border bg-background p-3 pt-4">
       <h3 className={`font-semibold ${WRAP}`}>{name}</h3>
       <ul className="mt-1 flex flex-wrap gap-x-6 gap-y-1">{series.map((s, i) => <li key={s.id} className="flex max-w-full items-baseline gap-2">
         <svg aria-hidden viewBox="0 0 26 8" className={`h-2 w-6.5 flex-none ${LOOKS[i].text}`}><path d="M0 4H26" stroke="currentColor" strokeWidth="2.5" strokeDasharray={LOOKS[i].dash} /></svg>

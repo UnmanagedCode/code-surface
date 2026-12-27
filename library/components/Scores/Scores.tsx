@@ -117,14 +117,14 @@ export default function Scores({ data, title }) {
             {options.map((o, i) => <span key={o.id} className="mr-3 inline-flex max-w-full gap-1 align-bottom"><span className="max-w-32 truncate"><Inline text={o.title} /></span><strong>{totals[i] ?? '–'}</strong></span>)}
           </span></th>
           <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap @4xl:sticky @4xl:z-2 @4xl:bg-card ${beside}`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
-          {criteria.map((c, i) => <th key={c.id} scope="col" className={`${CELL} block`}><Part id={c.id} label={c.label} className="px-2 pt-3 pb-2 @4xl:max-w-52 @4xl:min-w-48">
+          {criteria.map((c, i) => <th key={c.id} scope="col" className={`${CELL} block`}><Part id={c.id} label={c.label} className="px-2 pt-4 pb-2 @4xl:max-w-52 @4xl:min-w-48">
             {c.label}
             <span className="mt-1 flex items-start gap-1.5 text-xs font-normal whitespace-nowrap text-muted-foreground"><span className="leading-9">Weight</span> {pick(weightOf(c))} <span className="leading-9">{sum ? `${Math.round(weights[i] / sum * 100)}%` : '–'}</span></span>
           </Part></th>)}
         </tr></thead>
         {/* An open comment box would fill a narrow screen if it stayed at the top: then the total stays alone, in a row of its own with the name. */}
         <tbody className="block @4xl:table-row-group">{options.map((o, i) => <tr key={o.id} className="group mt-4 flex flex-wrap @4xl:table-row">
-          <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="px-2 pt-3 pb-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
+          <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="px-2 pt-4 pb-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
           <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${beside}`}>
             <span inert className="sr-only @max-4xl:group-has-[textarea]:hidden"><Inline text={o.title} /></span>
             <span className="float-left hidden max-w-3/5 truncate font-semibold @max-4xl:group-has-[textarea]:block"><Inline text={o.title} /></span>

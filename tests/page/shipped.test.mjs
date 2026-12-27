@@ -118,7 +118,7 @@ const WAITING = [...drawn.map((c) => [c.kind, item(c)]), ['a chart of bars', ite
   ['page', { kind: 'page', data: { parts: [{ id: 'about', ...text('About it.') }, words] } }]];
 
 describe('the parts of what comes with the plugin, waiting', { concurrency: 4 }, () => {
-  // Pins: each of them has room for the label of what waits, and it lies over no other part.
+  // Pins: each of them has room for the label of what waits above its first line, and it lies over no other part.
   for (const [what, it] of WAITING) test(`${what}: each shows its label, within itself and over no other`, async (t) => {
     const r = await rig(t);
     for (const width of [390, 1280]) {
@@ -133,7 +133,9 @@ describe('the parts of what comes with the plugin, waiting', { concurrency: 4 },
         return all.flatMap((e) => {
           const label = e.querySelector(':scope > .frame > .mark'); if (!label) return [`${e.dataset.ref} has no label`];
           const l = label.getBoundingClientRect(); const own = e.getBoundingClientRect();
-          return [...(l.left < own.left - 0.5 || l.top < own.top - 0.5 || l.right > own.right + 0.5 || l.bottom > own.bottom + 0.5 ? [`the label of ${e.dataset.ref} leaves it`] : []),
+          const { borderTopWidth, paddingTop } = getComputedStyle(e);
+          return [...(l.bottom > own.top + parseFloat(borderTopWidth) + parseFloat(paddingTop) + 0.5 ? [`the label of ${e.dataset.ref} reaches into what it holds`] : []),
+            ...(l.left < own.left - 0.5 || l.top < own.top - 0.5 || l.right > own.right + 0.5 || l.bottom > own.bottom + 0.5 ? [`the label of ${e.dataset.ref} leaves it`] : []),
             ...all.filter((o) => o !== e && !o.contains(e) && meet(l, o.getBoundingClientRect())).map((o) => `the label of ${e.dataset.ref} is over ${o.dataset.ref}`)];
         });
       }), [], `${width} px`);

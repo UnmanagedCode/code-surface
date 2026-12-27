@@ -250,39 +250,42 @@ export default ({ data }) => <Card title="Around" mark={data.mark}>
     assert.deepEqual(await drawn(false), { pitch: [0, 0, 0, 0], who: off, entry: off, bar: off, event: [16, 0, 12, 20] });
   });
 
-  // Pins: the outline of Point is seen on what waits or is not sent, inside its amber one, also on the edges where the element has a border.
+  // Pins: the outline of Point is seen on what waits or is not sent: one line of its own width inside the amber one, also on the edges where the
+  // element has a border.
   // Read off the picture: the computed style cannot tell what is painted over.
   test('Point over a part, card or table row with an amber outline shows both outlines', async (t) => {
     const Edges = `import { Part, useAddress, useDraft } from '@surface/kit';
 function Set({ id }) { const [, enter] = useDraft('fields', useAddress() + '/' + id); return <button onClick={() => enter({ label: id, value: 'yes' })}>Set {id}</button>; }
 const ROWS = [['plain', ''], ['box', 'border'], ['top', 'border-t'], ['left', 'border-l-2'], ['thick', 'border-l-3']];
-const LOW = [['low', 'py-1'], ['low-box', 'border py-1']];
+const LOW = [['low', 'py-1'], ['low-box', 'border py-1'], ['low-thick', 'border-l-3 py-1']];
 export default () => <div className="p-3">{ROWS.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><p>Words in {id}</p></Part>)}
   {LOW.map(([id, edge]) => <Part key={id} id={id} label={id} className={edge}><Set id="in" /><p>Words in {id}</p></Part>)}</div>;`;
     const r = await rig(t); await r.put({ o: { kind: 'edges', needs_you: ['plain', 'box', 'top', 'left', 'thick'] }, c: { ...text('Words in a card'), needs_you: true }, w: { kind: 'table', needs_you: ['a'], data: { columns: [{ id: 'n', label: 'N' }, { id: 'm', label: 'M' }], rows: [{ id: 'a', n: 'x', m: 'last cell' }] } } }, { components: { Edges } });
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 7);
-    /** What is painted from an edge of `target` inward, halfway along it: the amber, and the colour of Point further in than the amber. */
+    /** What is painted from an edge of `target` inward, halfway along it: the amber, and the colour of Point if it is one line, as wide as the outline
+     *  there is (1 px on the part that is tapped in, 2 px on what is named itself), further in than the amber. */
     const edge = async (target, side) => {
-      const b = await target.boundingBox();
+      const width = await target.getAttribute('data-aim') === 'it' ? 2 : 1; const b = await target.boundingBox();
       const clip = side === 'left' ? { x: b.x, y: b.y + b.height / 2 - 8, width: 10, height: 16 } : { x: b.x + b.width / 2 - 8, y: b.y, width: 16, height: 10 };
       const shot = await page.screenshot({ clip });
-      return page.evaluate(async ([data, side]) => {
+      return page.evaluate(async ([data, side, width]) => {
         const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()); const c = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
         const rgb = (name) => { c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name); c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
         const [amber, point] = [rgb('--warning'), rgb('--primary')]; c.drawImage(picture, 0, 0);
         const depths = (colour) => Array.from({ length: 10 }, (_, d) => d).filter((d) => { const line = side === 'left' ? c.getImageData(d, 0, 1, picture.height).data : c.getImageData(0, d, picture.width, 1).data; return line.some((_, i) => i % 4 === 0 && colour.every((v, j) => Math.abs(line[i + j] - v) < 20)); });
-        const [first] = depths(amber); return [...(first === undefined ? [] : ['amber']), ...(depths(point).some((d) => d >= first + 2) ? ['point'] : [])];
-      }, [shot.toString('base64'), side]);
+        const [first] = depths(amber); const at = depths(point);
+        return [...(first === undefined ? [] : ['amber']), ...(at.length === width && at[0] >= first + 2 && at.at(-1) - at[0] === width - 1 ? ['point'] : [`point at ${at.join()}`])];
+      }, [shot.toString('base64'), side, width]);
     };
     const part = (id) => page.locator(`[data-ref="o/${id}"]`); const words = (s) => page.getByText(s, { exact: true });
     // With too little top padding for the label, what is not sent has a dashed frame.
-    for (const id of ['low', 'low-box']) await part(id).getByRole('button', { name: 'Set in' }).click();
-    await page.locator('.frame[data-is=unsent]').nth(1).waitFor();
+    for (const id of ['low', 'low-box', 'low-thick']) await part(id).getByRole('button', { name: 'Set in' }).click();
+    await page.locator('.frame[data-is=unsent]').nth(2).waitFor();
     const card = page.locator('section[data-ref=c]'); const row = page.locator('tr[data-ref="w/a"]');
     const seen = {};
     for (const [what, at, host, sides, how] of [
       ...[['plain', ['left', 'top']], ['box', ['left', 'top']], ['top', ['top']], ['left', ['left']], ['thick', ['left']]].flatMap(([id, sides]) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), sides], [`${id} itself`, part(id), part(id), sides, { position: { x: 60, y: 8 } }]]),
-      ...['low', 'low-box'].flatMap((id) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), ['left']], [`${id} itself`, part(id), part(id), ['left'], { position: { x: 180, y: 8 } }]]),
+      ...['low', 'low-box', 'low-thick'].flatMap((id) => [[`${id}, by its words`, words(`Words in ${id}`), part(id), ['left']], [`${id} itself`, part(id), part(id), ['left'], { position: { x: 180, y: 8 } }]]),
       ['a card', words('Words in a card'), card, ['left']], ['a row', words('last cell'), row, ['left']]]) {
       await at.scrollIntoViewIfNeeded(); await settle(); await page.getByRole('button', { name: 'Point', exact: true }).click(); await at.hover(how);
       await until(`the outline of ${what}`, () => host.evaluate((e) => e.hasAttribute('data-aim')));

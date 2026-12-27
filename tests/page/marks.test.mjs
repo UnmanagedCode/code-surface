@@ -183,13 +183,93 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
     const page = await back(); assert.deepEqual(await page.locator('.fresh').evaluateAll((all) => all.map((e) => e.tagName)), ['PRE']); await act(page); await countIs(page, 'changed', 0);
   });
 
-  // Pins: a waiting part is framed. The pill is there only where it covers nothing of the part.
-  test('a waiting part has a frame, and no pill where the part has no room for it', async (t) => {
+  // Pins: the frame of a waiting part is inside it. The label is there only where it covers nothing of the part.
+  test('a waiting part has a frame, and no label where the part has no room for it', async (t) => {
     const Lines = "import { Card, Part } from '@surface/kit';\nexport default ({ data }) => <Card title=\"Lines\">{data.rows.map((x) => <Part key={x.id} id={x.id} label={x.id} className={x.pad}>{x.id}</Part>)}</Card>;";
-    const r = await rig(t); await r.put({ o: { kind: 'lines', needs_you: ['low', 'high'], data: { rows: [{ id: 'low' }, { id: 'high', pad: 'p-3' }] } } }, { components: { Lines } });
-    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 2); await settle();
-    const of = (id) => page.locator(`[data-ref="o/${id}"]`).evaluate((e) => { const f = e.querySelector('.frame'); const a = e.getBoundingClientRect(); const b = f.getBoundingClientRect(); const s = getComputedStyle(f); return [b.left <= a.left && b.right >= a.right && b.top <= a.top && b.bottom >= a.bottom, s.borderTopStyle, !!e.querySelector('.mark'), f.innerText.trim()]; });
-    assert.deepEqual([await of('low'), await of('high')], [[true, 'solid', false, 'Waiting on you'], [true, 'solid', true, 'Waiting on you']]);
+    const r = await rig(t); await r.put({ o: { kind: 'lines', needs_you: ['low', 'bare', 'high'], data: { rows: [{ id: 'low', pad: 'py-1' }, { id: 'bare' }, { id: 'high', pad: 'py-3' }] } } }, { components: { Lines } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3); await settle();
+    const of = (id) => page.locator(`[data-ref="o/${id}"]`).evaluate((e) => { const f = e.querySelector('.frame'); const a = e.getBoundingClientRect(); const b = f.getBoundingClientRect(); return [b.left >= a.left && b.right <= a.right && b.top >= a.top && b.bottom <= a.bottom, getComputedStyle(f).borderTopStyle, !!e.querySelector('.mark'), f.innerText.trim()]; });
+    assert.deepEqual([await of('low'), await of('bare'), await of('high')], [[true, 'solid', false, 'Waiting on you'], [true, 'solid', true, 'Waiting on you'], [true, 'solid', true, 'Waiting on you']]);
+  });
+
+  // Pins: marks lie within their element, also where waiting parts touch or stand in each other, and by default the label covers nothing.
+  test('where waiting parts touch or hold one another, each keeps its marks to itself', async (t) => {
+    const Stack = `import { Card, Part } from '@surface/kit';
+export default ({ data }) => <Card title="Stack">{data.rows.map((x) => <Part key={x.id} id={x.id} label={x.id} className={x.pad}><p>Some words of {x.id}, long enough to run on below the comment button of the part.</p>{x.id === 'bare' && <Part id="in" label="in"><p>Inside</p></Part>}</Part>)}</Card>;`;
+    const r = await rig(t); await r.put({ o: { kind: 'stack', needs_you: ['bare', 'bare/in', 'line', 'box'], data: { rows: [{ id: 'bare' }, { id: 'line', pad: 'border-t py-3' }, { id: 'box', pad: 'p-3' }] } } }, { components: { Stack } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.locator('.frame .mark').nth(3).waitFor();
+    assert.deepEqual(await page.locator('.item[data-ref=o]').evaluate((root) => {
+      const box = (e) => e.getBoundingClientRect(); const meet = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const within = (a, b) => a.left >= b.left - 0.5 && a.top >= b.top - 0.5 && a.right <= b.right + 0.5 && a.bottom <= b.bottom + 0.5;
+      const parts = [...root.querySelectorAll('.part[data-ref^="o/"]')].map((e) => ({ e, id: e.dataset.ref, frame: box(e.querySelector(':scope > .frame')), label: box(e.querySelector(':scope > .frame > .mark')) })); const out = [];
+      for (const a of parts) {
+        if (!within(a.frame, box(a.e)) || !within(a.label, box(a.e))) out.push(`${a.id}: a mark leaves its part`);
+        for (const b of parts) if (a !== b) {
+          if (meet(a.label, b.label)) out.push(`the labels of ${a.id} and ${b.id} meet`);
+          if (!b.e.contains(a.e) && meet(a.label, b.frame)) out.push(`the label of ${a.id} meets the frame of ${b.id}`);
+          if (!a.e.contains(b.e) && !b.e.contains(a.e) && meet(a.frame, b.frame)) out.push(`the frames of ${a.id} and ${b.id} cross`);
+        }
+      }
+      for (const a of parts.filter((p) => p.id === 'o/bare' || p.id === 'o/bare/in')) for (const c of a.e.querySelectorAll(':scope > :is(p, .comment-btn, .part)')) if (meet(a.label, box(c))) out.push(`the label of ${a.id} covers its ${c.localName}`);
+      return out;
+    }), []);
+  });
+
+  // Pins: the label of a card lies within it, whatever it says.
+  test('the label of a card that waits, is not sent, is new or has changed is within the card', async (t) => {
+    const { r, back } = await visited(t, size, { a: text('one'), q: choice(), n: choice('Which?') }); await r.put({ a: text('two'), d: text('four') }); const page = await back();
+    await page.getByLabel('Files', { exact: true }).last().click(); await pillIs(page, 'n', 'Not sent yet'); await pillIs(page, 'd', 'New');
+    assert.deepEqual(Object.fromEntries(await page.locator('main .part-card > .mark').evaluateAll((all) => all.map((e) => { const a = e.parentElement.getBoundingClientRect(); const b = e.getBoundingClientRect(); return [e.dataset.is, b.left >= a.left && b.top >= a.top && b.right <= a.right && b.bottom <= a.bottom]; }))), { waiting: true, unsent: true, changed: true, new: true });
+  });
+
+  // Pins: a part has padding for its marks; the author's classes change it per side, and mark={false} leaves it out.
+  test('a part has padding by default, which classes change and mark={false} leaves out', async (t) => {
+    // In the source: the page makes rules for the classes that stand there.
+    const Pads = `import { Part } from '@surface/kit';
+const ROWS = [['bare'], ['y', 'py-3'], ['left', 'pl-6'], ['none', 'p-0'], ['wide', 'md:p-6'], ['off', undefined, false]];
+export default () => <div>{ROWS.map(([id, pad, mark]) => <Part key={id} id={id} label={id} className={pad} mark={mark}>{id}</Part>)}</div>;`;
+    const r = await rig(t); await r.put({ o: { kind: 'pads' } }, { components: { Pads } }); const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.locator('[data-ref="o/off"]').waitFor();
+    assert.deepEqual(Object.fromEntries(await page.locator('[data-ref^="o/"]').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); return [e.dataset.ref.slice(2), [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(parseFloat)]; }))),
+      { bare: [16, 12, 12, 12], y: [12, 12, 12, 12], left: [16, 12, 12, 24], none: [0, 0, 0, 0], wide: size.width >= 768 ? [24, 24, 24, 24] : [16, 12, 12, 12], off: [0, 0, 0, 0] });
+  });
+
+  // Pins: the outline of Point is seen on what waits, inside its amber one. Read off the picture: the computed style cannot tell what is painted over.
+  test('Point over a waiting part, card or table row shows both outlines', async (t) => {
+    const One = "import { Part } from '@surface/kit';\nexport default () => <div className=\"p-3\"><Part id=\"in\" label=\"in\"><p>Words in a part</p></Part></div>;";
+    const r = await rig(t); await r.put({ o: { kind: 'one', needs_you: ['in'] }, c: { ...text('Words in a card'), needs_you: true }, w: { kind: 'table', needs_you: ['a'], data: { columns: [{ id: 'n', label: 'N' }, { id: 'm', label: 'M' }], rows: [{ id: 'a', n: 'x', m: 'last cell' }] } } }, { components: { One } });
+    const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
+    /** Which of the two colours are painted in the first pixels from the left edge of `target`, halfway up. */
+    const edge = async (target) => {
+      const b = await target.boundingBox(); const shot = await page.screenshot({ clip: { x: b.x, y: b.y + b.height / 2 - 8, width: 6, height: 16 } });
+      return page.evaluate(async (data) => {
+        const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob()); const c = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true });
+        const rgb = (name) => { c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue(name); c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+        const colours = { amber: rgb('--warning'), point: rgb('--primary') }; c.drawImage(picture, 0, 0); const all = c.getImageData(0, 0, picture.width, picture.height).data;
+        return Object.keys(colours).filter((k) => all.some((_, i) => i % 4 === 0 && colours[k].every((v, j) => Math.abs(all[i + j] - v) < 20)));
+      }, shot.toString('base64'));
+    };
+    const part = page.locator('[data-ref="o/in"]'); const card = page.locator('section[data-ref=c]'); const row = page.locator('tr[data-ref="w/a"]');
+    for (const [what, at, host] of [['a part, by its words', page.getByText('Words in a part'), part], ['a part itself', part, part], ['a card', page.getByText('Words in a card'), card], ['a row', page.getByText('last cell'), row]]) {
+      await at.scrollIntoViewIfNeeded(); await settle(); await page.getByRole('button', { name: 'Point', exact: true }).click(); await at.hover(what === 'a part itself' ? { position: { x: 60, y: 6 } } : {});
+      await until(`the outline of ${what}`, () => host.evaluate((e) => e.hasAttribute('data-aim')));
+      assert.deepEqual(await edge(host), ['amber', 'point'], what); await page.reload(); await page.box.waitFor(); await countIs(page, 'waiting', 3);
+    }
+  });
+
+  // Pins: the room for a mark is there before it comes, also in parts and sections.
+  test('marks on parts and sections come and go and move nothing', async (t) => {
+    const Sets = `import { Part, useAddress, useDraft } from '@surface/kit';
+function Set() { const [, enter] = useDraft('fields', useAddress()); return <button onClick={() => enter({ label: 'Set', value: 'yes' })}>Set it</button>; }
+export default ({ data }) => <div>{data.rows.map((x) => <Part key={x.id} id={x.id} label={x.id} className={x.pad}><Set /></Part>)}<p>Below</p></div>;`;
+    const o = { kind: 'sets', data: { rows: [{ id: 'bare' }, { id: 'own', pad: 'py-3' }] } }; const i = { kind: 'idea', data: { pitch: 'A pitch.', sections: [{ id: 'who', title: 'Who', text: 'People.' }] } };
+    const r = await rig(t); await r.put({ o, i }, { components: { Sets } }); const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.getByText('People.').waitFor(); await page.getByText('Below').waitFor();
+    const boxes = () => page.evaluate(() => [...document.querySelectorAll('main [data-ref], main p, main button:not(.count)')].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height].map(Math.round).join(); }));
+    const frames = (is, n) => until(`${n} frames ${is}`, async () => await page.locator(`.frame[data-is=${is}]`).count() === n);
+    const before = await boxes();
+    await r.put({ o: { ...o, needs_you: ['bare', 'own'] }, i: { ...i, needs_you: ['who'] } }); await frames('waiting', 3); assert.deepEqual(await boxes(), before, 'waiting');
+    for (const id of ['bare', 'own']) await page.locator(`[data-ref="o/${id}"]`).getByRole('button', { name: 'Set it' }).evaluate((e) => e.click());
+    await frames('unsent', 2); assert.deepEqual(await boxes(), before, 'not sent');
+    await page.send(); await frames('unsent', 0); await frames('waiting', 1); assert.deepEqual(await boxes(), before, 'sent');
   });
 
   // Pins: a component that did not ask has no mark through what it draws either, and mark={false} holds for all that is in it.
@@ -256,7 +336,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
     const { r, back } = await visited(t, size, {}, { items: { x: tiles('one', 'two', 'three'), y: { kind: 'plain', data: { t: 'a\n\nb' } } }, components: { Tiles: TILES, Plain } });
     await r.put({ x: tiles('one', 'two changed', 'three', 'four'), w: { ...tiles('five'), needs_you: ['five'] }, y: { kind: 'plain', needs_you: true, data: { t: 'a\n\nb now' } } }); const page = await back();
     assert.deepEqual(await Promise.all(['one', 'two', 'five', 'four'].map((id) => page.getByTestId(id).innerText())), ['one: null', 'two changed: changed', 'five: waiting', 'four: new']);
-    assert.deepEqual([await page.locator('main .mark').count(), await bars(page), await page.locator('main .waits, main .ring-warning').count()], [0, [], 0]);
+    assert.deepEqual([await page.locator('main .mark').count(), await bars(page), await page.locator('main .waits').count()], [0, [], 0]);
     for (let i = 0; i < 2; i++) await page.getByRole('button', { name: /^waiting/ }).first().click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'w/five'); assert.equal(await page.getByRole('button', { name: /^waiting/ }).first().innerText(), 'waiting y,w/five');
     await page.getByRole('button', { name: /^changed x/ }).first().click(); assert.equal(await page.evaluate(() => document.activeElement.dataset.ref), 'x/two', 'the first place that changed and was not seen');
   });

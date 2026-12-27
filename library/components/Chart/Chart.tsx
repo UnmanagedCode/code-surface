@@ -44,7 +44,7 @@ function Bars({ rows, series, x, unit }) {
       {!!r[s.id] && <span data-bar className={`absolute inset-y-0 min-w-px ${r[s.id] > 0 ? 'rounded-r' : 'rounded-l'} ${LOOKS[i].fill}`} style={{ left: share(Math.min(0, r[s.id]) - lo), width: share(Math.abs(r[s.id])) }} />}</div></div>;
   const [only] = series;
   return <>{series.length === 1 && <p className={`text-sm text-muted-foreground ${WRAP}`}>{only.label}</p>}
-    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} className="border-t pt-2.5 pb-3 first-of-type:border-t-0">
+    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} className="border-t first-of-type:border-t-0">
       <div className="min-w-0 overflow-hidden">{series.length === 1 ? bar(r, only, 0, nameOf(r, x)) : <><h3 className={`font-semibold ${WRAP}`}>{nameOf(r, x)}</h3>{series.map((s, i) => bar(r, s, i, s.label))}</>}</div></Part>)}</>;
 }
 

@@ -62,6 +62,10 @@
   /* Not `anywhere`: that lets a table column or a flex row squeeze a word down to one letter per line. */
   .part { overflow-wrap: break-word; position: relative; }
   .part::after { content: ''; display: block; clear: both; }
+  /* Room for the frame and label of a mark. Always there, so that nothing moves; any class of the author wins. */
+  .part.roomy { padding: 1rem 0.75rem 0.75rem; }
+  /* A card that waits: its border and a line inside it, as wide as the frame of a part. */
+  .part-card.waits { border-color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
   /* In a `Card`, a block goes below the float, so that a grid or a table is not squeezed beside it. Text (`.md`) still runs around the button. */
   .part-card > .comment-btn ~ :where(div, ul, ol, table):not(.md) { clear: right; }
   /* Positioned, so that positioned content of a part, such as a sticky header, does not paint over it; below the page's own layers. */
@@ -77,7 +81,7 @@
   .md :is(pre, table).fresh::before, tr.bar > :first-child::before { left: 0; }
   .bar:has([data-mark])::before, .bar:has(.fresh):has(.md > :not(.fresh, ul, ol), .md li:not(.fresh))::before,
   [data-mark]:not(:has([data-mark]), :has(.md > :not(.fresh, ul, ol), .md li:not(.fresh))) .fresh::before { display: none; }
-  /* A table row has no place for a pill, so what waits has the frame alone. The cells draw it: a sticky one would cover that of the row. */
+  /* A table row has no place for a label, so what waits has the frame alone. The cells draw it: a sticky one would cover that of the row. */
   tr.waits > * { --edge: 0 0 transparent; box-shadow: inset 0 2px var(--warning), inset 0 -2px var(--warning), var(--edge); }
   tr.waits > :first-child { --edge: inset 2px 0 var(--warning); }
   tr.waits > :last-child { --edge: inset -2px 0 var(--warning); }
@@ -108,5 +112,8 @@
      `.canvas`: free HTML has this sheet too. `!important`, since a utility such as `outline-none` comes later; inward, since what clips would cut it off. */
   [data-aim=part], :where(.contents[data-aim=part] > :not([data-ui], [data-ref])) { outline: 1px dashed var(--primary) !important; outline-offset: -1px !important; }
   [data-aim=it], .contents[data-aim=it] > :not([data-ui], [data-ref]) { outline: 2px solid var(--primary) !important; outline-offset: -2px !important; }
+  /* Chrome paints an outline under the positioned content of its element: on what waits it goes inside that frame. */
+  .waits[data-aim=part] { outline-offset: -3px !important; }
+  .waits[data-aim=it] { outline-offset: -4px !important; }
 }
 @media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

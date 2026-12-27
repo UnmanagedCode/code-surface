@@ -108,6 +108,39 @@ test('in a part, a Card that repeats the part draws no frame, and one with a tit
   assert.equal(await page.getByRole('heading', { name: 'Part A' }).count(), 1);
 });
 
+/** Items whose parts wait: each component's example, a chart of bars, and the built-in layouts with parts. */
+const words = { id: 'say', kind: 'comment', data: { prompt: 'What is missing?' } };
+const chart = drawn.find((c) => c.name === 'Chart');
+const WAITING = [...drawn.map((c) => [c.kind, item(c)]), ['a chart of bars', item({ kind: chart.kind, example: { ...chart.example, type: 'bars' } })],
+  ['plan', { kind: 'plan', data: { items: [{ id: 'a', title: 'One', text: 'Text.', verified: true }, { id: 'b', title: 'Two' }], parts: [words] } }],
+  ['compare', { kind: 'compare', data: { options: [{ id: 'a', title: 'One', summary: 'Short.' }, { id: 'b', title: 'Two' }], parts: [words] } }],
+  ['idea', { kind: 'idea', data: { pitch: 'A pitch.', sections: [{ id: 'who', title: 'Who', text: 'People.', status: 'open' }], parts: [words] } }],
+  ['page', { kind: 'page', data: { parts: [{ id: 'about', ...text('About it.') }, words] } }]];
+
+describe('the parts of what comes with the plugin, waiting', { concurrency: 4 }, () => {
+  // Pins: each of them has room for the label of what waits, and it lies over no other part.
+  for (const [what, it] of WAITING) test(`${what}: each shows its label, within itself and over no other`, async (t) => {
+    const r = await rig(t);
+    for (const width of [390, 1280]) {
+      await r.put({ x: it }); const page = await openPage(t, r, { width }); await page.locator('section[data-ref=x], .item[data-ref=x] section').first().waitFor(); await page.waitForLoadState('networkidle');
+      const parts = await page.locator('.item[data-ref=x] .part[data-ref^="x/"]').evaluateAll((all) => all.map((e) => e.dataset.ref.slice(2)));
+      if (what === 'code-diff') { assert.deepEqual(parts, []); return; } // its lines draw their own marks
+      assert.ok(parts.length);
+      await r.put({ x: { ...it, needs_you: parts } }); await until('the frames', async () => await page.locator('.item[data-ref=x] .frame').count() === parts.length);
+      assert.deepEqual(await page.locator('.item[data-ref=x]').evaluate((root) => {
+        const meet = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        const all = [...root.querySelectorAll('.part[data-ref^="x/"]')];
+        return all.flatMap((e) => {
+          const label = e.querySelector(':scope > .frame > .mark'); if (!label) return [`${e.dataset.ref} has no label`];
+          const l = label.getBoundingClientRect(); const own = e.getBoundingClientRect();
+          return [...(l.left < own.left - 0.5 || l.top < own.top - 0.5 || l.right > own.right + 0.5 || l.bottom > own.bottom + 0.5 ? [`the label of ${e.dataset.ref} leaves it`] : []),
+            ...all.filter((o) => o !== e && !o.contains(e) && meet(l, o.getBoundingClientRect())).map((o) => `the label of ${e.dataset.ref} is over ${o.dataset.ref}`)];
+        });
+      }), [], `${width} px`);
+    }
+  });
+});
+
 test('a page with built-in kinds only asks for no compiled component, and for neither @surface/ui nor radix-ui', async (t) => {
   const r = await rig(t, { items: { a: text('a'), q: choice() } }); const asked = [];
   const page = await openPage(t, r, { init: (p) => { p.on('request', (q) => asked.push(new URL(q.url()).pathname)); } });

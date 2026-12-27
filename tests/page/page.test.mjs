@@ -135,7 +135,7 @@ test('free HTML keeps only passive content, and its styles reach nothing but its
 
 test('free HTML, an agent-made component and a picture from a file work, and any element can be pointed at', async (t) => {
   const r = await rig(t);
-  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><label>Size <input data-field="size"></label>' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture' }, files: { src: r.file('pic.png', PNG).file } } },
+  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><label>Size <input data-field="size"></label>' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture', src: r.file('pic.png', PNG) } } },
     { components: { Gauge: 'export default ({ data }) => <><meter max="10" value={data.value} /><b>Gauge {data.value}</b></>;' } });
   const page = await openPage(t, r);
   await page.getByText('Gauge 7').waitFor();
@@ -236,21 +236,21 @@ test('a plan inside another layout has the full text and the decision, and can b
 });
 
 test('a picture whose file is not there yet appears as soon as it is written', async (t) => {
-  const r = await rig(t); const late = r.file('late.png', PNG).file;
-  fs.rmSync(late.path);
-  const answer = await r.put({ i: { kind: 'image', data: { alt: 'Late' }, files: { src: late } } });
+  const r = await rig(t); const late = r.file('late.png', PNG); const { path: file } = late.file;
+  fs.rmSync(file);
+  const answer = await r.put({ i: { kind: 'image', data: { alt: 'Late', src: late } } });
   assert.match(answer.problems.join(), /does not exist yet/);
   const page = await openPage(t, r);
   await page.getByText('Waiting for a file to be written.').waitFor();
-  fs.writeFileSync(late.path, PNG);
+  fs.writeFileSync(file, PNG);
   assert.equal(await until('the image', () => page.getByAltText('Late').evaluate((i) => i.naturalWidth)), 1);
   assert.deepEqual(page.errors.filter((e) => !e.includes('404')), [], 'it was never drawn without its content'); await settle(); assert.deepEqual((await r.quiet()).problems, []);
 });
 
-test('on a finished surface a file that has gone is said to be no longer there', async (t) => {
-  const r = await rig(t, { open: false }); const { file } = r.file('report.json', text('the report')); await r.put({ a: { file } }, { finished: true });
-  fs.rmSync(file.path); await r.stop(); await r.boot();
-  const page = await openPage(t, r, { wait: false }); await page.getByText('The file for this is no longer there.').waitFor();
+test('a finished surface shows the last content of a file that has gone, also after a restart', async (t) => {
+  const r = await rig(t, { open: false }); const report = r.file('report.json', text('the report')); await r.put({ a: report }, { finished: true });
+  fs.rmSync(report.file.path); await r.stop(); await r.boot();
+  const page = await openPage(t, r, { wait: false }); await page.getByText('the report').waitFor();
 });
 
 // Rule: typed words go out once, also those typed while a send is under way.

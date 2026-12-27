@@ -151,7 +151,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
   // Pins: a draft answers the version it was made for. A new question waits, whatever lies on it; a file that changed makes no new question.
   test('words on an earlier version leave the new one waiting; words begun before a file changed end it', async (t) => {
     const ask = (prompt) => ({ kind: 'comment', needs_you: true, data: { prompt } }); const r = await rig(t, { items: { n: ask('Why?'), q: choice() } });
-    await r.put({ l: { kind: 'text', needs_you: true, files: { text: r.file('l.md', 'live one').file } } });
+    await r.put({ l: { kind: 'text', needs_you: true, data: { text: r.file('l.md', 'live one') } } });
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
     await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await pillIs(page, 'n', 'Not sent yet'); await item(page, 'q').locator('.comment-btn').first().click(); await item(page, 'q').locator('textarea').first().fill('hm'); await until('a comment on q', async () => await pill(page, 'q') === 'Not sent yet');
     await r.put({ n: ask('Why not?'), q: choice('Which queue?') }); await pillIs(page, 'n', 'Waiting on you'); await pillIs(page, 'q', 'Waiting on you'); assert.equal(await count(page, 'waiting'), 3);

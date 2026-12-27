@@ -26,7 +26,7 @@ test('what git writes is read right: several files, a new, a deleted and a renam
   write('query.sql', `select id\nfrom users;\n${OLD}++ more\n`); fs.rmSync(path.join(dir, 'gone.txt')); fs.renameSync(path.join(dir, 'old name.txt'), path.join(dir, 'new name.txt')); fs.mkdirSync(path.join(dir, 'src/lib'), { recursive: true }); fs.renameSync(path.join(dir, 'helpers.js'), path.join(dir, 'src/lib/string helpers.js')); write('src/copy.js', 'a\nb\nc\n'); fs.chmodSync(path.join(dir, 'run.sh'), 0o755); write('pic.bin', Buffer.from([0, 3])); write('last.txt', 'a\nb\n'); write('new.txt', 'hello\n'); write('empty.txt', '');
   git('add', '-A'); const diff = git('diff', '--cached', '-M', '-C', '--find-copies-harder');
   assert.ok(diff.includes('\n--- all users') && diff.includes('\n+++ more') && diff.includes('\\ No newline') && diff.includes('\ncopy to src/copy.js\n'), 'the output has what this test is about');
-  assert.deepEqual((await r.put({ x: { kind: 'code-diff', title: 'The change', files: { diff: r.file('all.diff', diff).file } } })).problems, []);
+  assert.deepEqual((await r.put({ x: { kind: 'code-diff', title: 'The change', data: { diff: r.file('all.diff', diff) } } })).problems, []);
   const page = await openPage(t, r); await page.getByRole('heading', { name: 'query.sql' }).waitFor();
   assert.deepEqual(await drawn(page), linesOf(diff));
   const heads = (await page.locator('main h3').allInnerTexts()).map((s) => s.trim()); const named = git('diff', '--cached', '-M', '-C', '--find-copies-harder', '--name-only').trim().split('\n');

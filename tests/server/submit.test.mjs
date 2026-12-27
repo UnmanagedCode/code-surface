@@ -353,3 +353,28 @@ describe('what waits on the user', { concurrency: 8 }, () => {
     await r.post('reopen'); assert.deepEqual(r.view().needs, ['q', 'n']);
   });
 });
+
+// Rule: a write beside what the user wrote on does not concern it, however the two are shown.
+describe('after one card was written', () => {
+  const LANES = [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }]; const card = (id) => ({ id, title: `Card ${id}`, lane: 'todo', owner: 'Ada' });
+  const bind = { lanes: 'board/lanes', cards: { each: 'board/cards', bind: { title: 'title', lane: 'lane' } } };
+  const open = async (t) => { const r = await rig(t); await r.put(undefined, { layout: { work: { kind: 'board', bind } }, set: { board: { lanes: LANES, cards: ['c11', 'c12'].map(card) } }, needs_you: { work: ['c11', 'c12'] } }); return r; };
+  const comment = (r, id) => ({ ref: `work/${id}`, label: `Card ${id}`, text: `on ${id}`, ...r.words(`work/${id}`) });
+  test('a comment on the other goes out as it is and settles its mark; one on this card is marked as on an earlier version', async (t) => {
+    const r = await open(t); const [on11, on12] = ['c11', 'c12'].map((id) => comment(r, id)); await r.put(undefined, { set: { 'board/cards/c12/lane': 'done' } });
+    await r.submit({ comments: [on11] }); assert.doesNotMatch(r.cc.prompts().at(-1), /earlier version/); assert.deepEqual(r.view().needs, ['work/c12']);
+    await r.submit({ comments: [on12] }); assert.match(r.cc.prompts().at(-1), /earlier version/); assert.deepEqual(r.view().needs, ['work/c12'], 'it was not about what is there now');
+  });
+  test('words from before the conductor asked do not settle what it asked since, though nothing else was written', async (t) => {
+    const r = await open(t); await r.put(undefined, { needs_you: { work: false } }); const old = { ...comment(r, 'c11'), seen: 'another version' }; await r.put(undefined, { needs_you: { work: ['c11'] } });
+    await r.submit({ comments: [old] }); assert.deepEqual(r.view().needs, ['work/c11']);
+  });
+  test('a value that the user sent is listed as not written until its own entry is, also with the same value', async (t) => {
+    const r = await open(t); const move = (id, value = 'done') => ({ ref: `work/${id}`, label: `Card ${id}`, value, start: 'todo', ...r.words(`work/${id}`) });
+    const left = async () => (await r.tool('read_surface')).unwritten.map((u) => `${u.ref}=${u.value}`);
+    await r.submit({ fields: [move('c11'), move('c12')] }); assert.deepEqual(await left(), ['work/c11=done', 'work/c12=done']);
+    await r.put(undefined, { set: { 'board/cards/c12/lane': 'done', 'board/cards/c11/owner': 'Bo' } }); assert.deepEqual(await left(), ['work/c11=done'], 'the board does not show the owner');
+    assert.match((await r.tool('read_surface', {}, { format: 'text' })).text, /Sent by the user and not written yet: Card c11 \(work\/c11\): done/);
+    await r.put(undefined, { set: { 'board/cards/c11/lane': 'todo' } }); assert.deepEqual(await left(), [], 'writing the value that was there is an answer too');
+  });
+});

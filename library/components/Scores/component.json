@@ -1,5 +1,5 @@
 {
-  "description": "Options scored against weighted criteria, with a total for each: a scoring table or decision matrix, to compare, rank and choose between alternatives. `max` is the highest score, 2 to 10; a `weight` is 0 to 10, 1 if left out; a score left out is for the user to give. The user changes scores and weights and sees the totals at once. What the user changes comes with the next message; send the item again with it. A preset they leave alone is not sent: it stands.",
+  "description": "Options scored against weighted criteria, with a total for each: a scoring table or decision matrix, to compare, rank and choose between alternatives. `max` is the highest score, 2 to 10; a `weight` is 0 to 10, 1 if left out; a score left out is for the user to give. The user changes scores and weights and sees the totals at once. What the user changes comes with the next message; write it into the context. A preset they leave alone is not sent: it stands.",
   "example": {
     "max": 5,
     "criteria": [

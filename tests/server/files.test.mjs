@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { test } from 'node:test';
-import { choice, rig, sent, settle, sleep, text, until } from '../rig.mjs';
+import { describe, test } from 'node:test';
+import { choice, rig, sent, settle, sharedWorkshop, sleep, text, until } from '../rig.mjs';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 /** A page's stream, as the browser holds it. */
@@ -224,4 +224,68 @@ test('after a restart, an update beside an item whose file was not read yet leav
   const used = () => Object.keys(r.app.store.record('demo', 'w').components); assert.deepEqual(used(), ['Timeline']);
   await r.stop(); await r.boot(); await r.put({ y: text('beside') }); assert.deepEqual(used(), ['Timeline']);
   await r.later(400); assert.deepEqual([shown(r, 'w').kind, used()], ['timeline', ['Timeline']]);
+});
+
+// Rule: a file fills one piece of the context, whatever shows it, and that piece is written nowhere else.
+describe('a piece that a file fills', () => {
+  const ROWS = [{ id: 'a', n: 1 }, { id: 'b', n: 2 }]; const say = (r, change) => r.tool('update_surface', change);
+  const table = (rows) => ({ kind: 'table', bind: { rows }, settings: { columns: [{ id: 'n', label: 'N' }] } });
+  /** A source for `r.file`'s file. */
+  const from = (r, name, v) => { const { file } = r.file(name, v); return { file }; };
+
+  test('is one at the top, one deeper in, or one entry of a list, which keeps its id', async (t) => {
+    const r = await world(t); const v = await say(r, { layout: { x: table('top'), y: table('in/rows'), z: table('list') }, set: { in: { note: 1 }, list: [{ id: 'own', n: 0 }] }, sources: { top: from(r, 'top.json', ROWS), 'in/rows': from(r, 'in.json', ROWS), 'list/filed': from(r, 'one.json', { n: 5 }) } });
+    assert.deepEqual([v.error, v.problems], [undefined, []]); assert.deepEqual(['x', 'y', 'z'].map((n) => shown(r, n).data.rows), [ROWS, ROWS, [{ id: 'own', n: 0 }, { id: 'filed', n: 5 }]]);
+    r.file('one.json', { n: 6 }); await r.later(1000); assert.deepEqual(shown(r, 'z').data.rows, [{ id: 'own', n: 0 }, { id: 'filed', n: 6 }]);
+  });
+  test('cannot be set, in it or around it; `remove` gives it back', async (t) => {
+    const r = await world(t); await say(r, { layout: { y: table('in/rows') }, set: { in: {} }, sources: { 'in/rows': from(r, 'in.json', ROWS) } }); const before = JSON.stringify(r.app.store.meta('demo'));
+    for (const [change, says] of [[{ set: { 'in/rows': [] } }, /"in\/rows" is filled from .*in\.json/], [{ set: { 'in/rows/a/n': 3 } }, /"in\/rows" is filled from/], [{ set: { in: { rows: [] } } }, /This would overwrite "in\/rows"/], [{ list_order: { 'in/rows': ['b'] } }, /"in\/rows" is filled from/]]) assert.match((await say(r, change)).error, says);
+    assert.equal(JSON.stringify(r.app.store.meta('demo')), before);
+    assert.equal((await say(r, { remove: ['in/rows'], set: { 'in/rows': [ROWS[1]] } })).error, undefined); r.file('in.json', []); await r.later(1000); assert.deepEqual(shown(r, 'y').data.rows, [ROWS[1]]);
+  });
+  test('holds its last content after a restart, also when the file has gone', async (t) => {
+    const r = await world(t); await say(r, { layout: { x: table('top') }, sources: { top: from(r, 'top.json', ROWS) } });
+    fs.rmSync(path.join(r.dir, 'top.json')); await r.stop(); await r.boot(); assert.deepEqual(shown(r, 'x').data.rows, ROWS); await r.later(1000); assert.deepEqual(shown(r, 'x').data.rows, ROWS);
+  });
+
+  const board = { kind: 'board', bind: { lanes: 'lanes', cards: 'cards' } }; const lanes = (...ids) => ids.map((id) => ({ id, label: id })); const cards = (lane) => [{ id: 'c', title: 'Card', lane }];
+  const two = async (t) => { const r = await world(t); assert.equal((await say(r, { layout: { b: board, x: table('top') }, sources: { lanes: from(r, 'lanes.json', lanes('todo')), cards: from(r, 'cards.json', cards('todo')), top: from(r, 'top.json', ROWS) } })).error, undefined); return r; };
+  test('changes together with another when neither fits the old content of the other', async (t) => {
+    const r = await two(t); r.file('lanes.json', lanes('done')); r.file('cards.json', cards('done')); await r.later(1000);
+    assert.deepEqual([shown(r, 'b').data, (await r.quiet()).problems], [{ lanes: lanes('done'), cards: cards('done') }, []]);
+  });
+  test('does not hold up another item when it is broken, and is told at the second look, once', async (t) => {
+    const r = await two(t); r.file('cards.json', cards('nowhere')); r.file('top.json', [ROWS[0]]); await r.later(1000);
+    assert.deepEqual([shown(r, 'x').data.rows, shown(r, 'b').data.cards, r.app.surfaces.takeProblems('demo')], [[ROWS[0]], cards('todo'), []]);
+    await r.later(1000); const told = r.app.surfaces.takeProblems('demo'); assert.equal(told.length, 1); assert.match(told[0].message, /"nowhere".*keeps the last content/); assert.equal(told[0].path, 'cards');
+    await r.later(1000); assert.deepEqual(r.app.surfaces.takeProblems('demo'), []);
+    await say(r, { layout: { y: table('top') } }); await r.later(1000); await r.later(1000); assert.deepEqual(r.app.surfaces.takeProblems('demo'), [], 'nor again after an update beside it');
+    r.file('cards.json', cards('todo').map((c) => ({ ...c, title: 'New' }))); await r.later(1000); assert.equal(shown(r, 'b').data.cards[0].title, 'New');
+  });
+  test('is tried again when the conductor makes room for it', async (t) => {
+    const r = await two(t); r.file('cards.json', cards('doing')); await r.later(1000); await r.later(1000);
+    await say(r, { remove: ['lanes'], set: { lanes: lanes('todo', 'doing') } }); await r.later(1000); assert.equal(shown(r, 'b').data.cards[0].lane, 'doing');
+  });
+  test('is a picture that is still served after a restart with an empty cache', async (t) => {
+    const r = await world(t); fs.writeFileSync(path.join(r.dirs.far, 'far.png'), PNG); await say(r, { layout: { i: { kind: 'image', bind: { src: 'pic' } } }, sources: { pic: { file: { project: 'far', path: 'far.png' } } } });
+    await r.stop(); fs.rmSync(path.join(sharedWorkshop().cacheDir, 'files'), { recursive: true }); await r.boot();
+    const res = await fetch(r.url + shown(r, 'i').data.src); assert.equal(res.status, 200); assert.deepEqual(Buffer.from(await res.arrayBuffer()), PNG);
+  });
+
+  test('of one file at two paths: each path keeps its own times, marks, drafts and sent values', async (t) => {
+    const r = await rig(t); const file = from(r, 'rows.json', ROWS); // `mixed` also shows an entry that the conductor wrote
+    const mixed = { kind: 'page', parts: [{ id: 'filed', ...table('one') }, { id: 'own', ...table('own') }] };
+    assert.deepEqual((await say(r, { layout: { mixed, other: table('two') }, set: { own: [{ id: 'a', n: 9 }] }, sources: { one: file, two: file } })).problems, []);
+    await say(r, { needs_you: { mixed: ['filed/a'], other: ['a'] } }); const times = () => r.view().sentAt; const was = times();
+    const on = (ref) => ({ ref, label: ref, ...r.words(ref) }); const drafts = ['mixed/filed/a', 'other/a'].map((ref) => ({ ...on(ref), text: `about ${ref}` }));
+    await r.submit({ fields: ['mixed/filed/b', 'other/b'].map((ref) => ({ ...on(ref), value: '7', start: '2' })) }); const unwritten = async () => (await r.tool('read_surface')).unwritten.map((u) => u.ref);
+    assert.deepEqual(await unwritten(), ['mixed/filed/b', 'other/b']);
+    r.file('rows.json', [{ id: 'a', n: 1 }, { id: 'b', n: 2 }, { id: 'c', n: 3 }]); await until('the file', () => r.view().items.other.data.rows.length === 3);
+    assert.deepEqual([times()['mixed/filed/a'], times()['other/a'], await unwritten()], [was['mixed/filed/a'], was['other/a'], ['mixed/filed/b', 'other/b']], 'a file is no word of the conductor');
+    await say(r, { sources: { two: file } }); const now = times();
+    assert.deepEqual([now['mixed/filed/a'], now['mixed/own/a']], [was['mixed/filed/a'], was['mixed/own/a']]); assert.ok(now['other/a'] > was['other/a']); assert.deepEqual(await unwritten(), ['mixed/filed/b']);
+    r.file('rows.json', [{ id: 'a', n: 100 }, { id: 'b', n: 2 }]); await until('the file', () => r.view().items.other.data.rows[0].n === 100);
+    await r.submit({ comments: drafts }); assert.deepEqual(r.view().needs, ['other/a'], 'the words were from before that path was sent again');
+  });
 });

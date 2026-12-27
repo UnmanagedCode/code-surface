@@ -11,7 +11,7 @@ import { getState, subscribe as watchPage, useStable, useSurface, type Keys } fr
 /** What an element and its entries are keyed by, in one version of its item. */
 export type Shown = { keys: Keys; entries: Keys };
 const NONE: Shown = { keys: {}, entries: {} };
-/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had sent the item then.
+/** `seen`: the content key it was made on; `about`: for words, the entries that its address named, with their keys; `answer`: words that answer a question go by its key alone, so they have none; `itemAt`: when the conductor had last sent anything then.
  *  `holds`: for a comment at a position, what stood there (`Position`), empty if that could not be told apart. `quote`, `spot`: for a comment that Point made on something in the element, its words and which one it is (`spotOf`, spot.ts). `option`: for a value, that it was picked from a list; `about` names what was picked too, if that is an entry. */
 export type Draft = { ref: string; seen?: string; about?: Keys; itemAt?: number; [k: string]: any };
 const isDecision = (section: Section) => section === 'answers' || section === 'ticks';
@@ -19,10 +19,10 @@ const isSame = (d: Draft, { keys }: Shown) => !d.seen || d.seen === keyAt(keys, 
 /** Whether a decision no longer holds, or words are about something that has changed. */
 export const isOld = (section: Section, d: Draft | undefined, shown: Shown) => !!d && (isDecision(section) ? !isSame(d, shown) : isOutdated(d, shown));
 const shownNow = (d: Draft): Shown => getState().items[itemOf(d.ref)] ?? NONE;
-/** Whether it answers what waits around it: it was made on what the conductor sent last. What a file changed since does not count, except for a pick or tick, which is on exact content. */
-export const isForNow = (section: Section, d: Draft): boolean => {
-  const { items, sentAt } = getState(); const name = itemOf(d.ref);
-  return isSame(d, shownNow(d)) || (!isDecision(section) && !!items[name] && d.itemAt === sentAt[name]);
+/** Whether it answers what was asked at `asked` around it: it was made on what the conductor sent last there, after that. What a file changed since does not count, except for a pick or tick, which is on exact content. */
+export const isForNow = (section: Section, d: Draft, asked = 0): boolean => {
+  const { items, sentAt } = getState();
+  return isSame(d, shownNow(d)) || (!isDecision(section) && !!items[itemOf(d.ref)] && (d.itemAt ?? 0) >= Math.max(asked, keyAt(sentAt, d.ref) ?? 0));
 };
 
 // ── What a Send would carry now ──
@@ -107,7 +107,7 @@ export function enter(section: Section, id: string, v: any, shown: Shown) {
     drafts.set(section, id, { ...v, ref: old.ref ?? ref, seen: old.seen, about: old.about, itemAt: old.itemAt, label: old.label, holds: old.holds }); return;
   }
   const { from, ...value } = v; const seen = keyAt(shown.keys, ref); const here = section === 'comments' ? positionsAt(ref, seen)?.at.get(ref) : undefined;
-  drafts.set(section, id, { ...value, ref, label, seen, ...(isDecision(section) || v.answer ? {} : { about: { ...namedBy(shown.entries, ref), ...(from ? namedBy(shown.entries, from) : {}) } }), itemAt: getState().sentAt[itemOf(ref)], ...(here ? { holds: here.holds ?? [] } : {}) });
+  drafts.set(section, id, { ...value, ref, label, seen, ...(isDecision(section) || v.answer ? {} : { about: { ...namedBy(shown.entries, ref), ...(from ? namedBy(shown.entries, from) : {}) } }), itemAt: getState().at, ...(here ? { holds: here.holds ?? [] } : {}) });
 }
 /** `{value, old, set}`: `old` holds a pick or tick on an earlier version, which does not count as made; for typed words it is the same as `value`. */
 export function useEntry(section: Section, id: string) {

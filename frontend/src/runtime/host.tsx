@@ -1,7 +1,7 @@
 // Draws components by name: built-in ones, and agent-made ones in the version that the item being drawn asks for.
 // The page and the workshop's child process both use this file, so what one draws the other does.
 import { Component, createContext, Suspense, useContext, useMemo, type ComponentType, type ContextType, type ReactNode } from 'react';
-import { componentOf, kindOf } from '../../../shared/names.js';
+import { askedBy, componentOf, noComponent } from '../../../shared/names.js';
 import { post } from '@/state/api';
 import { strayFields, type Fields } from './fields';
 
@@ -49,14 +49,16 @@ export const isFramed = (kind?: string) => { const m = kind && builtIn.get(compo
 /** Whether it is a built-in kind that is drawn without a card. */
 export const isBare = (kind?: string) => !!kind && !!builtIn.get(componentOf(kind))?.bare;
 
-/** The component and data for a spec, or what is wrong with it. `strict`: a field that the kind does not list in its `fields` is wrong too. */
-export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string } {
-  const name = typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? componentOf(kind) : undefined;
+/** The component and data for a spec, or what is wrong with it. `strict`: a field that the kind does not list in its `fields` is wrong too, and then `takes` gives those fields. */
+export function prepare({ kind, data = {} }: Spec, versions: Record<string, string>, strict = false): { View: ComponentType<any>; data: any } | { problem: string; takes?: Fields } {
+  const name = askedBy(kind);
   const m = name ? moduleOf(name, versions) : undefined;
-  if (!m) return { problem: `There is no component called "${kind}".${name && __SHIPPED__.includes(name) ? ` If you Draw it with a computed kind, import it: import '@surface/components/${name}';` : ''}` };
+  if (!m) return { problem: `${noComponent(kind)}${name && __SHIPPED__.includes(name) ? ` If you Draw it with a computed kind, import it: import '@surface/components/${name}';` : ''}` };
   if (typeof m.default !== 'function' && typeof m.default !== 'object') return { problem: `"${kind}" has no component as its default export, so it draws nothing by itself. Import the parts it exports from '@surface/components/${componentOf(kind)}' in a component of your own.` };
-  const problem = m.check?.(data) ?? ((strict && m.fields && strayFields(data, m.fields).join(' ')) || null);
-  return problem ? { problem: String(problem) } : { View: m.default, data };
+  const problem = m.check?.(data);
+  if (problem) return { problem: String(problem) };
+  const stray = strict && m.fields ? strayFields(data, m.fields).join(' ') : '';
+  return stray ? { problem: stray, takes: m.fields } : { View: m.default, data };
 }
 
 const Broken = () => <p role="note" className="stand-in rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">This part doesn't work right now. The conductor has been told.</p>;

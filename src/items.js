@@ -28,7 +28,7 @@ const validChoice = (d) => isObject(d) && typeof d.prompt === 'string' && Array.
 const NAMED = { plan: ['items'], compare: ['options'], idea: ['sections'], table: ['rows'] };
 /** The ids in an item that the page names, as `needs_you` writes them; `unknown`: where only its component or a file knows them, '' for the whole item.
  *  `isOpen(id)`: whether what stands there is still to come, or can change without the conductor. */
-function namedIn(item, isOpen) {
+export function namedIn(item, isOpen = () => false) {
   const named = []; const unknown = [];
   eachPart('', item, (ref, { kind, data }) => {
     const at = ref.slice(1); const add = (id) => named.push(at ? `${at}/${id}` : id);

@@ -232,7 +232,7 @@ describe('a pick whose option is removed', { concurrency: 4 }, () => {
     await store(page).selectOption('Alpha'); await queued(page, 0); assert.equal(await note(page).count(), 0); await store(page).selectOption('Gamma'); await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Store" (x/store): Gamma');
   });
   test('does not settle what the conductor asked there, also when a file removes the option', async (t) => {
-    const r = await rig(t); const it = (options) => pick(options).data.fields; r.file('fields.json', it(ALL)); await r.put({ x: { kind: 'form', title: 'Setup', data: {}, files: { fields: r.file('fields.json', it(ALL)).file }, needs_you: ['store'] } }); const page = await openPage(t, r);
+    const r = await rig(t); const it = (options) => pick(options).data.fields; r.file('fields.json', it(ALL)); await r.put({ x: { kind: 'form', title: 'Setup', data: { fields: r.file('fields.json', it(ALL)) }, needs_you: ['store'] } }); const page = await openPage(t, r);
     const waits = page.getByRole('button', { name: /^1 waiting on you/ }); await waits.waitFor(); await store(page).selectOption('Beta'); await waits.waitFor({ state: 'detached' });
     r.file('fields.json', it(LEFT)); await note(page).waitFor(); await waits.waitFor(); await page.box.fill('hello'); await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], 'hello'); assert.deepEqual(r.view().needs, ['x/store']);
   });

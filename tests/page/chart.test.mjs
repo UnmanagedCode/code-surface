@@ -85,12 +85,12 @@ test('bars share one scale that includes zero, with a part for each row', async 
 });
 
 test('rows come from a JSON file, and a point it adds is shown while the user chose none', async (t) => {
-  const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const { file } = r.file('rows.json', []);
-  assert.deepEqual((await r.put({ x: { ...item, data, files: { rows: file } } })).problems, []);
-  const twice = r.file('twice.json', [DAYS[0], DAYS[0]]); assert.match(JSON.stringify(await r.tool('update_surface', sent({ y: { ...item, data, files: { rows: twice.file } } }))), /id .*d1.* is used twice in .*rows/);
+  const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const rows = r.file('rows.json', []);
+  assert.deepEqual((await r.put({ x: { ...item, data: { ...data, rows } } })).problems, []);
+  const twice = r.file('twice.json', [DAYS[0], DAYS[0]]); assert.match(JSON.stringify(await r.tool('update_surface', sent({ y: { ...item, data: { ...data, rows: twice } } }))), /id .*d1.* is used twice in .*rows/);
   const page = await openPage(t, r); await page.getByText('No rows yet').waitFor();
-  fs.writeFileSync(file.path, JSON.stringify(DAYS.slice(0, 2))); await slider(page).waitFor(); await shows(page, 'x/d2');
-  fs.writeFileSync(file.path, JSON.stringify(DAYS)); await shows(page, 'x/d4'); assert.equal((await points(page, 'a')).length, 4);
+  fs.writeFileSync(rows.file.path, JSON.stringify(DAYS.slice(0, 2))); await slider(page).waitFor(); await shows(page, 'x/d2');
+  fs.writeFileSync(rows.file.path, JSON.stringify(DAYS)); await shows(page, 'x/d4'); assert.equal((await points(page, 'a')).length, 4);
 });
 
 test('long words and units stay in the card, and labels on the axis do not touch', async (t) => {
@@ -118,11 +118,11 @@ async function typeThrough(page, name, during) {
   await during(); await page.keyboard.type('high'); assert.equal(await box.inputValue(), 'too high');
 }
 test('a point that the user writes about stays shown when a row arrives, the item is sent again or another tab chooses', async (t) => {
-  const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const { file } = r.file('rows.json', DAYS.slice(0, 3)); await r.put({ x: { ...item, data, files: { rows: file } } });
+  const r = await rig(t); const { data: { rows: _, ...data }, ...item } = chart([]); const rows = r.file('rows.json', DAYS.slice(0, 3)); await r.put({ x: { ...item, data: { ...data, rows } } });
   const page = await openPage(t, r); await shows(page, 'x/d3'); const other = await openPage(t, r, { context: page.context() }); await shows(other, 'x/d3');
   const length = (n) => until('the rows', async () => (await points(page, 'a')).length === n);
   await typeThrough(page, '2026-03-05', async () => {
-    fs.writeFileSync(file.path, JSON.stringify(DAYS)); await length(4);
+    fs.writeFileSync(rows.file.path, JSON.stringify(DAYS)); await length(4);
     await r.put({ x: chart([...DAYS, row('d5', '2026-03-12')]) }); await length(5);
     await slider(other).focus(); await other.keyboard.press('Home'); await shows(other, 'x/d1');
   });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentOf } from '../../shared/names.js';
+import { resolve } from '../../src/layout.js';
 import { rig, sent, settle, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
 
@@ -30,6 +31,8 @@ const absent = async (page, name, item, texts = textsOf) => {
   const shown = await page.locator(`.item[data-ref="${name}"]`).evaluate((e) => [e, ...[...e.querySelectorAll('*')].map((x) => x.shadowRoot).filter(Boolean)].flatMap((e) => [e.textContent, ...[...e.querySelectorAll('*')].flatMap((x) => [x.getAttribute('placeholder'), x.getAttribute('alt')])]).filter(Boolean).join('\n').replace(/\s+/g, ' '));
   return texts(item).filter((s) => !shown.includes(s.replace(/\s+/g, ' ')));
 };
+/** What a layout shows of its data, by item name. */
+const itemsOf = (layout, context) => Object.fromEntries(Object.entries(layout).map(([n, node]) => [n, resolve(n, node, { context, sources: {} }).item]));
 const allDrawn = (page, n) => until('every item to be drawn', async () => await page.locator('.item').count() === n && !(await page.getByText('Loading…').count()), 20000);
 
 test('the example that search_library gives of every kind draws as it is', async (t) => {
@@ -58,9 +61,9 @@ for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`th
   const r = await rig(t);
   const [m] = (await r.tool('search_library', { name })).matches;
   assert.ok(m.guide.includes('Finished when'));
-  const { order, items } = JSON.parse(m.format);
+  const { order, layout, context } = JSON.parse(m.format); const items = itemsOf(layout, context);
   assert.deepEqual([...order].sort(), Object.keys(items).sort());
-  assert.deepEqual((await r.put(items, { template: name })).problems, []);
+  assert.deepEqual((await r.put(undefined, { layout, set: context, template: name })).problems, []);
   assert.deepEqual([r.view().order, r.app.store.meta('demo').components], [order, {}]);
   const page = await openPage(t, r);
   await allDrawn(page, order.length);
@@ -74,7 +77,8 @@ test('the skill\'s plan block can be approved', async (t) => {
   await r.cc.turn(() => r.cc.plan(`# Plan\n\n${block}`)); await settle();
   const page = await openPage(t, r);
   await page.getByText('Add the schema').first().waitFor();
-  for (const [n, item] of Object.entries(JSON.parse(/```surface\n([\s\S]*?)```/.exec(block)[1]).items)) assert.deepEqual(await absent(page, n, item), [], 'the plan shows all its text');
+  const { layout, set } = JSON.parse(/```surface\n([\s\S]*?)```/.exec(block)[1]);
+  for (const [n, item] of Object.entries(itemsOf(layout, set))) assert.deepEqual(await absent(page, n, item), [], 'the plan shows all its text');
   await page.getByRole('button', { name: 'Approve' }).click();
   await until('the approval', () => r.cc.prompts().some((p) => p.startsWith('I approve')));
 });

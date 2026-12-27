@@ -13,3 +13,4 @@ export * as SessionDialog from './SessionDialog';
 export * as MessageBar from './MessageBar';
 export * as TopStrip from './TopStrip';
 export * as SaveOffer from './SaveOffer';
+export * as Waiting from './Waiting';

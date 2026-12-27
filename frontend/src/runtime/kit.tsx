@@ -58,7 +58,7 @@ export { Attention, Mark } from '@/components/Mark';
 /** What to mark this element with, or the one at `address`: 'waiting' on the user, 'unsent' (entered, not sent), 'new' or 'changed' since the user last looked, or null.
  *  What you mark so must be a `Part` (with `mark={false}`, if you draw the mark yourself): that is how the page finds it, and knows that the user has seen it. */
 export const useMark = (address?: string): MarkName | null => { const own = useContext(Address); return useMarkAt(address ?? own); };
-/** `{ waiting, changed, jump }`: the addresses of what waits on the user, and the items that you sent again and the user has not looked at, unless something in them waits;
+/** `{ waiting, changed, jump }`: the addresses of what waits on the user, and the items that you changed and the user has not looked at, unless something in them waits;
  *  `jump(list)` shows the next address in a list. The theme's colours for them are `warning` and `news`. */
 export { useAttention } from '@/state/marks';
 
@@ -70,7 +70,7 @@ export const useAddress = () => useContext(Address);
  *  A draft belongs to its `id`, an address: two inputs need two, such as `${useAddress()}/size`.
  *  "fields" holds `{ label, value }`, "comments" `{ label, text }`, "ticks" `{ label }` for each ticked row; "ui" holds anything and is never sent.
  *  On a finished surface you get no draft, except of "ui": it shows how things ended. After Reopen it is there again.
- *  Once sent it is gone: to stay on the page, a value must come back in the item's data, or be entered with `useValues`. */
+ *  Once sent it is gone: to stay on the page, a value must come back in the data, or be entered with `useValues`. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
   if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
@@ -82,7 +82,7 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
  *  `enter(id, label, value, start)` queues a value as the words that you get; put back to what it would be without that, it is no longer queued.
  *  Where the user picks from a list, pass it as words: `valueOf(id, start, options)`. A pick that is no longer in it is '' and is not sent, and `goneOf(id, options)` gives its words, else '': say so at the field. It is back when the option is.
  *  Where the options stand beside the field in your data and not in it, as entries of their own, name the one picked: `enter(id, label, value, start, address)`.
- *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you send the item again or `start` is another, such as through a file: give the data the new value when you do. */
+ *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you write that entry again, or `start` is another, such as through a file: write the new value into the context. */
 export { useValues } from '@/state/values';
 /** `{ commented, keyOf }`, for comments on what has only a position, such as a line by its number, so that they follow it when others come or go above.
  *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` a list of texts that each tell the thing there from all others by exact comparison: with one in common it is the same thing. Leave `holds` out where two are alike.
@@ -136,7 +136,7 @@ export function Part({ id, label, as: As = 'div', mark: asked, className, childr
     : <As {...rest} className={cn('part', mark && 'roomy', className, marks)} {...place} data-ref={ref} data-label={name}>{button}{mark && <PartMark address={ref} />}{children}{box && <div className="clear-both mt-2" data-ui>{box}</div>}</As>}</Marked.Provider></Address.Provider>;
 }
 
-/** The `parts` of a layout: a list of `{id, kind, title?, data}`. */
+/** `<Parts parts={data.parts} />` draws the `parts` that the layout names. */
 export function Parts({ parts }: { parts?: { id: string; kind: string; title?: string; data?: any }[] }) {
   const own = useContext(Address);
   return <>{(parts ?? []).map((p) => <Framed.Provider key={p.id} value={{ ref: own ? `${own}/${p.id}` : p.id, title: p.title }}><Part id={p.id} label={p.title ?? p.data?.prompt ?? p.id} className="mt-4 border-t pt-4 pb-3">

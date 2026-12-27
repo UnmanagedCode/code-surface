@@ -81,8 +81,8 @@ test('a component is styled by its own classes beside the shipped ones, one that
 
 test('data from a file follows the file; content that does not draw leaves what was there', async (t) => {
   const r = await rig(t); const page = await openPage(t, r);
-  const { file } = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
-  await r.put({ r: { kind: 'rows', files: { rows: file } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
+  const rows = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
+  await r.put({ r: { kind: 'rows', data: { rows } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
   await page.getByText('rows: ONE').waitFor();
   write(5); await until('the bad content to be told', async () => (await r.quiet()).problems.length); assert.ok(await page.getByText('rows: ONE').isVisible());
   write('two'); await page.getByText('rows: TWO').waitFor();
@@ -111,7 +111,7 @@ test('the conductor is told of a part that fails also when the plugin could not 
 
 test('a Refresh that fails says so', async (t) => {
   const r = await rig(t); r.cc.hooks.http = (req) => (/\/location$/.test(req.url) ? { body: { system: 'box', path: '/x' } } : req.url === '/api/exec' ? { body: { exitCode: 0, stdout: Buffer.from('1 5\nhello').toString('base64') } } : null);
-  await r.put({ n: { kind: 'text', files: { text: { project: 'far', path: 'n.md' } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
+  await r.put({ n: { kind: 'text', data: { text: { file: { project: 'far', path: 'n.md' } } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
   await page.route('**/api/refresh', (route) => route.abort()); await page.getByRole('button', { name: 'Refresh' }).click(); await page.getByRole('alert').getByText('The plugin could not be reached').waitFor();
 });
 

@@ -8,7 +8,7 @@ import { draftAt, enter as enterDraft, useDrawnFields, useFinished, useShown } f
 import { isAmong, optionsAt, tellOptions } from './offered';
 import { getState, useStable, useSurface } from './page';
 
-/** `start`: what the data said when it went out, which it took the place of. `at`: when the item had been sent. Another of either is the conductor's answer.
+/** `start`: what the data said when it went out, which it took the place of. `at`: when the conductor had last sent what is there. Another of either is the conductor's answer.
  *  Then it is ignored, but no reader deletes it: a tab that is behind cannot tell an answered one from one that is newer than what it draws. */
 type Sent = { value: string; start: string; at?: number };
 const PREFIX = 'sent:';
@@ -16,7 +16,7 @@ const { EMPTIED } = drafts;
 const shown = (words: string) => (words === EMPTIED ? '' : words);
 /** What counts as nothing is what a send leaves out. */
 const text = (v: unknown) => (drafts.filled(v) ? String(v) : '');
-const sentAt = (id: string) => getState().sentAt[itemOf(id)];
+const sentAt = (id: string): number | undefined => keyAt(getState().sentAt, id);
 const holds = (s: Sent, id: string, start: string) => s.at === sentAt(id) && s.start === start;
 /** What shows at an address when nothing is queued for it. */
 const without = (id: string, start: string) => { const s: Sent | undefined = drafts.get('ui', PREFIX + id); return s && holds(s, id, start) ? shown(s.value) : start; };

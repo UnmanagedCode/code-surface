@@ -1,7 +1,7 @@
 // Applies a change to a surface, by the conductor (`apply`) or by files (`fill`): all of it or none, and only after the workshop has drawn what it touches.
 import fs from 'node:fs';
 import path from 'node:path';
-import { askedBy, COMPONENT_RE, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken } from '../shared/names.js';
+import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken } from '../shared/names.js';
 import { background } from './background.js';
 import { at as contextAt, change as changeContext, fillIn, isObject, lies, sourceProblem, stamp, stepsOf } from './context.js';
 import { componentsIn, eachPart, formProblems, hash, plansOf, strangersIn } from './items.js';
@@ -75,11 +75,15 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     for (const [name, r] of now) {
       const record = next.layout[name];
       if (!Array.isArray(record.needs_you) || r.problems.length) continue;
-      const isOpen = (id) => { const { at, own, kind } = place(name, id ? `${name}/${id}` : name); return r.waiting || !kind || r.waits.some((w) => w.at === at) || own.some((b) => Object.keys(next.sources).some((f) => lies(b, f) || lies(f, b))); };
+      const placeAt = (id) => place(name, id ? `${name}/${id}` : name);
+      const isFiled = (id) => placeAt(id).own.some((b) => Object.keys(next.sources).some((f) => lies(b, f) || lies(f, b)));
+      const isOpen = (id) => { const { at, kind } = placeAt(id); return r.waiting || !kind || r.waits.some((w) => w.at === at) || isFiled(id); };
       const strangers = strangersIn(record.needs_you, r.item, isOpen);
       if (marked.has(name) && strangers.length) { problems.push({ at: name, message: strangers[0].message }); continue; }
-      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id)); const { needs_you: _, askedAt: __, ...rest } = record;
-      if (strangers.length) next.layout[name] = left.length ? { ...record, needs_you: left } : rest;
+      // An entry that was there and was taken out is gone for any component.
+      const has = (made, id) => !!made && entriesOf(name, made.item.data).some(([ref]) => ref === `${name}/${id}`);
+      const left = record.needs_you.filter((id) => !strangers.some((x) => x.id === id) && (r.waiting || isFiled(id) || !has(before.get(name), id) || has(r, id))); const { needs_you: _, askedAt: __, ...rest } = record;
+      if (left.length < record.needs_you.length) next.layout[name] = left.length ? { ...record, needs_you: left } : rest;
     }
     if (problems.length) return { problems };
 

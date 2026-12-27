@@ -80,7 +80,7 @@ export const fillIn = (context, path, value) => put(context, path.split('/'), va
 const sameFile = (a, b) => ['project', 'worktree', 'path'].every((k) => a[k] === b[k]);
 export const fileLabel = (r) => (r.project ? `${r.path} in ${r.project}${r.worktree ? ` (${r.worktree})` : ''}` : r.path);
 /** Who else writes a piece, and with that why a write there is refused; or null. `again`: sources that the same call names, which may be written around. */
-export function filledBy(sources, path, again = {}) {
+function filledBy(sources, path, again = {}) {
   const over = Object.keys(sources).find((s) => lies(path, s));
   if (over !== undefined) return `"${over}" is filled from ${fileLabel(sources[over].file)}. Change the file, or name "${over}" in "remove" and set all of it.`;
   const inner = Object.keys(sources).find((s) => lies(s, path) && !Object.hasOwn(again, s));

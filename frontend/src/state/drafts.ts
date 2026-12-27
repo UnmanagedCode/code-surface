@@ -1,9 +1,9 @@
 // What the user has entered and not sent: kept in localStorage per surface, so an update, a reload or a refused
 // submit never loses it. Nothing here talks to the server.
 // Each draft has its own storage entry `{v, rev, at}`, so tabs on one surface never overwrite each other's, and all of
-// them show the same drafts. `rev` names the last edit: the server uses it to send no draft twice. `at` keeps the order.
-// `back`: the last edit was a cancel putting the earlier words back, so nothing in it is new to a send that is under way.
-type Entry = { v: any; rev: string; at: number; back?: true };
+// them show the same drafts. `rev` names the last edit: the server uses it to send no draft twice. Its order counts too:
+// `clearSent` tells by it what was entered after a send. `at` keeps the order of the list.
+export type Entry = { v: any; rev: string; at: number };
 export type Section = 'text' | 'comments' | 'answers' | 'ticks' | 'fields' | 'ui';
 type Sent = { key: string; rev: string; [k: string]: any };
 export type Pending = { text: string; textRev?: string; comments: Sent[]; answers: Sent[]; ticks: Sent[]; fields: Sent[] };
@@ -47,9 +47,11 @@ export function set(section: Section, id: string, value: any) {
   if (value === null ? !old : old && JSON.stringify(old.v) === JSON.stringify(value)) return;
   write(section, id, value === null ? null : entry(value, old));
 }
-/** Sets an entry to what it was before an edit that the user cancels. */
-export function putBack(section: Section, id: string, value: any) { write(section, id, { ...entry(value, data[section][id]), back: true }); }
 const entry = (v: any, old?: Entry): Entry => ({ v, rev: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`, at: old?.at ?? Date.now() });
+const isNewer = (rev: string, than: string) => parseInt(rev, 36) > parseInt(than, 36); // by the time that a `rev` begins with
+export const stored = (section: Section, id: string): Entry | undefined => data[section][id];
+/** Puts an entry back as it was stored, `rev` and all: it is no new edit. */
+export function restore(section: Section, id: string, was: Entry) { if (data[section][id]?.rev !== was.rev) write(section, id, was); }
 function write(section: Section, id: string, next: Entry | null) {
   data[section] = { ...data[section] };
   if (next) data[section][id] = next; else delete data[section][id];
@@ -77,14 +79,14 @@ export function pending(): Pending {
 }
 /** What was typed on after `was` had been sent; null when the text was edited in another way, or in the middle of a word. */
 const typedOn = (now: unknown, was: string) => { const more = String(now ?? '').startsWith(was) ? String(now).slice(was.length) : ''; return /^\s/.test(more) || (more && /\s$/.test(was)) ? more.trimStart() : null; };
-/** Clears what was sent, in any tab, and what a cancel put back over it meanwhile. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole, and so does a value that `useValues` keeps. */
+/** Clears, in any tab, what is not newer than what was sent: the entry itself, or an earlier one that a cancel restored. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole, and so does a value that `useValues` keeps. */
 export function clearSent(sent: Pending) {
   for (const [section, id, rev, was] of [['text', '', sent.textRev, sent.text], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev, e.text ?? e.value]))] as [Section, string, string | undefined, string | undefined][]) {
     if (!rev) continue; // it was not sent
     if (data[section][id]) try { if (localStorage.getItem(keyOf(section, id))) reread(keyOf(section, id)); } catch { /* storage is blocked */ }
     const now = data[section][id];
     if (!now) continue;
-    if (now.rev === rev || now.back) { set(section, id, null); continue; }
+    if (!isNewer(now.rev, rev)) { set(section, id, null); continue; }
     const part = section === 'comments' ? 'text' : 'value';
     const more = typeof was === 'string' && now.v.start === undefined ? typedOn(section === 'text' ? now.v : now.v[part], was) : null;
     if (more !== null) set(section, id, !more ? null : section === 'text' ? more : { ...now.v, [part]: more });

@@ -16,7 +16,7 @@ const count = (page) => page.getByRole('button', { name: /to send$/ });
 const outlined = (page) => page.locator('[data-aim]').count();
 const drafts = (page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('code-surface:demo:comments:')).map(([, v]) => JSON.parse(v).v));
 const texts = async (page) => (await drafts(page)).map((d) => d.text).sort();
-const aim = async (page, words) => { await button(page, 'Point').click(); await page.getByText(words).click(); await field(page).waitFor(); };
+const aim = async (page, words) => { await button(page, 'Point').click(); await page.locator('main').getByText(words).click(); await field(page).waitFor(); };
 const add = async (page, words) => { await field(page).fill(words); await button(page, 'Add').click(); await field(page).waitFor({ state: 'detached' }); };
 const closed = async (page) => { await field(page).waitFor({ state: 'detached' }); await until('no outline', async () => !(await outlined(page))); };
 const CANCELS = { 'the cross': (page) => cross(page).click(), Escape: (page) => page.keyboard.press('Escape') };
@@ -54,8 +54,8 @@ describe('cancel', { concurrency: 4 }, () => {
     assert.ok(await button(page, 'Send').isDisabled());
   });
 
-  // Pins: once a send has succeeded, what a cancel put back during it is gone too: the conductor has that comment or a newer
-  // one. After a refused send it stays queued. Words typed after the cancel are new and stay.
+  // Pins: a successful send clears what is not newer than what it carried, so an earlier comment that a cancel restores during
+  // it does not stay queued. After a refused send it does. Words entered after Send are newer and stay.
   const hold = async (r, page) => { let release; r.cc.hooks.prompt = () => new Promise((done) => { release = done; }); await page.send(); await until('the send', () => release); return (how) => release(how); };
   const reopen = async (page) => { await aim(page, 'Alpha words.'); await field(page).press('End'); };
   const SENDS = {
@@ -63,22 +63,47 @@ describe('cancel', { concurrency: 4 }, () => {
     'changed before it': ['second', async (r, page) => { await reopen(page); await field(page).fill('second'); return hold(r, page); }],
     'opened during it': ['first', async (r, page) => { const release = await hold(r, page); await reopen(page); await field(page).pressSequentially(' more'); return release; }],
   };
-  for (const [what, [sent, during]] of Object.entries(SENDS)) test(`of a comment ${what}, a send leaves nothing queued`, async (t) => {
+  for (const [what, [sent, during]] of Object.entries(SENDS)) test(`cancelled during a send of a comment ${what}, nothing stays queued`, async (t) => {
     const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); const release = await during(r, page);
     await cross(page).click(); await closed(page); release(); await until('nothing queued', async () => !(await drafts(page)).length);
     assert.deepEqual([await count(page).count(), r.cc.prompts().length], [0, 1]); assert.ok(r.cc.prompts()[0].endsWith(`: ${sent}`), r.cc.prompts()[0]);
   });
 
-  test('during a send that is refused leaves what it put back queued', async (t) => {
+  test('cancelled during a send that is refused, the earlier comment stays queued', async (t) => {
     const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); await reopen(page); await field(page).fill('second'); const release = await hold(r, page);
     await cross(page).click(); await closed(page); release('refuse');
     await button(page, 'Send').waitFor(); assert.deepEqual(await texts(page), ['first']); await button(page, '1 to send').waitFor();
   });
 
-  test('keeps the words typed after it, when the send succeeds', async (t) => {
+  test('the words typed after a cancel stay, when the send succeeds', async (t) => {
     const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); await reopen(page); const release = await hold(r, page);
     await field(page).pressSequentially(' more'); await cross(page).click(); await reopen(page); await field(page).pressSequentially(' again'); release();
     await until('what was sent to clear', async () => (await texts(page))[0] === 'again'); await button(page, '1 to send').waitFor(); assert.equal(await field(page).inputValue(), 'again');
+  });
+
+  // Pins: words entered after Send are not lost to a cancel that came after them.
+  const EDITS = {
+    'in its box': async (page) => { await aim(page, 'Alpha words.'); await field(page).fill('NEW never sent'); await button(page, 'Update').click(); await closed(page); },
+    'in the list': async (page) => { await count(page).click(); await page.getByLabel(/^Edit: On/).fill('NEW never sent'); },
+  };
+  for (const [how, edit] of Object.entries(EDITS)) test(`words entered ${how} during a send stay, also after a cancel of the box`, async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); const release = await hold(r, page);
+    await edit(page); await aim(page, 'Alpha words.'); await cross(page).click(); await closed(page); release(); await button(page, 'Send').waitFor();
+    assert.deepEqual([await texts(page), r.cc.prompts().length], [['NEW never sent'], 1]); assert.ok(r.cc.prompts()[0].endsWith(': first'));
+  });
+
+  // Pins: a cancel that changes nothing changes nothing, so the server still knows a comment that it has sent.
+  test('that changes nothing, after a lost reply, does not let the comment go out twice', async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first');
+    await page.route('**/api/submit', async (route) => { await route.fetch(); await route.abort(); }); await page.send(); await page.getByRole('alert').waitFor(); await page.unroute('**/api/submit');
+    await aim(page, 'Alpha words.'); await cross(page).click(); await closed(page); await page.send(); await until('it to clear', async () => !(await drafts(page)).length);
+    assert.equal(r.cc.prompts().length, 1);
+  });
+
+  // Pins: nor does the notice of a refusal go with it.
+  test('that changes nothing leaves the notice of a refusal', async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); r.cc.hooks.prompt = () => 'refuse'; await page.send(); const told = page.getByRole('alert'); await told.waitFor(); const said = await told.innerText();
+    await aim(page, 'Alpha words.'); await cross(page).click(); await closed(page); assert.equal(await told.innerText(), said); assert.match(said, /first/);
   });
 
   // Pins: a comment that was sent from under an open box closes it, and Escape is free again for what lies below.

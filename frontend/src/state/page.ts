@@ -1,5 +1,6 @@
 // The surface's state: what the backend last streamed, and what only this page knows. And the hook that reads a part of it.
 import { useRef, useSyncExternalStore } from 'react';
+import type { Entry } from './drafts';
 
 export type Keys = Record<string, string>;
 export type ItemState = {
@@ -59,8 +60,8 @@ export type PageState = ServerState & {
   point: boolean;
   /** The draft of the comment that a tap in Point mode opened. */
   pointed: string | null;
-  /** What the draft at `pointed` was when its box opened, for cancel; null if it had no words. */
-  before: Record<string, any> | null;
+  /** The stored draft at `pointed` as it was when its box opened, for cancel; null if it had no words. */
+  before: Entry | null;
   /** The session whose page is open beside the surface. */
   dialog: string | null;
   refusals: Refusal[];

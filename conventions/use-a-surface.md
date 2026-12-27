@@ -1,8 +1,8 @@
 # Surfaces (only when asked)
 
-When the user asks for a surface, or a message starts with `[Surface app:`, invoke the `cc-conductor-code-surface:use-a-surface` skill first.
+When the user asks for a surface, or a message starts with `Automatic message from Code Surface`, invoke the `cc-conductor-code-surface:use-a-surface` skill first.
 
-<!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "[Surface app:". -->
+<!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "Automatic message from Code Surface". -->
 
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
 - A surface starts empty and shows only the items you send: where you expect input, include a way to send it, such as an item of kind `message-bar`.

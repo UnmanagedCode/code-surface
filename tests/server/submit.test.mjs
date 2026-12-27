@@ -401,6 +401,11 @@ describe('a send leaves alone what belongs to something that waits', () => {
       assert.deepEqual(await left(r), want); await r.submit({ text: 'about something else' }); assert.deepEqual(await left(r), want); await show(); assert.deepEqual(await left(r), want);
       await r.put(undefined, { set: { 'b/cards/c1/lane': 'done' } }); assert.deepEqual(await left(r), []);
     });
+    test(`${what}: a value leaves \`unwritten\` when its entry is written or taken out while the rest waits, and not for a write beside it`, async (t) => {
+      const { r, move, hide, show } = await open(t); await r.submit({ fields: [move('c1'), move('c2')] }); await hide(); const refs = async () => (await left(r)).map(([ref]) => ref);
+      await r.put(undefined, { set: { 'b/cards/c3': { title: 'Card c3', lane: 'todo' } } }); assert.deepEqual(await refs(), [`${at}/c1`, `${at}/c2`]);
+      await r.put(undefined, { set: { 'b/cards/c1/lane': 'done' } }); assert.deepEqual(await refs(), [`${at}/c2`]); await r.put(undefined, { remove: ['b/cards/c2'] }); assert.deepEqual(await refs(), []); await show(); assert.deepEqual(await refs(), []);
+    });
     test(`${what}: a value, a pick and a tick that were not sent are left out and named, and the rest goes`, async (t) => {
       const { r, move, hide } = await open(t); const [plain, given] = [move('c1'), { ...move('c2'), option: true }]; given.given = given.about; const ticked = { ref: `${at}/c1`, key: 'tick', label: 'Card c1', seen: plain.seen }; await hide();
       const v = await r.submit({ text: 'hello', fields: [plain, given], ticks: [ticked] }); assert.deepEqual([v.text, v.left.map((l) => l.key).sort()], ['hello', [plain.key, given.key, 'tick'].sort()]);
@@ -419,9 +424,10 @@ describe('a send leaves alone what belongs to something that waits', () => {
       const again = await open(t); await again.r.submit({ fields: [again.move('c1')] }); await again.hide(); await again.r.put(undefined, { layout: { i: null } }); assert.deepEqual(await left(again.r), []);
     });
   }
-  test('a whole list of parts: an answer in one of them, and a mark on one, are there when the list is', async (t) => {
-    const r = await rig(t); const list = asks.concat({ id: 'n', kind: 'text', data: { text: 'x' } }); const lay = { i: { kind: 'page', parts: [{ each: 'b/list' }] } }; await r.put(undefined, { layout: lay, set: { b: { list } }, needs_you: { i: ['n'] } });
-    await r.submit({ answers: [{ ref: 'i/q', picks: [choice().data.options[0].id], label: 'Store', seen: r.key('i/q') }] }); const late = later(r, 'list.json', list); await r.put(undefined, { remove: ['b/list'], sources: { 'b/list': late.f } }); await r.submit({ text: 'about something else' });
-    late.come(); await back(r); assert.deepEqual(r.view().needs, ['i/n']);
+  test('a list of parts that is not there yet: what the item shows itself does not wait with it', async (t) => {
+    const Shell = 'export default ({ data }) => <b>{data.cards.length}{data.parts.length}</b>;'; const r = await rig(t);
+    await r.put(undefined, { layout: { s: { kind: 'shell', bind: 'shell', parts: [{ each: 'notes', kind: 'text' }] } }, set: { shell: { cards: CARDS } }, components: { Shell }, needs_you: { s: ['c1', 'c2'] } }); assert.equal(r.view().items.s.data.parts[0].kind, 'waiting');
+    const v = await r.submit({ ticks: [{ ref: 's/c2', key: 's/c2', label: 'Card c2', seen: r.key('s/c2') }] }); assert.deepEqual([v.left, r.cc.prompts().length, r.view().needs], [undefined, 1, ['s/c1']]);
+    await r.put(undefined, { remove: ['shell/cards/c1'] }); assert.deepEqual(r.view().needs, []);
   });
 });

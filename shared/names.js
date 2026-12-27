@@ -41,15 +41,13 @@ export function placed(d, keys) {
   return d.place && d.place.key === keyAt(keys, d.ref) ? { ...d, ref: d.place.ref, label: d.place.label } : { ...d, ref: nearest(keys, d.ref) || itemOf(d.ref) };
 }
 /** Whether what stands at an address waits for its data, by itself or with what is around it: `items` as they are shown. Then nothing that was entered or sent
- *  there can be judged, which is not the same as gone: it stays as it is. Where a whole list of parts waits (`list`), any part that is not there may be one of them. */
+ *  there can be judged, which is not the same as gone: it stays as it is. */
 export function waitsAt(items, ref) {
   const name = itemOf(ref); let item = items[name];
   if (!item || item.waiting) return !!item;
   for (const id of String(ref).split('#')[0].split('/').slice(1)) {
-    const parts = item.data?.parts;
-    if (!Array.isArray(parts)) return false;
-    item = parts.find((p) => p?.id === id);
-    if (!item) return parts.some((p) => p?.kind === 'waiting' && p.data?.list);
+    const parts = item.data?.parts; item = Array.isArray(parts) ? parts.find((p) => p?.id === id) : undefined;
+    if (!item) return false;
     if (item.kind === 'waiting') return true;
   }
   return false;

@@ -71,7 +71,7 @@ A surface has a layout, which component stands where and what it is bound to, an
 - **What the layout shows elsewhere is left out** of a node's own data (`takenBy`), since a kind refuses a field that it does not know.
 - **Data with more than a kind takes** is refused with the `bind` that leaves the rest out (`wayOut`), to be sent as it stands. What is wrong with several entries, or with several parts of one `each`, is said once.
 - **Waiting.** An item with nothing at a path it binds, or at a key directly in the object of its one path that a file is to fill, has `waiting` and is not drawn in the workshop; a part becomes one of the kind `waiting` (`components/Waiting.tsx`). Its components are fetched and its kinds checked all the same, so it can be drawn as soon as its data comes. Nothing in a list entry makes what shows the list wait.
-- **What waits is not gone** (`waitsAt`, `shared/names.js`): it has no content keys, so nothing there can be judged. Answers, ticks and values that the user has not sent stay in the browser and out of a send (`isJudged`; `kept`, `state/entries.ts`), and what was sent stays in `answered` and `values`, until it is shown again or leaves the layout. Comments and free words go out, marked. While a whole list of parts waits, that holds for every part of that parent that is not there.
+- **What waits is not gone** (`waitsAt`, `shared/names.js`): it has no content keys, so nothing there can be judged. Answers, ticks and values that the user has not sent stay in the browser and out of a send (`isJudged`; `kept`, `state/entries.ts`), and what was sent stays in `answered` and `values`, until it is shown again or leaves the layout. Comments and free words go out, marked. A sent value leaves `unwritten` all the same once its entry is written or taken out (`isWritten`, `src/open.js`).
 - **When it was sent**, per address (`timesOf`, `src/items.js`): the newest write at, in or around the paths that it shows, and for an item or a part of the layout also when its layout was sent.
   - `written` in `surface.json` holds the time per path. A write makes the times inside it void (`stamp`).
   - What a list lost or moved is kept at `<list>/`: that counts for what holds the list and for none of its entries.
@@ -287,6 +287,7 @@ Input and components:
 - One piece shown in two places has a draft in each, and an answer in one leaves the other open.
 - Of two files that fill one item and do not fit together, neither newer content is shown until they do.
 - When a part of an item is bound in another way or taken out, values sent in its other parts show as the data has them, and leave `unwritten`.
+- When a whole list of parts (`each`) is taken away, its parts count as gone: an answer given on one does not come back with the list.
 - A value that the conductor wrote elsewhere in the context than in the entry it was entered on stays in `unwritten`.
 - A misspelt field in a file that fills the whole data, or in a table row, goes unnoticed, as does any field that an agent-made component neither checks nor lists in `fields`.
 - When a file changes the value that the user's took the place of, and later puts it back, what was sent shows again.

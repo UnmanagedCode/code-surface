@@ -60,7 +60,7 @@ describe('what is not there yet', () => {
   });
   test('waits as a part of its own, also a whole list of parts, and the rest is there', () => {
     const r = make({ kind: 'page', parts: [{ id: 'a', kind: 'text', title: 'A', bind: 'later' }, { each: 'review/none', kind: 'text' }, { id: 'c', kind: 'text', bind: { text: 'note' } }] }, { sources });
-    assert.deepEqual(r.item.data.parts, [{ id: 'a', title: 'A', kind: 'waiting', data: { for: 'file' } }, { id: 'none', kind: 'waiting', data: { for: 'content', list: true } }, { id: 'c', kind: 'text', data: { text: 'some words' } }]); assert.equal(r.waiting, null);
+    assert.deepEqual(r.item.data.parts, [{ id: 'a', title: 'A', kind: 'waiting', data: { for: 'file' } }, { id: 'none', kind: 'waiting', data: { for: 'content' } }, { id: 'c', kind: 'text', data: { text: 'some words' } }]); assert.equal(r.waiting, null);
     assert.deepEqual(r.waits.map(({ at, kind }) => ({ at, kind })), [{ at: 'i/a', kind: 'text' }, { at: 'i/none', kind: 'text' }]); assert.ok(r.binds.includes('review/none'));
   });
   const cards = { each: 'board/cards', bind: { title: 'title', who: 'owner' } };

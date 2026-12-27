@@ -132,7 +132,7 @@ export function resolve(name, node, { context, sources }) {
         if (list) return list.map(([{ id }, steps]) => { const spec = { id, ...draw(`${ref}/${id}`, p, scope, steps) }; const place = places.get(`${ref}/${id}`); for (const b of place.binds) binds.add(b); made.set(spec, place.binds); if (steps) from.set(spec, pathOf(steps)); return spec; });
         const path = pathOf(stepsOf(p.each, scope));
         if (!missing.includes(path)) return []; // it is no list, as said
-        const id = lastOf(p.each); const spec = { id, ...(typeof p.title === 'string' ? { title: p.title } : {}), kind: 'waiting', data: { for: isToFill(path) ? 'file' : 'content', list: true } };
+        const id = lastOf(p.each); const spec = { id, ...(typeof p.title === 'string' ? { title: p.title } : {}), kind: 'waiting', data: { for: isToFill(path) ? 'file' : 'content' } };
         waits.push({ at: `${ref}/${id}`, kind: p.kind, paths: [path] }); places.set(`${ref}/${id}`, { binds: [path], own: [path], lists: [path], shows: (p) => lies(path, p), path: '', pathOf: () => undefined, kind: p.kind, node: p, isEach: true }); made.set(spec, [path]);
         return [spec];
       });

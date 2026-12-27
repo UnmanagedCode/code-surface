@@ -21,7 +21,13 @@ function drawn(e: Element): string {
     return display === 'none' ? '' : display.startsWith('inline') ? drawn(n) : ` ${drawn(n)} `;
   }).join('');
 }
-export const words = (e: Element): string => squash(e.getAttribute('alt')) || squash(drawn(e)) || ['aria-label', 'title', 'placeholder'].map((a) => squash(e.getAttribute(a))).find(Boolean) || '';
+/** What a list to pick from is called: its options say nothing about it, nor do they in a label that is around it. */
+function nameOf(e: HTMLSelectElement): string {
+  const label = e.labels[0]?.cloneNode(true) as Element | undefined;
+  label?.querySelectorAll('select').forEach((s) => s.remove());
+  return squash(e.getAttribute('aria-label')) || squash(label?.textContent);
+}
+export const words = (e: Element): string => squash(e.getAttribute('alt')) || (e instanceof HTMLSelectElement && nameOf(e)) || squash(drawn(e)) || ['aria-label', 'title', 'placeholder'].map((a) => squash(e.getAttribute(a))).find(Boolean) || '';
 
 /** What a tap on `at` stands for. In a drawing, a shape without words is its label's if one group holds both, and that of an icon is the icon. In a drawing
  *  with more words the shape is itself: a group with several labels, up to the whole, does not say which one was meant. */

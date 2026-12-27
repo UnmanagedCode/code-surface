@@ -166,6 +166,17 @@ export default () => <div><ul>{['One', 'Two'].map((x, i) => <li key={x}>{x} <But
   assert.equal(out[0], 'On an element without text [<button> in <li> "One", number 1 of 2 like it] in Own (own): 0'); assert.equal(out[3], 'On an element without text [<button> in <p> "Done"] in Own (own): 3');
 });
 
+// Pins: a list to pick from is called by its name, not by its options; one without a name still goes by these. In a form that is the name of the field, so the field is what is named.
+test('a select goes by its label', async (t) => {
+  const r = await rig(t, { items: {
+    s: { kind: 'scores', title: 'Stores', data: { max: 5, criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'files', title: 'JSON files', scores: { speed: 2 } }] } },
+    f: { kind: 'form', title: 'Setup', data: { fields: [{ id: 'store', label: 'Store', type: 'pick', options: ['SQLite', 'Files'] }] } },
+    h: { kind: 'html', title: 'Sketch', data: { html: '<label>Size <select><option>S</option><option>L</option></select></label><p><select><option>Red</option></select></p>' } } } });
+  const page = await openPage(t, r, desktop); const main = page.locator('main'); await main.getByLabel('JSON files, Speed').waitFor();
+  assert.deepEqual(await send(r, page, [main.getByLabel('JSON files, Speed'), main.getByLabel('Weight of Speed'), main.getByLabel('Store', { exact: true }), main.getByLabel('Size'), main.locator('p > select')]), [
+    'On "JSON files, Speed" in Stores (s): 0', 'On "Weight of Speed" in Speed (s/speed): 1', 'On "Store" (f/store): 2', 'On "Size" in Sketch (h): 3', 'On "Red" in Sketch (h): 4']);
+});
+
 // Pins: words that stand once on the page and twice in the data are not enough, also where CSS draws them in capitals.
 test('words that the data holds twice go out with what is around them', async (t) => {
   const { r, page } = await start(t, desktop);

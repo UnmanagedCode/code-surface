@@ -79,16 +79,23 @@ export function pending(): Pending {
 }
 /** What was typed on after `was` had been sent; null when the text was edited in another way, or in the middle of a word. */
 const typedOn = (now: unknown, was: string) => { const more = String(now ?? '').startsWith(was) ? String(now).slice(was.length) : ''; return /^\s/.test(more) || (more && /\s$/.test(was)) ? more.trimStart() : null; };
-/** Clears, in any tab, what is not newer than what was sent: the entry itself, or an earlier one that a cancel restored. Of a text that was typed on meanwhile the new words stay; one that was edited stays whole, and so does a value that `useValues` keeps. */
+/** What is left of a stored entry once `was` has gone out as `sent`: nothing if it is not newer, the words typed on since, or all of it,
+ *  if it was edited otherwise or is a value that `useValues` keeps. Words that are cut out of an entry have a `rev` that follows from
+ *  its own, so two copies of one entry stay the same. */
+export function leftOf(section: Section, e: Entry, sent: string, was?: string): Entry | null {
+  if (!isNewer(e.rev, sent)) return null;
+  const part = section === 'comments' ? 'text' : 'value';
+  const more = typeof was === 'string' && e.v.start === undefined ? typedOn(section === 'text' ? e.v : e.v[part], was) : null;
+  return more === null ? e : !more ? null : { ...e, v: section === 'text' ? more : { ...e.v, [part]: more }, rev: `${e.rev}+` };
+}
+/** Clears, in any tab, what was sent: of each entry stays what `leftOf` says. */
 export function clearSent(sent: Pending) {
   for (const [section, id, rev, was] of [['text', '', sent.textRev, sent.text], ...SENT.flatMap((s) => sent[s].map((e) => [s, e.key, e.rev, e.text ?? e.value]))] as [Section, string, string | undefined, string | undefined][]) {
     if (!rev) continue; // it was not sent
     if (data[section][id]) try { if (localStorage.getItem(keyOf(section, id))) reread(keyOf(section, id)); } catch { /* storage is blocked */ }
     const now = data[section][id];
     if (!now) continue;
-    if (!isNewer(now.rev, rev)) { set(section, id, null); continue; }
-    const part = section === 'comments' ? 'text' : 'value';
-    const more = typeof was === 'string' && now.v.start === undefined ? typedOn(section === 'text' ? now.v : now.v[part], was) : null;
-    if (more !== null) set(section, id, !more ? null : section === 'text' ? more : { ...now.v, [part]: more });
+    const left = leftOf(section, now, rev, was);
+    if (left !== now) write(section, id, left);
   }
 }

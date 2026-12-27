@@ -92,6 +92,14 @@ describe('cancel', { concurrency: 4 }, () => {
     assert.deepEqual([await texts(page), r.cc.prompts().length], [['NEW never sent'], 1]); assert.ok(r.cc.prompts()[0].endsWith(': first'));
   });
 
+  // Pins: after a send, a cancel restores what was entered since it, also when the box was opened on that: none of it is lost.
+  for (const [what, text, kept] of [['changed', 'second', 'second'], ['typed on', 'first more', 'more']]) test(`of a box opened on a comment ${what} during a send keeps it`, async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first'); const release = await hold(r, page);
+    await aim(page, 'Alpha words.'); await field(page).fill(text); await button(page, 'Update').click(); await closed(page); await aim(page, 'Alpha words.'); release(); await button(page, 'Send').waitFor();
+    assert.equal(await field(page).inputValue(), kept); await button(page, 'Update').waitFor(); const was = await drafts(page);
+    await cross(page).click(); await closed(page); assert.deepEqual([await drafts(page), await texts(page)], [was, [kept]]); await button(page, '1 to send').waitFor();
+  });
+
   // Pins: a cancel that changes nothing changes nothing, so the server still knows a comment that it has sent.
   test('that changes nothing, after a lost reply, does not let the comment go out twice', async (t) => {
     const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'first');

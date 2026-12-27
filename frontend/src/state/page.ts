@@ -60,7 +60,8 @@ export type PageState = ServerState & {
   point: boolean;
   /** The draft of the comment that a tap in Point mode opened. */
   pointed: string | null;
-  /** The stored draft at `pointed` as it was when its box opened, for cancel; null if it had no words. */
+  /** The stored draft at `pointed` as it was when its box opened, for cancel; null if it had no words. A send leaves of it what it
+   *  leaves of a draft. */
   before: Entry | null;
   /** The session whose page is open beside the surface. */
   dialog: string | null;

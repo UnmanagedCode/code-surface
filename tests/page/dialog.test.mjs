@@ -151,8 +151,10 @@ export default () => { const [, point] = usePoint(); return <Dialog><button onCl
     test('a tap in Point mode on something in a dialog opens the comment box, which takes the words, and the dialog stays', async (t) => {
       const { r, page, use } = await watch(t); await use(button(page, 'Edit')); await dialog(page).waitFor(); await use(button(page, 'Aim'));
       if (by === 'touch') await page.getByText('The target').tap(); else await page.getByText('The target').click();
-      const box = page.getByLabel('Your comment', { exact: true }); await until('the focus', () => box.evaluate((e) => e === document.activeElement)); await page.keyboard.type('too long'); await page.keyboard.press('Escape');
-      assert.deepEqual([await box.inputValue(), await dialog(page).count()], ['too long', 1]); await use(button(page, 'Done')); await box.waitFor({ state: 'detached' }); assert.equal(await dialog(page).count(), 1);
+      const box = page.getByLabel('Your comment', { exact: true }); await until('the focus', () => box.evaluate((e) => e === document.activeElement)); await page.keyboard.type('by mistake'); await page.keyboard.press('Escape');
+      await box.waitFor({ state: 'detached' }); assert.equal(await dialog(page).count(), 1, 'Escape is for the box alone'); await use(button(page, 'Aim'));
+      if (by === 'touch') await page.getByText('The target').tap(); else await page.getByText('The target').click();
+      await until('the focus', () => box.evaluate((e) => e === document.activeElement)); await page.keyboard.type('too long'); await use(button(page, 'Add')); await box.waitFor({ state: 'detached' }); assert.equal(await dialog(page).count(), 1);
       if (by === 'touch') await page.touchscreen.tap(5, 5); else if (by === 'mouse') await page.mouse.click(5, 5); else await page.keyboard.press('Escape');
       await gone(page); await page.send(); await until('the message', () => r.cc.prompts().length); assert.match(r.cc.prompts()[0], /The target[^]*too long/);
     });

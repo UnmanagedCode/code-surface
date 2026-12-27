@@ -20,6 +20,16 @@ function named(e: Event): Named | null {
   return { host, at: at !== host && fold(words(at)) === fold(host.dataset.label!) ? host : at };
 }
 
+/** Closes the comment box. What was typed stays, unless there are no words; `cancel` puts back what was there before. */
+export function closeComment({ cancel = false } = {}) {
+  const { pointed, before } = getState();
+  if (!pointed) return;
+  const now = drafts.get('comments', pointed); // gone if it was sent, or removed in the list: then it stays gone
+  if (now && cancel && before) drafts.restore('comments', pointed, before);
+  else if (now && (cancel || !drafts.filled(now.text))) drafts.set('comments', pointed, null);
+  setState({ pointed: null, before: null });
+}
+
 /** Starts on the page; the result stops it. */
 export function watchTaps(): () => void {
   let outlined: Outlined | null = null; let tapped: Tapped | null = null; let over: EventTarget | null = null;
@@ -41,8 +51,9 @@ export function watchTaps(): () => void {
   /** Out of Point mode the outline is that of the open comment box. In a new version of the item, the element may be drawn as something else. */
   const settle = () => {
     const { point, pointed } = getState();
+    if (pointed && !drafts.get('comments', pointed)) { setState({ pointed: null, before: null }); return; } // sent, or removed in the list
     if (tapped?.at && keyOf(tapped.item) !== tapped.seen) tapped = { ...tapped, at: undefined };
-    if (!point) aim(pointed && drafts.get('comments', pointed) ? tapped : null);
+    if (!point) aim(pointed ? tapped : null);
   };
 
   // Point mode: the next tap names the element under it instead of using it. Some elements are used by the press already, such as a select.
@@ -53,10 +64,11 @@ export function watchTaps(): () => void {
     if (!n) return;
     const { ref, label } = n.host.dataset as { ref: string; label: string }; const name = itemOf(ref); const item = getState().items[name];
     const what = n.at === n.host ? {} : spotOf(n.at, ref, item?.data); const shown = item ?? { keys: {}, entries: {} };
-    const key = commentKey(ref, what, shown);
+    closeComment(); // a box that was still open keeps its words, and leaves no empty draft
+    const key = commentKey(ref, what, shown); const old = drafts.stored('comments', key);
     aim(n); tapped = { ...n, item: name, seen: keyOf(name) };
     if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...what, text: '' }, shown);
-    setState({ point: false, pointed: key });
+    setState({ point: false, pointed: key, before: old && drafts.filled(old.v.text) ? old : null });
   };
   // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.
   let pressed: Node | null = null; let taken = false;

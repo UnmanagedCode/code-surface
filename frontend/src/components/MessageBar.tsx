@@ -10,6 +10,12 @@ export const about = {
 export const fields = {};
 export const bare = true;
 
+const TAP = 'Tap what you want to comment on';
+/** 44 px for a finger, and the bar no higher. */
+const REACH = 'relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1';
+const ROUND = `size-9 rounded-full ${REACH}`;
+const ROUND_PILL = `min-w-9 gap-1 rounded-full px-2.5 shadow-none ${REACH} pointer-coarse:after:-inset-[5px]`; // its border counts too
+
 export default function MessageBar() {
   const finished = useSurface((s) => s.finished);
   const { text, setText, entries, gone } = useQueue();
@@ -17,6 +23,7 @@ export default function MessageBar() {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const others = entries.filter((e) => e.section !== 'text'); const listed = [...others, ...gone];
+  const count = others.length ? `${others.length} to send` : `${gone.length} not sent`;
   if (finished) return null;
   const submit = async () => {
     if (busy || !entries.length) return;
@@ -34,14 +41,20 @@ export default function MessageBar() {
           <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" aria-label={`Remove: ${line}`} onClick={e.remove}>Remove</button>
         </li>;
       })}</ul>}
-      <div className="flex flex-wrap items-end gap-2 md:flex-nowrap">
-        <Textarea rows={1} className="max-h-[30vh] min-h-9 min-w-0 basis-full bg-background md:order-1 md:flex-1 md:basis-auto" aria-label="Message to the conductor" placeholder="Message the conductor" value={text} onChange={(e) => setText(e.target.value)}
+      {point && text && <p className="px-3 text-sm text-muted-foreground" role="status">{TAP}</p>}
+      <div className={`flex items-end gap-1 rounded-3xl border bg-background p-1 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-ring pointer-coarse:gap-2 ${point ? 'border-primary' : ''}`}>
+        <Button type="button" variant="ghost" size="icon" className={`${ROUND} ${point ? 'bg-primary/15 text-primary hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/15' : 'text-muted-foreground'}`}
+          aria-label="Point" aria-pressed={point} title={point ? 'Stop pointing (Esc)' : 'Point at something to comment on it'} onClick={() => setPoint(!point)}>
+          <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></svg></Button>
+        <Textarea rows={1} className="max-h-[30vh] min-h-9 min-w-0 flex-1 resize-none border-0 bg-transparent px-1.5 py-1.5 leading-6 text-ellipsis shadow-none placeholder:overflow-hidden placeholder:text-sm placeholder:text-ellipsis placeholder:whitespace-nowrap focus-visible:ring-0 dark:bg-transparent"
+          aria-label="Message to the conductor" placeholder={point ? TAP : 'Message the conductor'} value={text} onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} />
-        <Button type="button" variant={point ? 'secondary' : 'outline'} aria-pressed={point} title="Tap anything to comment on it" onClick={() => setPoint(!point)}>
-          <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-          {point ? 'Tap something…' : 'Point'}</Button>
-        {listed.length > 0 && <Button type="button" variant="outline" className="md:order-2" aria-expanded={open} onClick={() => setOpen(!open)}>{others.length ? `${others.length} to send` : `${gone.length} not sent`}</Button>}
-        <Button type="button" className="ml-auto md:order-3 md:ml-0" disabled={!entries.length || busy} onClick={submit}>{busy ? 'Sending…' : 'Send'}</Button>
+        {listed.length > 0 && <Button type="button" variant="outline" className={`${ROUND_PILL} ${others.length ? 'border-transparent bg-secondary text-secondary-foreground dark:bg-secondary' : 'border-dashed border-muted-foreground'}`}
+          title={count} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {others.length || gone.length}<span className="sr-only md:not-sr-only">{others.length ? ' to send' : ' not sent'}</span></Button>}
+        <Button type="button" size="icon" className={`${ROUND} disabled:pointer-events-auto ${busy ? 'disabled:opacity-100' : ''}`} disabled={!entries.length || busy}
+          aria-label={busy ? 'Sending…' : 'Send'} aria-busy={busy} title={busy ? 'Sending…' : 'Send (Ctrl/⌘+Enter)'} onClick={submit}>
+          <svg aria-hidden viewBox="0 0 24 24" className={`size-5 ${busy ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={busy ? 'M21 12a9 9 0 1 1-6.219-8.56' : 'm5 12 7-7 7 7M12 19V5'} /></svg></Button>
       </div>
     </div>
   </footer></Dock>;

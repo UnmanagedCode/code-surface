@@ -111,6 +111,8 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   try {
     const { left = [] } = await post('submit', { ...sent, plan }) as { left?: { key: string }[] }; const out = new Set(left.map((d) => d.key));
     keep(out); drafts.clearSent({ ...sent, fields: sent.fields.filter((f) => !out.has(f.key)) });
+    const { pointed, before } = getState(); const open = sent.comments.find((c) => c.key === pointed);
+    if (open && before) setState({ before: drafts.leftOf('comments', before, open.rev, open.text) }); // a cancel restores no more than is left of it
     for (const e of goneNow()) if (has(told, e)) e.remove(); // the user could see that these are not sent
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
     return true;

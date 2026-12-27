@@ -202,7 +202,7 @@ export default () => <><p>in the page</p><Dock><div data-testid="low" className=
 export default ({ data }) => <table><tbody>{data.rows.map((r) => <Part as="tr" key={r.id} id={r.id} label={r.name}><td>{r.name}</td><td>{r.at}</td></Part>)}</tbody></table>;`;
     const r = await plain(t); await r.put({ services: { kind: 'services', data: { rows: [{ id: 'a', name: 'Billing', at: 'eu-west' }, { id: 'b', name: 'Search', at: 'us-east' }] } }, b: bar }, { components: { Services: Rows } });
     const page = await openPage(t, r, size); assert.equal(await page.locator('main tr').first().evaluate((e) => e.children.length), 2); assert.equal(await page.locator('main .comment-btn').count(), 0);
-    await press(page, 'Point'); await page.getByText('us-east').click(); await page.getByText('On “us-east” in Search').waitFor(); await page.getByLabel('Your comment', { exact: true }).fill('why there?'); await press(page, 'Done');
+    await press(page, 'Point'); await page.getByText('us-east').click(); await page.getByText('On “us-east” in Search').waitFor(); await page.getByLabel('Your comment', { exact: true }).fill('why there?'); await press(page, 'Add');
     await page.send(); await until('the comment', () => r.cc.prompts().length); assert.match(r.cc.prompts()[0], /"us-east" in Search \(services\/b\): why there\?/);
   });
 
@@ -210,7 +210,7 @@ export default ({ data }) => <table><tbody>{data.rows.map((r) => <Part as="tr" k
   test(`the Verdict of the instructions sends only the press, not a comment being written on it${at(size)}`, async (t) => {
     const r = await plain(t); await r.put({ v: { kind: 'verdict', title: 'Verdict', data: { question: 'Go on?' } }, b: bar }, { components: { Verdict: GUIDE_VERDICT } });
     const page = await openPage(t, r, size); await press(page, 'Point'); await page.locator('.item[data-ref=v] > div').click({ position: { x: 5, y: 5 } });
-    await page.getByLabel('Your comment', { exact: true }).fill('half a thou'); await press(page, 'Done'); await press(page, 'Yes');
+    await page.getByLabel('Your comment', { exact: true }).fill('half a thou'); await press(page, 'Add'); await press(page, 'Yes');
     await until('the answer', () => r.cc.prompts().length); await settle(); assert.deepEqual(r.cc.prompts(), ['"Go on?" (v): Yes']);
     await press(page, '1 to send'); assert.equal(await page.getByLabel(/^Edit: On/).inputValue(), 'half a thou');
   });
@@ -276,7 +276,7 @@ export default () => { const [on, set] = usePoint(); const { finished, dialog, t
     const r = await plain(t, { items: { a: text('point here') } }); await r.put({ o: { kind: 'own' } }, { components: { Own } });
     const page = await openPage(t, r, { ...size, wait: false }); const src = () => page.locator('iframe').getAttribute('src');
     await press(page, 'Start'); await press(page, 'Stop'); await press(page, 'Start'); await press(page, 'Worker'); // it is named, not used
-    await page.getByText('On “Worker”').waitFor(); assert.equal(await page.locator('iframe').count(), 0); await page.getByLabel('Your comment', { exact: true }).fill('why'); await press(page, 'Done');
+    await page.getByText('On “Worker”').waitFor(); assert.equal(await page.locator('iframe').count(), 0); await page.getByLabel('Your comment', { exact: true }).fill('why'); await press(page, 'Add');
     await press(page, 'Mine'); assert.match(await src(), /focus=sess1/); await page.getByText('Demo beside sess1').waitFor({ state: 'attached' }); await press(page, 'Close');
     await press(page, 'Worker'); assert.match(await src(), /focus=w1/); await press(page, 'Close');
     await press(page, 'Finish'); await page.getByText('Demo is done').waitFor(); assert.equal(r.view().finished, true);

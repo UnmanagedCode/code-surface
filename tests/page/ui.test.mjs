@@ -60,7 +60,7 @@ test('pointing at a select or a tab comments on it, and neither opens nor switch
     await page.getByRole('button', { name: 'Point' }).click(); await target.click();
     await page.getByLabel('Your comment', { exact: true }).fill('this one'); await page.getByText(`On “${quote}”`).waitFor();
     assert.equal(await page.getByRole('listbox').count(), 0); await page.getByText('On the first').waitFor();
-    await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
   }
 });
 

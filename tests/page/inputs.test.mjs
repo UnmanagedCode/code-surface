@@ -241,7 +241,7 @@ export default ({ title }) => <Card title={title}><Tabs defaultValue="b"><TabsLi
   });
   test('a comment made with Point on words', async (t) => {
     const r = await rig(t, { items: { x: { ...text('some words here'), needs_you: true } } }); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
-    await page.getByRole('button', { name: 'Point' }).click(); await page.getByText('some words here').click(); await page.getByLabel('Your comment', { exact: true }).fill('why?'); await page.getByRole('button', { name: 'Done' }).click();
+    await page.getByRole('button', { name: 'Point' }).click(); await page.getByText('some words here').click(); await page.getByLabel('Your comment', { exact: true }).fill('why?'); await page.getByRole('button', { name: 'Add', exact: true }).click();
     await until('it to wait no more', async () => await waits(page) === 0); await page.send(); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.view().needs, []);
   });
 });

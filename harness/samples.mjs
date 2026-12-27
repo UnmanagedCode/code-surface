@@ -82,5 +82,18 @@ export default function Deliveries({ data, title }) {
 }` },
 };
 export const order = ['top', 'now', 'options', 'store', 'plan', 'flow', 'load', 'risks', 'idea', 'bar'];
+/** Steps in steps, of which the line that opens one stands outside of its `Part`, and in one a line that opens the part: for the pictures of Point mode. */
+export const guide = {
+  items: { ...bars, guide: { kind: 'steps', title: 'How a turn goes', data: { steps: [
+    { id: 'draw', name: 'Draw', line: 'Take one card.', text: 'Always from the pile, never from the discards.', steps: [{ id: 'empty', name: 'If the deck is empty', line: 'Shuffle the discards.', text: 'They are the new deck.' }, { id: 'full', name: 'If your hand is full', line: 'Discard one first.', text: 'Seven cards is the most.' }] },
+    { id: 'play', name: 'Play', line: 'Put one card down.', text: 'Face up, so that everyone can see it.', more: 'Which cards may be put down' }] } } },
+  components: { Steps: `import { Card, Part } from '@surface/kit';
+export const about = { description: 'Steps in steps.', example: { steps: [{ id: 'a', name: 'Draw', line: 'Take one card.', text: 'From the pile.' }] } };
+export const check = (d) => (Array.isArray(d.steps) ? null : '"steps" must be a list.');
+const Step = ({ s }) => <li><button type="button" className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted">
+    <svg className="mt-0.5 size-5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 8l5 5 5-5" /></svg><span><b className="block">{s.name}</b><span className="block text-sm text-muted-foreground">{s.line}</span></span></button>
+  <Part id={s.id} label={s.name} className="ml-4 border-l-2 py-1 pl-4">{s.more && <div className="flex"><button type="button" className="flex flex-1 items-center justify-between rounded-md bg-muted px-2 py-1.5 text-left"><b>{s.more}</b><span>+</span></button></div>}<p>{s.text}</p>{s.steps && <ul className="mt-1 space-y-1">{s.steps.map((x) => <Step key={x.id} s={x} />)}</ul>}</Part></li>;
+export default ({ data, title }) => <Card title={title}><ul className="space-y-2">{data.steps.map((s) => <Step key={s.id} s={s} />)}</ul></Card>;` },
+};
 /** The component in the skill that fills the screen and sends a press at once. */
 export const VERDICT = /```tsx\n([^`]*function Verdict[^]*?)```/.exec(fs.readFileSync(new URL('../conventions/use-a-surface.md', import.meta.url), 'utf8'))[1];

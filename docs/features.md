@@ -11,7 +11,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | Type in the message box, then **Send** (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message | `message-bar` |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet | the question, table or field; a comment button is on every card |
 | Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor sends the item again or the value itself changes in the data | one that takes values, such as `form` |
-| **Point**, then tap anything | A comment on that element | `message-bar` |
+| **Point**, then tap anything | A comment on that element. A solid outline shows what the tap names, a dashed one the part that the comment goes to: under the mouse before you tap; on a phone once you have tapped, while the comment box is open. If the conductor updates the item meanwhile, the solid one goes. **Done** without words drops it. An icon, a picture or a shape in a drawing can be named too, and so can a button that is switched off | `message-bar` |
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways | `diagram` |
 | **N to send** | Lists the drafts, to edit or remove | `message-bar` |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them | `plan` |
@@ -29,7 +29,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | Mark | Means | Ends |
 |---|---|---|
 | **Waiting on you**: filled, with a frame. A part too low for the words has the frame only | A question to answer, a plan to decide, or something the conductor marked | When you have sent an answer, a decision, or for what the conductor marked anything about it. A comment on a question does not answer it |
-| **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting. It stands as long as what you entered shows, also when the conductor changed its subject meanwhile. If the conductor asked something since, that goes before it. What does not show, such as a comment made with **Point** on words in a part or a field in a closed dialog, is only in **N to send**; what it answers is not counted as waiting either | With the send |
+| **Not sent yet**: dashed | You entered something here that has not gone out. It is no longer counted as waiting. It stands as long as what you entered shows, also when the conductor changed its subject meanwhile. If the conductor asked something since, that goes before it. What does not show, such as a comment made with **Point** on something in a part or a field in a closed dialog, is only in **N to send**; what it answers is not counted as waiting either | With the send |
 | **New**, **Changed**: outlined, and a bar beside the paragraph, step, option, section or row | It is not as you last saw it in this browser. Several updates while you were away add up | The count goes down once you have had it on screen for a moment. The mark stays while you read, until that item is updated, you send something, or you leave the page |
 
 - On a table row, what waits has the frame alone.

@@ -81,6 +81,25 @@ test('an unsent score or weight says so in its own cell until it is sent', async
   await page.send(); await sent(r); await waiting(page); assert.deepEqual(await cells(page, 'Not sent'), []);
 });
 
+// Pins: a wide table has the names in its headers alone for the eye; Point still says which option and criterion a cell is of. They scroll with their cell.
+test('a wide table names option and criterion to Point, and no name widens or scrolls the page', async (t) => {
+  const r = await rig(t, { items: { x: scores({ criteria: Array.from({ length: 9 }, (_, i) => ({ id: `c${i}`, label: `Criterion ${i}` })), options: [{ id: 'sqlite', title: 'SQLite', scores: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`c${i}`, 4])) }, { id: 'files', title: 'JSON files' }] }) } }); const page = await openPage(t, r, { width: 1280 }); await at(page, 'SQLite, Criterion 0').waitFor();
+  const point = async (l, words) => { await page.getByRole('button', { name: 'Point', exact: true }).click(); await l.click({ position: { x: 3, y: 3 } }); await page.getByLabel('Your comment', { exact: true }).fill(words); await page.getByRole('button', { name: 'Done' }).click(); };
+  const row = page.locator('main tbody tr').first(); await point(row.locator('td').nth(0), 'total'); await point(row.locator('td').nth(1), 'cell'); await page.send(); await sent(r);
+  const [total, cell] = r.cc.prompts()[0].split('\n'); assert.match(total, /^On "SQLite 4 out of 5 Highest"|^On "SQLite 4 out of 5"/); assert.match(cell, /^On "Criterion 0 /);
+  const seen = await page.evaluate(() => { const m = document.querySelector('main'); const cells = [...document.querySelectorAll('main tbody td')]; return { wide: [document.documentElement, m].some((e) => e.scrollWidth > e.clientWidth), out: cells.filter((c) => [...c.children].some((s) => getComputedStyle(s).position === 'absolute' && s.offsetParent !== c)).length, big: cells.flatMap((c) => [...c.children]).filter((s) => getComputedStyle(s).position === 'absolute' && s.offsetWidth > 1).length }; });
+  assert.deepEqual(seen, { wide: false, out: 0, big: 0 });
+});
+
+// Pins: a link in the name of an option is one stop for Tab, in a wide table and a narrow one, and Point still has its words.
+test('a link in an option title is reached once by Tab', async (t) => {
+  const r = await rig(t, { items: { x: scores({ options: [{ ...OPTIONS[0], title: '[SQLite](https://example.com)' }] }) } });
+  for (const width of [1280, 390]) {
+    const page = await openPage(t, r, { width }); await page.locator('main select').first().waitFor(); const stops = await page.locator('main tbody').evaluate((e) => [...e.querySelectorAll('a')].filter((a) => { a.focus(); return document.activeElement === a; }).length); assert.equal(stops, 1, `${width} px`);
+    assert.match(await page.locator('main tbody td').first().innerText(), /^SQLite/);
+  }
+});
+
 test('finished, no cell shows an unsent score or says that it is not sent', async (t) => {
   const { page } = await open(t); const was = await at(page, 'SQLite, Speed').inputValue(); await at(page, 'SQLite, Speed').selectOption(was === '1' ? '2' : '1'); assert.deepEqual(await cells(page, 'Not sent'), ['SQLite, Speed']);
   await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual([await at(page, 'SQLite, Speed').inputValue(), await cells(page, 'Not sent')], [was, []]);

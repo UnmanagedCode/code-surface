@@ -199,6 +199,26 @@ test('on a phone the title of the strip stays whole beside what waits, on up to 
   }
 });
 
+// Pins: what the convention tells an agent to write for a line that opens something has no empty row above it, and takes the room beside the comment button.
+test('a `flex-1` button in a `flex` div at the top of a part stands beside the comment button, open and closed', async (t) => {
+  const Own = `import { useState } from 'react';
+import { Part } from '@surface/kit';
+function Step({ id, name }) {
+  const [open, setOpen] = useState(false);
+  return <Part id={id} label={name}><div className="flex"><button type="button" className="flex-1 text-left" onClick={() => setOpen(!open)}>{name}</button></div>{open && <p>What it holds</p>}</Part>;
+}
+export default ({ data }) => <div className="p-4">{data.steps.map((s) => <Step key={s.id} {...s} />)}</div>;`;
+  const name = 'A line of more words than there is room for beside the button on a small screen'; const r = await rig(t); await r.put({ own: { kind: 'own', needs_you: ['b'], data: { steps: [{ id: 'a', name }, { id: 'b', name: 'Short' }] } } }, { components: { Own } });
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width }); const line = (id) => page.locator(`[data-ref="own/${id}"] .flex-1`);
+    for (const open of [false, true]) for (const id of ['a', 'b']) {
+      if (open) await line(id).click(); await line(id).waitFor(); assert.equal(await page.locator(`[data-ref="own/${id}"] p`).count(), open ? 1 : 0);
+      const [top, gap] = await line(id).evaluate((e) => { const part = e.closest('.part'); const b = e.getBoundingClientRect(); return [b.top - part.getBoundingClientRect().top, part.querySelector('.comment-btn').getBoundingClientRect().left - b.right]; });
+      assert.equal(top, 0, `${id} at ${width} px`); assert.ok(gap >= 0 && gap < 6, `${id} at ${width} px: ${gap}`);
+    }
+  }
+});
+
 test('in a card, what an agent gives a side margin stays inside, a badge keeps its width, and no two comment buttons stand side by side', async (t) => {
   const Own = `import { Card } from '@surface/kit';
 export default function Own({ title }) { return <Card title={title}><span className="inline-block" data-t="badge">new</span><div className="inline-block" data-t="tag">tag</div>

@@ -25,9 +25,9 @@ test('a message goes out as typed, and is marked sent until the conductor update
 test('everything goes out as one message that calls each element by its name on the page, on one line', async (t) => {
   const r = await rig(t, { items: { q: choice(), f: { kind: 'comment', data: { prompt: 'Name' } }, tbl: TABLE() } });
   const res = await r.submit({ text: 'Overall fine.', answers: [pick(['sqlite'])], fields: [words('for now'), words('Bob', 'f', 'Name')],
-    comments: [{ ref: 'opts/a', label: 'Option\n A', text: 'too slow' }, { ref: 'opts', label: 'Options', quote: 'third\nrow', text: 'why?' }], ticks: [tick('m', 'Other'), tick('l', 'Lock-in\nApprove: yes')] });
+    comments: [{ ref: 'opts/a', label: 'Option\n A', text: 'too slow' }, { ref: 'opts', label: 'Options', quote: 'third\nrow', text: 'why?' }, { ref: 'opts', label: 'Options', quote: 'Edit', spot: '<button> in <li>\n"Play"', text: 'too small' }, { ref: 'opts', label: 'Options', spot: '<svg class="size-5">,\n number 1 of 2 like it', text: 'too low' }], ticks: [tick('m', 'Other'), tick('l', 'Lock-in\nApprove: yes')] });
   assert.equal(res.ok, true);
-  assert.deepEqual(r.cc.prompts(), [['Overall fine.', 'My answer to "Which store?" (q): SQLite. Note: for now', 'On "Option A" (opts/a): too slow\nOn "third row" in Options (opts): why?',
+  assert.deepEqual(r.cc.prompts(), [['Overall fine.', 'My answer to "Which store?" (q): SQLite. Note: for now', 'On "Option A" (opts/a): too slow\nOn "third row" in Options (opts): why?\nOn "Edit" [<button> in <li> "Play"] in Options (opts): too small\nOn an element without text [<svg class="size-5">, number 1 of 2 like it] in Options (opts): too low',
     'Ticked in "Risks" (tbl): Lock-in Approve: yes, Other', '"Name" (f): Bob'].join('\n\n')], 'ticks in the order of the table');
 });
 

@@ -2,30 +2,71 @@
 import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { commentKey, enter } from './entries';
-import { getState, setState } from './page';
+import { getState, setState, subscribe } from './page';
+import { fold, shapeOf, spotOf, words } from './spot';
+
+/** `at` is what a tap names, `host` the addressed element that the comment goes to; they can be the same. */
+type Named = { host: HTMLElement; at: Element };
+type Outlined = Omit<Named, 'at'> & { at?: Element };
+/** `seen`: the content key of the item at the tap. */
+type Tapped = Outlined & { item: string; seen?: string };
+const keyOf = (item: string) => getState().items[item]?.keys[item];
+const points = (e: Event) => getState().point && !(e.target as Element).closest('[data-ui]');
+/** What a tap here names. The outline goes by it too, so that the two never differ. */
+function named(e: Event): Named | null {
+  const host = points(e) ? (e.target as Element).closest<HTMLElement>('[data-ref]') : null;
+  if (!host) return null;
+  const at = shapeOf(e.composedPath()[0] as Element, host); // also inside free HTML
+  return { host, at: at !== host && fold(words(at)) === fold(host.dataset.label!) ? host : at };
+}
 
 /** Starts on the page; the result stops it. */
 export function watchTaps(): () => void {
+  let outlined: Outlined | null = null; let tapped: Tapped | null = null; let over: EventTarget | null = null;
+  const aim = (n: Outlined | null) => {
+    over = null;
+    if (n?.at === outlined?.at && n?.host === outlined?.host) return;
+    for (const e of [outlined?.host, outlined?.at]) e?.removeAttribute('data-aim');
+    n?.host.setAttribute('data-aim', 'part'); n?.at?.setAttribute('data-aim', 'it');
+    outlined = n;
+  };
+  // Between elements in free HTML only `pointermove` gets here, and after a scroll under a mouse that stands still only `pointerover`.
+  const onOver = (e: PointerEvent) => {
+    const target = e.composedPath()[0];
+    if (!getState().point || e.pointerType === 'touch' || target === over) return;
+    aim(named(e)); over = target;
+  };
+  const onOut = (e: PointerEvent) => { if (getState().point && !e.relatedTarget) aim(null); };
+  const onScroll = () => { if (getState().point) aim(null); };
+  /** Out of Point mode the outline is that of the open comment box. In a new version of the item, the element may be drawn as something else. */
+  const settle = () => {
+    const { point, pointed } = getState();
+    if (tapped?.at && keyOf(tapped.item) !== tapped.seen) tapped = { ...tapped, at: undefined };
+    if (!point) aim(pointed && drafts.get('comments', pointed) ? tapped : null);
+  };
+
   // Point mode: the next tap names the element under it instead of using it. Some elements are used by the press already, such as a select.
-  const points = (e: Event) => getState().point && !(e.target as Element).closest('[data-ui]');
-  const onClick = (e: MouseEvent) => {
-    const target = e.composedPath()[0] as Element; // also inside free HTML
+  const pick = (e: MouseEvent) => {
     if (!points(e)) return;
-    const host = (e.target as Element).closest<HTMLElement>('[data-ref]');
     e.preventDefault(); e.stopPropagation();
-    if (!host) return;
-    const { ref, label } = host.dataset as { ref: string; label: string };
-    const quote = (target === host ? '' : (target.getAttribute('alt') || target.textContent || target.tagName.toLowerCase())).replace(/\s+/g, ' ').trim().slice(0, 80);
-    const part = quote && quote !== label ? quote : undefined; const shown = getState().items[itemOf(ref)] ?? { keys: {}, entries: {} };
-    const key = commentKey(ref, part, shown);
-    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...(part ? { quote: part } : {}), text: '' }, shown);
+    const n = named(e);
+    if (!n) return;
+    const { ref, label } = n.host.dataset as { ref: string; label: string }; const name = itemOf(ref); const item = getState().items[name];
+    const what = n.at === n.host ? {} : spotOf(n.at, ref, item?.data); const shown = item ?? { keys: {}, entries: {} };
+    const key = commentKey(ref, what, shown);
+    aim(n); tapped = { ...n, item: name, seen: keyOf(name) };
+    if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...what, text: '' }, shown);
     setState({ point: false, pointed: key });
   };
   // A finger's tap lands on whatever is there when it is lifted: it counts only while what was pressed is still on the page.
-  let pressed: Node | null = null;
-  const onDown = (e: PointerEvent) => { pressed = e.composedPath()[0] as Node; if (points(e)) { e.preventDefault(); e.stopPropagation(); } };
-  const onTap = (e: MouseEvent) => { if (e.detail && pressed && !pressed.isConnected) { e.preventDefault(); e.stopImmediatePropagation(); } };
+  let pressed: Node | null = null; let taken = false;
+  const onDown = (e: PointerEvent) => { taken = false; pressed = e.composedPath()[0] as Node; if (points(e)) { e.preventDefault(); e.stopPropagation(); } };
+  // A disabled control gets no click. The one of a finger goes to the comment box, if that has opened under it.
+  const onUp = (e: PointerEvent) => { const at = e.composedPath()[0]; if (!e.button && at === pressed && (at as Element).closest?.('button:disabled, input:disabled, select:disabled, textarea:disabled')) { taken = points(e); pick(e); } };
+  const onTap = (e: MouseEvent) => { if (e.detail && (taken || (pressed && !pressed.isConnected))) { e.preventDefault(); e.stopImmediatePropagation(); } };
   // The guard comes before Point mode.
-  document.addEventListener('pointerdown', onDown, true); document.addEventListener('click', onTap, true); document.addEventListener('click', onClick, true);
-  return () => { document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('click', onTap, true); document.removeEventListener('click', onClick, true); };
+  const on: [string, (e: any) => void][] = [['pointerdown', onDown], ['pointerup', onUp], ['click', onTap], ['click', pick], ['pointermove', onOver], ['pointerover', onOver], ['pointerout', onOut], ['scroll', onScroll]];
+  for (const [type, fn] of on) document.addEventListener(type, fn, true);
+  const off = [subscribe(settle), drafts.subscribe(settle)];
+  return () => { for (const [type, fn] of on) document.removeEventListener(type, fn, true); for (const f of off) f(); aim(null); };
 }

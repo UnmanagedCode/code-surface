@@ -4,16 +4,15 @@ import type { Entry } from './drafts';
 
 export type Keys = Record<string, string>;
 export type ItemState = {
+  /** One that waits may have none yet. */
   kind: string; title?: string; data: Record<string, any>;
   /** Address → content key, for the item, its parts and its tables' rows. */
   keys: Keys;
   /** The same, and for every other entry with an id in its data; at `<address>/`, for the own content of one that holds others. */
   entries: Keys;
   components: Record<string, string>;
-  /** A file it names is not there yet. */
-  waiting?: string;
-  /** Because there is no such file. */
-  absent?: boolean;
+  /** Why it has nothing to show yet: a file is to be written, or the conductor is to send it. */
+  waiting?: 'file' | 'content';
   /** Files read from another machine. */
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
@@ -26,8 +25,12 @@ export type ServerState = {
   plans: Record<string, PlanState>; proposals: Proposal[];
   finished: boolean; problem: string | null; css: string | null;
   sent: { at: number } | null; notice: { message: string } | null;
-  /** Item → when the conductor sent it. */
+  /** When the conductor last sent anything. */
+  at: number;
+  /** Address → when the conductor last sent what is there, for the items and the entries in them; read with `keyAt`. */
   sentAt: Record<string, number>;
+  /** Address of a mark of the conductor → when it asked. */
+  askedAt: Record<string, number>;
   /** The addresses of what waits on the user. */
   needs: string[];
 };
@@ -70,7 +73,7 @@ export type PageState = ServerState & {
   statuses: { id: string; docked: boolean }[];
 };
 
-export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null, sentAt: {}, needs: [],
+export const EMPTY: PageState = { build: '', name: '', title: '', session: null, order: [], items: {}, answered: {}, plans: {}, proposals: [], finished: false, problem: null, css: null, sent: null, notice: null, at: 0, sentAt: {}, askedAt: {}, needs: [],
   online: true, point: false, pointed: null, before: null, dialog: null, refusals: [], statuses: [] };
 let state: PageState = EMPTY;
 const listeners = new Set<() => void>();

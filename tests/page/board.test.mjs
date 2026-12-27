@@ -2,7 +2,7 @@
 // lane's label, and whoever moved a card, or was in it when it moved, is still on it.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { until } from '../rig.mjs';
+import { sent, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const LANES = [{ id: 'todo', label: 'To do' }, { id: 'busy', label: 'Busy' }, { id: 'done', label: 'Done' }];
@@ -15,7 +15,7 @@ const standing = (page) => page.locator('main [role=group]').evaluateAll((l) => 
 const START = { 'To do': ['Fix the login', 'Export'], Busy: ['Search'], Done: [] };
 const stands = (page, want) => until(JSON.stringify(want), async () => JSON.stringify(await standing(page)) === JSON.stringify(want));
 const focused = (page, title) => until(`the focus on the lane of ${title}`, () => lane(page, title).evaluate((e) => e === document.activeElement));
-const sent = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
+const arrived = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
 const queued = (page, n) => (n ? page.getByRole('button', { name: `${n} to send`, exact: true }).waitFor() : page.getByRole('button', { name: /to send$/ }).waitFor({ state: 'detached' }));
 const open = async (t, item = board(), more) => { const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, more); await page.locator('main h4').first().waitFor(); return { r, page }; };
 
@@ -27,7 +27,7 @@ test('by keyboard: a moved card goes to the end of its lane and keeps the focus;
   await lane(page, 'Search').focus(); await page.keyboard.press('d'); await focused(page, 'Search');
   const moved = { 'To do': ['Export'], Busy: ['Fix the login'], Done: ['Search'] }; await stands(page, moved);
   assert.equal(await page.locator('main li').getByText('Not sent yet').count(), 2);
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Fix the login" (x/login): Busy\n"Search" (x/search): Done');
+  await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Fix the login" (x/login): Busy\n"Search" (x/search): Done');
   await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0); await stands(page, moved);
   await page.reload(); await page.locator('main h4').first().waitFor(); await stands(page, moved);
   const other = await openPage(t, r, { context: page.context() }); await stands(other, moved);
@@ -44,8 +44,8 @@ test('a move put back while its send is on its way is queued and goes out next',
   const { r, page } = await open(t); await lane(page, 'Export').selectOption('Done');
   let reply; r.cc.hooks.prompt = () => new Promise((done) => { reply = done; });
   await page.send(); await until('the send to be on its way', () => reply);
-  await lane(page, 'Export').selectOption('To do'); r.cc.hooks.prompt = null; reply(); await sent(r); await queued(page, 1);
-  await stands(page, START); await page.send(); await sent(r, 2); assert.equal(r.cc.prompts()[1], '"Export" (x/export): To do');
+  await lane(page, 'Export').selectOption('To do'); r.cc.hooks.prompt = null; reply(); await arrived(r); await queued(page, 1);
+  await stands(page, START); await page.send(); await arrived(r, 2); assert.equal(r.cc.prompts()[1], '"Export" (x/export): To do');
 });
 
 test('text in an open comment can be selected with the mouse: that drags no card', async (t) => {
@@ -59,7 +59,7 @@ test('by touch: a tap on the list and a lane picked from it go out', async (t) =
   const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
   const { r, page } = await open(t, board(), { context });
   await lane(page, 'Export').tap(); await lane(page, 'Export').selectOption('Busy'); await focused(page, 'Export');
-  await page.getByRole('button', { name: 'Send', exact: true }).tap(); await sent(r); assert.equal(r.cc.prompts()[0], '"Export" (x/export): Busy');
+  await page.getByRole('button', { name: 'Send', exact: true }).tap(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Export" (x/export): Busy');
 });
 
 test('with the mouse a card is dragged onto a lane and keeps the focus; dropped on its own lane it is not moved', async (t) => {
@@ -68,7 +68,7 @@ test('with the mouse a card is dragged onto a lane and keeps the focus; dropped 
   await drag('Export', 'To do'); await queued(page, 0);
   await drag('Export', 'Done'); await stands(page, { 'To do': ['Fix the login'], Busy: ['Search'], Done: ['Export'] }); await focused(page, 'Export');
   await drag('Search', 'Done'); await focused(page, 'Search');
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], '"Export" (x/export): Done\n"Search" (x/search): Done');
+  await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Export" (x/export): Done\n"Search" (x/search): Done');
 });
 
 test('a card that the conductor moves keeps the focus and the words of an open comment', async (t) => {
@@ -83,7 +83,7 @@ test('a queued move stays in its lane, with the focus, when the conductor change
   const { r, page } = await open(t); await lane(page, 'Export').selectOption('Done'); await lane(page, 'Export').focus();
   await r.put({ x: board({ search: { text: 'Slow.' } }) }); await page.getByText('Slow.').waitFor();
   await stands(page, { 'To do': ['Fix the login'], Busy: ['Search'], Done: ['Export'] }); await focused(page, 'Export'); await queued(page, 1);
-  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /^"Export" \(x\/export\).*: Done$/);
+  await page.send(); await arrived(r); assert.match(r.cc.prompts()[0], /^"Export" \(x\/export\).*: Done$/);
 });
 
 test('after a comment is removed, a redraw neither takes the focus nor scrolls, also when that card moves', async (t) => {
@@ -115,7 +115,7 @@ test('a label with extra white space is the lane it names', async (t) => {
   const chosen = (title) => lane(page, title).evaluate((e) => e.selectedIndex);
   assert.equal(await chosen('Search'), 1);
   for (const i of [2, 3, 1]) { await lane(page, 'Export').selectOption({ index: i }); await until(`lane ${i}`, async () => (await page.locator('main [role=group]').nth(i).locator('[data-card=export]').count()) === 1); assert.equal(await chosen('Export'), i); }
-  await page.send(); await sent(r); assert.match(r.cc.prompts()[0], /In\s+review$/);
+  await page.send(); await arrived(r); assert.match(r.cc.prompts()[0], /In\s+review$/);
 });
 
 test('a drag that an update cut short moves no card later, when text is dropped on a lane', async (t) => {
@@ -137,7 +137,7 @@ test('a move to a lane that is gone is none: the card is back, the page says so,
 });
 
 describe('what was sent ends', { concurrency: 4 }, () => {
-  const begin = async (t, items) => { const r = await rig(t); await r.put(items(r)); const page = await openPage(t, r); await lane(page, 'Export').selectOption('Done'); await page.send(); await sent(r); await page.getByText('Waiting for the next update').waitFor(); return { r, page, shows: (v) => until(v, async () => await lane(page, 'Export').inputValue() === v) }; };
+  const begin = async (t, items) => { const r = await rig(t); await r.put(items(r)); const page = await openPage(t, r); await lane(page, 'Export').selectOption('Done'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); return { r, page, shows: (v) => until(v, async () => await lane(page, 'Export').inputValue() === v) }; };
   test('with an update that puts the card elsewhere', async (t) => {
     const { r, shows } = await begin(t, () => ({ x: board() })); await r.put({ x: board({ export: { lane: 'busy' } }) }); await shows('Busy');
   });
@@ -153,13 +153,13 @@ describe('what was sent ends', { concurrency: 4 }, () => {
 test('a comment on a card goes out under its title; only the card that changed is marked', async (t) => {
   const { r, page } = await open(t);
   await page.getByRole('button', { name: 'Comment on Search' }).click(); await page.getByLabel('Your comment on Search').fill('how fast?');
-  await page.send(); await sent(r); assert.equal(r.cc.prompts()[0], 'On "Search" (x/search): how fast?');
+  await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], 'On "Search" (x/search): how fast?');
   await r.put({ x: board({ export: { lane: 'done' } }) }); await stands(page, { 'To do': ['Fix the login'], Busy: ['Search'], Done: ['Export'] });
   assert.deepEqual(await page.locator('main li[data-mark]').evaluateAll((l) => l.map((x) => x.dataset.ref)), ['x/export']);
 });
 
 test('what it cannot place is refused, with the card or lane and what to send instead', async (t) => {
-  const r = await rig(t); const why = async (lanes, cards) => (await r.tool('update_surface', { items: { x: board({}, lanes, cards) } })).error ?? '';
+  const r = await rig(t); const why = async (lanes, cards) => (await r.tool('update_surface', sent({ x: board({}, lanes, cards) }))).error ?? '';
   assert.match(await why(LANES, [{ id: 'a', title: 'A', lane: 'To do' }]), /card "a" has the "lane" "To do"\. Give it the "id" of a lane: "todo", "busy", "done"/);
   assert.match(await why(LANES, [{ id: 'a', title: 'A' }]), /"lane" missing\. Give it the "id"/);
   assert.match(await why([], [{ id: 'a', title: 'A', lane: 'x' }]), /there are none, so add one to "lanes"/);

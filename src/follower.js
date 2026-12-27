@@ -1,64 +1,65 @@
-// Follows the files of the surfaces in use, and lets a page have changed content once it draws.
+// Follows the files that fill the contexts of the surfaces in use, and takes in changed content once what shows it draws.
 import { background } from './background.js';
-import { toBuild } from './workshop/index.js';
+import { at, lies } from './context.js';
+import { refId } from './files.js';
+import { itemOf } from '../shared/names.js';
 
-/** A file is written in more than one go: what cannot be read is a problem only when it stays so this long. */
-const SETTLE_MS = 1000;
+/** A file is written in more than one go: what cannot be used is a problem only when it stays so this long. Just under one poll, so that the second look which finds the same content tells it. */
+const SETTLE_MS = 900;
 
-export function createFollower({ store, files, updates, workshop, surfaces, pages, pollMs = 400, now = Date.now }) {
-  const bad = new Map(); // "surface/item" → {key, since, told}
+export function createFollower({ store, files, updates, surfaces, pages, pollMs = 1000, now = Date.now }) {
+  const bad = new Map(); // "surface path" → {hash, since, told, revision, problems}
+  const said = new Map(); // surface → the files on other systems, as the pages know them
   const busy = new Set();
   let timer = null;
 
-  /** Takes in a kind that a file names and the surface does not have yet, as an update would, but not as sent by the conductor. Null: the item is another one by now. */
-  const fetchKind = (s, name, r) => surfaces.locked(s, async () => {
-    if (store.record(s, name) !== r) return null;
-    try { await updates.apply(s, { items: { [name]: r.item } }, { at: r.at }); return []; } catch (e) { if (!e.details?.problems) throw e; return e.details.problems; }
-  });
-
+  /** The contents that a problem comes from: at its path, or shown by the item that it is about; all of them when it names neither. */
+  function causes(s, problems, contents) {
+    const made = store.made(s);
+    const out = contents.filter(({ path }) => problems.some((p) => p.at === path || made.get(itemOf(p.at))?.binds.some((b) => lies(b, path) || lies(path, b))));
+    return out.length ? out : contents;
+  }
+  /** Takes in changed contents, together: files may belong together. Those that stand in the way are left out, and the rest is tried again. */
+  async function takeIn(s, contents) {
+    let left = contents; const out = [];
+    while (left.length) {
+      const { problems, broken } = await updates.fill(s, left);
+      if (!problems.length) { if (broken.length) surfaces.tell(s, broken); surfaces.changed(s); break; }
+      const wrong = causes(s, problems, left); left = left.filter((c) => !wrong.includes(c));
+      out.push(...wrong.map((c) => ({ ...c, problems: problems.filter((p) => causes(s, [p], [c, ...left]).includes(c)) })));
+    }
+    return out;
+  }
   async function check(s, { force = false } = {}) {
-    if (busy.has(s)) return;
+    if (busy.has(s) || (surfaces.finished(s) && !force)) return;
     busy.add(s);
     try {
-      const open = pages.isOpen(s);
-      for (const [name, r] of [...store.records(s)]) {
-        const refs = files.refsOf(r.item);
-        if (!refs.length) continue;
-        const once = files.live(s, name, r.item).key === 'unread';
-        // A finished surface reads its files once.
-        if (surfaces.finished(s) && !once && !force) continue;
-        await Promise.all(refs.map(({ ref }) => files.refresh(ref, { force: force || (once && open), remote: open })));
-        const next = files.peek(s, name, r.item); const old = files.live(s, name, r.item);
-        const id = `${s}/${name}`;
-        const show = () => { files.adopt(s, name, r.item, next); surfaces.changed(s); };
-        if (next.key === old.key) {
-          if (JSON.stringify(next.sources) !== JSON.stringify(old.sources)) files.adopt(s, name, r.item, { ...old, sources: next.sources });
-          surfaces.changed(s); continue;
+      const open = pages.isOpen(s); const named = Object.values(store.meta(s).sources);
+      await Promise.all(named.map(({ file }) => files.refresh(file, { force, remote: open })));
+      const status = JSON.stringify(named.map(({ file }) => files.status(file)));
+      if (said.get(s) !== status) { said.set(s, status); surfaces.changed(s); }
+      const nameOf = (path) => `${s} ${path}`;
+      /** Those that hold something else than the context, by what is stored now. */
+      const changed = () => Object.entries(store.meta(s).sources).map(([path, source]) => ({ path, id: refId(source.file), stored: source.hash, ...files.content(s, source.file) })).filter((c) => c.hash && c.hash !== c.stored && !c.missing);
+      const isKnown = (c) => { const b = bad.get(nameOf(c.path)); return b?.hash === c.hash && b.revision === store.revision(s); };
+      if (changed().some((c) => !isKnown(c))) await surfaces.locked(s, async () => {
+        const all = changed(); // the conductor may have changed the sources meanwhile
+        const unread = all.filter((c) => c.problem).map((c) => ({ ...c, problems: [{ at: c.path, message: c.problem }] }));
+        for (const { path, hash, problems } of [...unread, ...await takeIn(s, all.filter((c) => !c.problem))]) {
+          const b = bad.get(nameOf(path));
+          bad.set(nameOf(path), { ...(b?.hash === hash ? b : { hash, since: now(), told: false }), problems });
         }
-        let problems = next.problems.map((message) => ({ at: name, message }));
-        let versions = r.components;
-        if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key && updates.lacks(s, next.item)) {
-          problems = await fetchKind(s, name, r);
-          if (!problems) continue;
-          if (!problems.length) { bad.delete(id); surfaces.changed(s); continue; }
-        } else if (!problems.length && !next.waiting && bad.get(id)?.key !== next.key) {
-          const { components } = store.meta(s);
-          versions = updates.versionsOf(next.item, components, (n) => store.componentSource(s, n, components[n]));
-          const build = toBuild(versions, (n, v) => store.componentSource(s, n, v));
-          ({ problems } = await workshop.tryOut({ components: build, known: Object.keys(components), items: [{ address: name, spec: next.item, versions, lenient: next.whole }] }));
-        } else if (bad.get(id)?.key === next.key && !problems.length) ({ problems } = bad.get(id));
-        if (store.record(s, name) !== r) continue; // the conductor changed it meanwhile
-        if (!problems.length) {
-          // A file that vanished leaves what was last read.
-          if (next.waiting && old.key !== 'unread' && !old.waiting) continue;
-          bad.delete(id);
-          if (JSON.stringify(versions) !== JSON.stringify(r.components)) { store.putRecord(s, name, { ...r, components: versions }); const broken = await updates.prepare(s); if (broken.length) surfaces.tell(s, broken); }
-          show();
-          continue;
+        for (const c of all) if (bad.has(nameOf(c.path))) bad.get(nameOf(c.path)).revision = store.revision(s);
+      });
+      const still = new Map(changed().map((c) => [nameOf(c.path), c.hash]));
+      for (const [name, b] of bad) {
+        if (!name.startsWith(nameOf(''))) continue;
+        if (still.get(name) !== b.hash) bad.delete(name);
+        else if (!b.told && now() - b.since >= SETTLE_MS) {
+          b.told = true;
+          const kept = at(store.meta(s).context, name.slice(nameOf('').length).split('/')) !== undefined;
+          surfaces.tell(s, b.problems.map((p) => ({ ...p, message: `${p.message.replace(/[^.!?]$/, '$&.')} It comes from a file that changed; ${kept ? 'the page keeps the last content that worked' : 'the page goes on waiting for it'}.` })));
         }
-        const b = bad.get(id)?.key === next.key ? bad.get(id) : { key: next.key, since: now(), told: false, problems };
-        bad.set(id, b);
-        if (!b.told && now() - b.since >= SETTLE_MS) { b.told = true; surfaces.tell(s, problems.map((p) => ({ ...p, message: `${p.message} It comes from a file that changed; the page keeps the last content that worked.` }))); }
       }
     } finally { busy.delete(s); }
   }

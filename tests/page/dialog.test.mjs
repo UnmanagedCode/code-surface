@@ -2,7 +2,7 @@
 // what became of a press in it. What it holds is part of the item: its comments, marks and drafts work as on the page.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { until } from '../rig.mjs';
+import { sent, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const ALL = 'Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger';
@@ -225,8 +225,8 @@ export default () => <Dialog><DialogTrigger>Open</DialogTrigger><DialogContent><
 
 test('another side, one that does not cover the page, and a kind "dialog" are refused, also while it is closed', async (t) => {
   const { r } = await start(t); const own = (tag, content = '') => ({ components: { Own: `${IMPORTS}\nexport default () => <Dialog ${tag}><DialogTrigger>Open</DialogTrigger><DialogContent ${content}><DialogTitle>T</DialogTitle></DialogContent></Dialog>;` } });
-  for (const [more, says] of [[own('', 'side="left"'), /no side "left".*Give "right"/], [own('modal={false}'), /leave out "modal".*<Dock>/]]) assert.match((await r.tool('update_surface', { surface: 'demo', items: { o: { kind: 'own' } }, ...more })).error, says);
-  assert.match((await r.tool('update_surface', { surface: 'demo', items: { o: { kind: 'dialog' } } })).error, /"dialog" has no component as its default export.*Import the parts it exports from '@surface\/components\/Dialog' in a component of your own/);
+  for (const [more, says] of [[own('', 'side="left"'), /no side "left".*Give "right"/], [own('modal={false}'), /leave out "modal".*<Dock>/]]) assert.match((await r.tool('update_surface', { surface: 'demo', ...sent({ o: { kind: 'own' } }), ...more })).error, says);
+  assert.match((await r.tool('update_surface', { surface: 'demo', ...sent({ o: { kind: 'dialog' } }) })).error, /"dialog" has no component as its default export.*Import the parts it exports from '@surface\/components\/Dialog' in a component of your own/);
   assert.deepEqual((await r.put({ o: { kind: 'own' } }, own('defaultOpen'))).problems, [], 'one that is open from the start is tried out');
 });
 

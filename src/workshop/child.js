@@ -77,7 +77,7 @@ async function tryOut(id, { components, known, items, skip }) {
   for (const { address, spec, versions, lenient } of items) {
     if (Object.keys(versions).some((n) => failed.has(n))) continue; // that component's own problem says it
     const drawn = await bare(() => trial.draw(spec, address, versions, starting, skip, lenient));
-    for (const p of drawn) problems.push({ at: p.at, ...explain(p, sources) });
+    for (const p of drawn) problems.push({ at: p.at, ...explain(p, sources), ...(p.takes ? { takes: p.takes } : {}) });
   }
   return { problems, abouts };
 }

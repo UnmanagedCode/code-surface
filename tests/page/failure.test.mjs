@@ -2,7 +2,7 @@
 // conductor hears of it, with the place in the source. What the workshop refuses never replaces what works.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { settle, text, until } from '../rig.mjs';
+import { sent, settle, text, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const NOTICE = "This part doesn't work right now. The conductor has been told.";
@@ -81,8 +81,8 @@ test('a component is styled by its own classes beside the shipped ones, one that
 
 test('data from a file follows the file; content that does not draw leaves what was there', async (t) => {
   const r = await rig(t); const page = await openPage(t, r);
-  const { file } = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
-  await r.put({ r: { kind: 'rows', files: { rows: file } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
+  const rows = r.file('rows.json', '[{"n":"one"}]'); const write = (n) => r.file('rows.json', JSON.stringify([{ n }]));
+  await r.put({ r: { kind: 'rows', data: { rows } } }, { components: { Rows: 'export default ({ data }) => <p>rows: {data.rows.map((x) => x.n.toUpperCase()).join()}</p>;' } });
   await page.getByText('rows: ONE').waitFor();
   write(5); await until('the bad content to be told', async () => (await r.quiet()).problems.length); assert.ok(await page.getByText('rows: ONE').isVisible());
   write('two'); await page.getByText('rows: TWO').waitFor();
@@ -111,7 +111,7 @@ test('the conductor is told of a part that fails also when the plugin could not 
 
 test('a Refresh that fails says so', async (t) => {
   const r = await rig(t); r.cc.hooks.http = (req) => (/\/location$/.test(req.url) ? { body: { system: 'box', path: '/x' } } : req.url === '/api/exec' ? { body: { exitCode: 0, stdout: Buffer.from('1 5\nhello').toString('base64') } } : null);
-  await r.put({ n: { kind: 'text', files: { text: { project: 'far', path: 'n.md' } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
+  await r.put({ n: { kind: 'text', data: { text: { file: { project: 'far', path: 'n.md' } } } } }); const page = await openPage(t, r); await page.getByText('hello').waitFor();
   await page.route('**/api/refresh', (route) => route.abort()); await page.getByRole('button', { name: 'Refresh' }).click(); await page.getByRole('alert').getByText('The plugin could not be reached').waitFor();
 });
 
@@ -123,7 +123,7 @@ const LEFT = {
 };
 for (const [what, [url, more, says]] of Object.entries(LEFT)) test(`${what}: told to the conductor of its surface, also when the user has gone to another one by then`, async (t) => {
   const r = await rig(t); r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null });
-  await r.tool('update_surface', { surface: 'other', title: 'Other one', items: { a: text('the other surface') } }, { sessionId: 'sess2' });
+  await r.tool('update_surface', { surface: 'other', title: 'Other one', ...sent({ a: text('the other surface') }) }, { sessionId: 'sess2' });
   const page = await openPage(t, r); let left = false; const held = [];
   await page.route(url, (route) => { if (!left) held.push(route); else if (url.endsWith('failed')) route.continue(); else route.abort(); });
   await r.put(item, more); await until('the request', () => held.length);

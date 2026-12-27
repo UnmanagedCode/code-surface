@@ -5,31 +5,34 @@ When the user asks for a surface, or a message starts with `Automatic message fr
 <!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "Automatic message from Code Surface". -->
 
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
-- A surface starts empty and shows only the items you send: where you expect input, include a way to send it, such as an item of kind `message-bar`.
-- Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a surface from the kinds it lists.
-- Before you first use a kind, look it up with `search_library({name})`: its example is the format.
-- Send only the items that changed. Keep item names and the ids inside them: comments and drafts hang on them.
+- Send the layout once. After that, `set` only the pieces that changed: one card, one step, one value.
+- A surface starts empty and shows only what its layout names: where you expect input, include a way to send it, such as an item of kind `message-bar`.
+- Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a layout from the kinds it lists.
+- Before you first use a kind, look it up with `search_library({name})`: its example is the data it takes.
+- Give the entries of a list ids, and keep them and the item names: updates, comments and drafts hang on them.
 - In each update, remove what is done and put what needs the user above what is only there to look up.
 - Ask with a `choice`. If you also call AskUserQuestion, put the `choice` up first and use the same question and labels.
-- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface.
+- To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface. The block goes to this session's active surface, so create that first with `code-surface__update_surface`. For a revised plan, a block with only the `set` that changed is enough.
 
   ````markdown
   ```surface
-  { "items": { "plan": { "kind": "plan", "title": "Move to SQLite", "data": {
+  { "layout": { "plan": { "kind": "plan", "title": "Move to SQLite", "bind": "plan" } },
+    "set": { "plan": {
       "summary": "Two steps, no downtime.",
       "items": [
         { "id": "schema", "title": "Add the schema", "text": "One table.", "verified": true, "basis": "Ran it on a copy" },
-        { "id": "reader", "title": "Switch the reader", "text": "Behind a flag.", "verified": false } ] } } } }
+        { "id": "reader", "title": "Switch the reader", "text": "Behind a flag.", "verified": false } ] } } }
   ```
   ````
 - Mark a plan item `verified` only if you checked it.
-- For data that a worker produces, name its file in `files` instead of copying it.
+- For data that a worker produces, name its file in `sources` instead of copying it.
+- Write what the user changed on the surface into the context, with `set`: `unwritten` lists what is left.
 - Fix every entry in `problems` before you go on.
 - When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
 
 ## When no kind fits
 
-Write a component and send it in `components`; use the kind `html` only for fixed content. This one draws items of kind `stops`:
+Write a component and send it in `components`; use the kind `html` only for fixed content. This one draws the kind `stops`:
 
 ```tsx
 import { Card, Md, needList, Part, useAddress, useDraft, useKept } from '@surface/kit';
@@ -51,7 +54,7 @@ export default function Stops({ data, title }) {
   </Card>;
 }
 // Part gives its content a comment button and an address. A line that opens or closes something belongs inside the Part of what it opens, as a `flex-1` button in a `flex` div: that fits beside the comment button.
-// Sending clears a draft: put the value in `data` if the page should keep showing it.
+// Sending clears a draft: write the value into the context if the page should keep showing it.
 function Remark({ label }) {
   const ref = useAddress();
   const [draft, setDraft] = useDraft('fields', ref);
@@ -78,6 +81,9 @@ export default function Verdict({ data }) {
 }
 ```
 
+- The layout only says where data is. What depends on it, such as a condition or a sum, belongs in the component.
+- To hold other components, draw `<Parts parts={data.parts} />` from the kit: the layout names them in `parts`. If yours exports `fields`, add `parts: 'any'`.
+- A tick holds only while all that its component shows is the same: for entries that are ticked independently, draw one component per entry, with `each`.
 - Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
 - To open something over the surface, or in a panel at its edge, use `@surface/components/Dialog`: look up `dialog`.
 - Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.

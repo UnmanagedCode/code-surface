@@ -9,50 +9,32 @@
     "risks",
     "bar"
   ],
-  "example": {
+  "layout": {
     "top": {
       "kind": "top-strip"
     },
     "changed": {
       "kind": "text",
       "title": "What changed",
-      "data": {
-        "text": "First version."
-      }
+      "bind": "changed"
     },
     "plan": {
       "kind": "plan",
       "title": "Move to SQLite",
-      "data": {
-        "summary": "Two steps, no downtime.",
-        "items": [
-          {
-            "id": "schema",
-            "title": "Add the schema",
-            "text": "One table.",
-            "verified": true,
-            "basis": "Ran it on a copy"
-          },
-          {
-            "id": "reader",
-            "title": "Switch the reader",
-            "text": "Behind a flag.",
-            "verified": false
-          }
-        ]
-      }
+      "bind": "plan"
     },
     "flow": {
       "kind": "diagram",
       "title": "How it fits",
-      "data": {
-        "mermaid": "flowchart LR\n  App --> Reader --> SQLite"
-      }
+      "bind": "flow"
     },
     "risks": {
       "kind": "table",
       "title": "Risks",
-      "data": {
+      "bind": {
+        "rows": "risks"
+      },
+      "settings": {
         "tick": true,
         "columns": [
           {
@@ -63,18 +45,44 @@
             "id": "days",
             "label": "Days to undo"
           }
-        ],
-        "rows": [
-          {
-            "id": "loss",
-            "name": "Data loss",
-            "days": 1
-          }
         ]
       }
     },
     "bar": {
       "kind": "message-bar"
     }
+  },
+  "context": {
+    "changed": {
+      "text": "First version."
+    },
+    "plan": {
+      "summary": "Two steps, no downtime.",
+      "items": [
+        {
+          "id": "schema",
+          "title": "Add the schema",
+          "text": "One table.",
+          "verified": true,
+          "basis": "Ran it on a copy"
+        },
+        {
+          "id": "reader",
+          "title": "Switch the reader",
+          "text": "Behind a flag.",
+          "verified": false
+        }
+      ]
+    },
+    "flow": {
+      "mermaid": "flowchart LR\n  App --> Reader --> SQLite"
+    },
+    "risks": [
+      {
+        "id": "loss",
+        "name": "Data loss",
+        "days": 1
+      }
+    ]
   }
 }

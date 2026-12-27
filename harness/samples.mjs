@@ -1,9 +1,10 @@
 // A surface with something of everything, for `npm run try` and the screenshots.
 import fs from 'node:fs';
+import { sent } from '../tests/sent.mjs';
 
 export const plan = (title = 'Add the schema') => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps, no downtime.', items: [{ id: 'one', title, text: 'One table, with an index on `day`.', verified: true, basis: 'Ran it on a copy' }, { id: 'two', title: 'Switch the reader', text: 'Behind a flag, so it can be turned back.' }] } });
 export const block = (v) => `\`\`\`surface\n${JSON.stringify(v)}\n\`\`\``;
-export const PLAN_TEXT = `# Move to SQLite\n\nThe whole reasoning, as the conductor wrote it.\n\n${block({ items: { plan: plan() } })}`;
+export const PLAN_TEXT = `# Move to SQLite\n\nThe whole reasoning, as the conductor wrote it.\n\n${block(sent({ plan: plan() }))}`;
 /** The strip and the bar, which a surface has only when it is sent them. */
 export const bars = { top: { kind: 'top-strip' }, bar: { kind: 'message-bar' } };
 export const items = {
@@ -63,7 +64,7 @@ export const release = {
     help: { kind: 'text', title: 'First help page', data: { text: 'Draft of the page about importing, ready to read. The pictures follow tomorrow.' } }, ...later },
   components: { Walk: WALK },
   order: ['top', 'now', 'plan', 'work', 'compare', 'notes', 'risks', 'walk', 'check', 'help', 'later', 'bar'],
-  planText: block({ items: { plan: releasePlan(HALF) } }),
+  planText: block(sent({ plan: releasePlan(HALF) })),
 };
 /** A component with marks of its own look, on a surface without a strip or a bar. */
 const TILES = [['import', 'Faster import', '40 000 rows in 11 seconds'], ['signin', 'New sign-in page', 'Merged on Tuesday'], ['excel', 'Export to Excel', 'Columns follow the screen'], ['dark', 'Dark theme', 'Merged on Monday'], ['passkey', 'Sign in with a passkey', 'First version to look at'], ['help', 'Help pages', 'The page about importing']].map(([id, name, text]) => ({ id, name, text }));
@@ -92,10 +93,9 @@ export default function Deliveries({ data, title }) {
 };
 export const order = ['top', 'now', 'options', 'store', 'plan', 'flow', 'load', 'risks', 'idea', 'bar'];
 /** Steps in steps, of which the line that opens one stands outside of its `Part`, and in one a line that opens the part: for the pictures of Point mode. */
-export const guide = {
-  items: { ...bars, guide: { kind: 'steps', title: 'How a turn goes', data: { steps: [
+export const guide = sent({ ...bars, guide: { kind: 'steps', title: 'How a turn goes', data: { steps: [
     { id: 'draw', name: 'Draw', line: 'Take one card.', text: 'Always from the pile, never from the discards.', steps: [{ id: 'empty', name: 'If the deck is empty', line: 'Shuffle the discards.', text: 'They are the new deck.' }, { id: 'full', name: 'If your hand is full', line: 'Discard one first.', text: 'Seven cards is the most.' }] },
-    { id: 'play', name: 'Play', line: 'Put one card down.', text: 'Face up, so that everyone can see it.', more: 'Which cards may be put down' }] } } },
+    { id: 'play', name: 'Play', line: 'Put one card down.', text: 'Face up, so that everyone can see it.', more: 'Which cards may be put down' }] } } }, {
   components: { Steps: `import { Card, Part } from '@surface/kit';
 export const about = { description: 'Steps in steps.', example: { steps: [{ id: 'a', name: 'Draw', line: 'Take one card.', text: 'From the pile.' }] } };
 export const check = (d) => (Array.isArray(d.steps) ? null : '"steps" must be a list.');
@@ -103,6 +103,18 @@ const Step = ({ s }) => <li><button type="button" className="flex w-full items-s
     <svg className="mt-0.5 size-5 shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 8l5 5 5-5" /></svg><span><b className="block">{s.name}</b><span className="block text-sm text-muted-foreground">{s.line}</span></span></button>
   <Part id={s.id} label={s.name} className="ml-4 border-l-2 py-1 pl-4">{s.more && <div className="flex"><button type="button" className="flex flex-1 items-center justify-between rounded-md bg-muted px-2 py-1.5 text-left"><b>{s.more}</b><span>+</span></button></div>}<p>{s.text}</p>{s.steps && <ul className="mt-1 space-y-1">{s.steps.map((x) => <Step key={x.id} s={x} />)}</ul>}</Part></li>;
 export default ({ data, title }) => <Card title={title}><ul className="space-y-2">{data.steps.map((s) => <Step key={s.id} s={s} />)}</ul></Card>;` },
-};
+});
+/** One list that a board and a table show, each with its own keys; parts by entry; and what waits for its data, as an item, as a part and as a file (`file`: its source). */
+export const context = (file) => ({
+  layout: { ...bars,
+    work: { kind: 'board', title: 'Work', bind: { lanes: 'board/lanes', cards: { each: 'board/cards', bind: { title: 'title', text: 'text', lane: 'lane' } } } },
+    owners: { kind: 'table', title: 'Who does what', bind: { rows: 'board/cards' }, settings: { columns: [{ id: 'title', label: 'Task' }, { id: 'owner', label: 'Who' }, { id: 'lane', label: 'Lane' }] } },
+    review: { kind: 'page', title: 'Findings', bind: 'review', parts: [{ each: 'findings', kind: 'text', title: { bind: 'name' }, bind: { text: 'words' } }, { each: 'extras' }, { id: 'sum', title: 'Conclusion', kind: 'text', bind: 'summary' }] },
+    measured: { kind: 'table', title: 'Measured', bind: { rows: 'measured' }, settings: { columns: [{ id: 'name', label: 'Run' }, { id: 'ms', label: 'ms' }] } },
+    notes: { kind: 'text', title: 'Notes', bind: 'notes' } },
+  set: { board: { lanes: [{ id: 'todo', label: 'To do' }, { id: 'busy', label: 'Busy' }, { id: 'done', label: 'Done' }], cards: [{ id: 'c11', title: 'Import', text: 'From the old reader.', lane: 'todo', owner: 'Ada' }, { id: 'c12', title: 'Export', lane: 'todo', owner: 'Bo' }, { id: 'c13', title: 'Print', lane: 'busy', owner: 'Cy' }] },
+    review: { intro: 'What the review found.', findings: [{ id: 'f1', name: 'Slow start', words: 'Four seconds on a phone.' }, { id: 'f2', name: 'No undo', words: 'A removed card is gone.' }], extras: [{ id: 'risk', kind: 'table', title: 'By risk', data: { columns: [{ id: 'n', label: 'Finding' }, { id: 'r', label: 'Risk' }], rows: [{ id: 'a', n: 'Slow start', r: 'Low' }] } }] } },
+  sources: { measured: { file } }, order: ['top', 'work', 'owners', 'review', 'measured', 'notes', 'bar'],
+});
 /** The component in the skill that fills the screen and sends a press at once. */
 export const VERDICT = /```tsx\n([^`]*function Verdict[^]*?)```/.exec(fs.readFileSync(new URL('../conventions/use-a-surface.md', import.meta.url), 'utf8'))[1];

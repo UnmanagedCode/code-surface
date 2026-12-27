@@ -1,7 +1,7 @@
 // Rule: a timeline is in order of time whatever order it was sent in, shows dates as they were written, and refuses what it cannot place.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { until } from '../rig.mjs';
+import { sent, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const line = (...events) => ({ kind: 'timeline', title: 'The move', data: { events } });
@@ -16,7 +16,7 @@ test('events stand in order of time, and a date is shown as written in any time 
 });
 
 test('what it cannot place is refused, with the event and what to write instead', async (t) => {
-  const r = await rig(t); const why = async (...events) => (await r.tool('update_surface', { items: { x: line(...events) } })).error ?? '';
+  const r = await rig(t); const why = async (...events) => (await r.tool('update_surface', sent({ x: line(...events) }))).error ?? '';
   assert.match(await why(e('a', '2 March')), /"at" of the event "a" is "2 March"\. Write a date as .*"2026-03-02" or "2026-03-02T07:00"/);
   for (const at of ['2026-02-30', '2026-13', '2026-3-2', '2026-03-02T25:00', '2026-03-02T07:00Z', '', null]) assert.match(await why(e('a', at)), /Write a date as/, String(at));
   assert.match(await why(e('a')), /"a" has no "at"/);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { rig as plain, settle, text, until } from '../rig.mjs';
+import { rig as plain, sent, settle, text, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const STAMP = (body = '') => `import { useEffect } from 'react';\nexport const about = { description: 'A stamp', example: { word: 'example word' } };\nexport default function Stamp({ data }) { useEffect(() => { ${body} }, []); return <b>{data.word}</b>; }`;
@@ -44,13 +44,13 @@ test('a file that only exports parts is offered by their names, saved, found, an
   assert.ok(full.includes(`Import from '@surface/components/MyTabs'. Source:\n${source}`));
   await r.tool('update_surface', { finished: true });
   const use = `import { Tabs, TabsList, TabsTrigger } from '@surface/components/MyTabs';\nexport default () => <Tabs><TabsList><TabsTrigger value="a">First</TabsTrigger></TabsList></Tabs>;`;
-  assert.deepEqual((await r.tool('update_surface', { surface: 'next', title: 'Next', items: { u: { kind: 'use' } }, components: { Use: use } })).problems, []);
+  assert.deepEqual((await r.tool('update_surface', { surface: 'next', title: 'Next', ...sent({ u: { kind: 'use' } }), components: { Use: use } })).problems, []);
   await page.goto(`${r.url}?s=next`); await page.getByRole('tab', { name: 'First' }).waitFor();
 });
 
 test('the card of a template shows its guide, which Save stores with it', async (t) => {
   const r = await rig(t, { offers: true }); const page = await openPage(t, r);
-  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask **what** to measure.', example: { a: text('example') } });
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask **what** to measure.', layout: { a: { kind: 'text', bind: 'a' } }, context: { a: { text: 'example' } } });
   await page.locator('.proposal').getByText('Ask what to measure.').waitFor();
 });
 
@@ -67,8 +67,8 @@ test('an offer whose example fails in the browser shows the notice, is told, and
 // Pins: where an offer shows is the conductor's to say, and what is only an example takes nothing from the page.
 test('an offer shows only where a save-offer item is; the bar in the example of a template does not hide what the page says', async (t) => {
   const r = await plain(t, { items: { a: text('hello') } }); const page = await openPage(t, r, { wait: false }); await page.getByText('hello').waitFor();
-  const example = { b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
-  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask.', example });
+  const layout = { b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask.', layout });
   await settle(); assert.equal((await page.locator('body').innerText()).trim(), 'hello');
   await r.put({ offers: { kind: 'save-offer' } }); const card = page.locator('.proposal'); await card.locator('footer').waitFor();
   const inside = await card.evaluate((c) => { const o = c.getBoundingClientRect(); return [...c.querySelectorAll('header, footer')].every((e) => { const b = e.getBoundingClientRect(); return b.top >= o.top && b.bottom <= o.bottom && b.right <= o.right; }); }); assert.ok(inside, 'its bars stay in the example');

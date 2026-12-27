@@ -3,7 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { components, deliveries, guide, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
+import { components, context, deliveries, guide, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
+import { sent } from '../tests/sent.mjs';
 import { bootScratch, frameOf, until } from './scratch.mjs';
 import { componentOf, kindOf } from '../shared/names.js';
 
@@ -16,16 +17,16 @@ const stop = async (code = 0) => { if (stopping) return; stopping = true; await 
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => stop());
 try {
   const sid = await conductor([turn('START', [{ plan: PLAN_TEXT }]), ...['I approve', "I'd like to revise", ''].map((t) => turn(t, ['Noted.']))]);
-  await cc.tool(sid, 'update_surface', { surface: 'pick-a-store', title: 'Pick a store', items, components });
+  await cc.tool(sid, 'update_surface', { surface: 'pick-a-store', title: 'Pick a store', ...sent(items), components });
   // Another session's, with nothing but one component of its own: no strip and no bar.
   const sid2 = await conductor([turn('', ['Noted.'])]);
-  await cc.tool(sid2, 'update_surface', { surface: 'ship-it', title: 'Ship it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }, components: { Verdict: VERDICT } });
+  await cc.tool(sid2, 'update_surface', { surface: 'ship-it', title: 'Ship it', ...sent({ ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }), components: { Verdict: VERDICT } });
   await cc.tool(sid, 'update_surface', { order: order.filter((n) => n !== 'plan') });
   // Every component that comes with the plugin, with its own example.
   const shipped = path.join(import.meta.dirname, '../library/components');
   const examples = fs.readdirSync(shipped).map((n) => [kindOf(n), JSON.parse(fs.readFileSync(path.join(shipped, n, 'component.json'), 'utf8')).example]).filter(([, example]) => example);
   const sid5 = await conductor([turn('', ['Noted.'])]);
-  await cc.tool(sid5, 'update_surface', { surface: 'components', title: 'Components', items: { top: { kind: 'top-strip' }, ...Object.fromEntries(examples.map(([kind, data]) => [kind, { kind, title: componentOf(kind), data }])), bar: { kind: 'message-bar' } } });
+  await cc.tool(sid5, 'update_surface', { surface: 'components', title: 'Components', ...sent({ top: { kind: 'top-strip' }, ...Object.fromEntries(examples.map(([kind, data]) => [kind, { kind, title: componentOf(kind), data }])), bar: { kind: 'message-bar' } }) });
   const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
   const { chromium } = shots ? await import('playwright') : {};
   if (!shots) console.log(`\nOpen ${link}\nSend START to get a plan to decide on. Ctrl+C stops it.`);
@@ -55,9 +56,9 @@ try {
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/?s=ship-it`);
         const alone = await frameOf(page, 'ship-it');
         await alone.getByRole('button', { name: 'Yes' }).waitFor(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(shots, `${size}-${scheme}-own-canvas.png`) });
-        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', items: { ask: null } }); await alone.getByRole('button', { name: 'Yes' }).waitFor({ state: 'detached' });
+        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', ...sent({ ask: null }) }); await alone.getByRole('button', { name: 'Yes' }).waitFor({ state: 'detached' });
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-empty.png`) });
-        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', items: { ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } } });
+        await cc.tool(sid2, 'update_surface', { surface: 'ship-it', ...sent({ ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }) });
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/`); await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
         await page.context().close();
@@ -65,13 +66,13 @@ try {
       // What waits and what changed, as the user finds it after an update that came while the page was closed.
       const visit = async (l, name) => { await l.page.goto('about:blank'); await l.page.goto(`${cc.url}/#plugin/code-surface/?s=${name}`); const f = await frameOf(l.page, name); await f.locator('.item').first().waitFor({ state: 'attached' }); await l.page.waitForTimeout(500); return f; };
       const sid3 = await conductor([turn('START', [{ plan: release.planText }]), turn('', ['Noted.'])]);
-      await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', items: release.before, components: release.components, order: release.order.filter((n) => release.before[n]) });
+      await cc.tool(sid3, 'update_surface', { surface: 'release', title: 'Release 4.2', ...sent(release.before), components: release.components, order: release.order.filter((n) => release.before[n]) });
       const sid4 = await conductor([turn('', ['Noted.'])]);
-      await cc.tool(sid4, 'update_surface', { surface: 'deliveries', title: 'Release 4.2', items: deliveries.before, components: deliveries.components });
+      await cc.tool(sid4, 'update_surface', { surface: 'deliveries', title: 'Release 4.2', ...sent(deliveries.before), components: deliveries.components });
       await Promise.all(looks.map(async (l) => { l.page = await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, reducedMotion: 'reduce', isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage(); await visit(l, 'release'); await visit(l, 'deliveries'); }));
       const [starter] = looks; const start = await visit(starter, 'release'); await start.getByLabel('Message to the conductor').fill('START'); await start.getByRole('button', { name: 'Send', exact: true }).click();
       await until('the plan', async () => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid3)?.awaitingUser === 'plan' && !(await start.getByLabel('Message to the conductor').inputValue())); await starter.page.goto('about:blank');
-      await cc.tool(sid3, 'update_surface', { items: release.after, order: release.order }); await cc.tool(sid4, 'update_surface', { items: deliveries.after });
+      await cc.tool(sid3, 'update_surface', { ...sent(release.after), order: release.order }); await cc.tool(sid4, 'update_surface', sent(deliveries.after));
       await Promise.all(looks.map(async (l) => {
         const take = (name) => l.page.screenshot({ path: path.join(shots, `${l.size}-${l.scheme}-marks-${name}.png`) });
         const f = await visit(l, 'release'); await take('1-top'); const waiting = f.getByRole('button', { name: /waiting on you/ });
@@ -89,9 +90,18 @@ try {
         }
         await l.page.context().close();
       }
+      // A layout with the data beside it: while some of it is still to come, and after one card and the missing pieces were written.
+      const measured = path.join(cc.root, 'measured.json'); const sid8 = await conductor([turn('', ['Noted.'])]);
+      await cc.tool(sid8, 'update_surface', { surface: 'context', title: 'Layout and data', ...context({ path: measured }) });
+      const open8 = await Promise.all(looks.map(async (l) => ({ ...l, page: await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage() })));
+      const shootAll = (when) => Promise.all(open8.map(async (l) => { for (const n of ['work', 'review', 'measured']) { await l.frame.locator(`.item[data-ref=${n}]`).evaluate((e) => (e.getClientRects().length ? e : e.firstElementChild).scrollIntoView({ block: 'start' })); await l.page.waitForTimeout(150); await l.page.screenshot({ path: path.join(shots, `${l.size}-${l.scheme}-context-${when}-${n}.png`) }); } }));
+      await Promise.all(open8.map(async (l) => { l.frame = await visit(l, 'context'); })); await shootAll('1-waiting');
+      fs.writeFileSync(measured, JSON.stringify([{ id: 'a', name: 'First', ms: 210 }, { id: 'b', name: 'With an index', ms: 4 }]));
+      await cc.tool(sid8, 'update_surface', { set: { 'board/cards/c12/lane': 'done', 'review/summary': { text: 'Two things to fix before the release.' }, notes: { text: 'The rest can wait.' } } });
+      await Promise.all(open8.map(async (l) => { await l.frame.getByText('With an index').waitFor(); await l.frame.getByText('The rest can wait.').waitFor(); })); await shootAll('2-filled'); await Promise.all(open8.map((l) => l.page.context().close()));
       // The message bar in each of its states, and the comment box of Point above it.
       const sid7 = await conductor([turn('', ['Noted.'])]);
-      await cc.tool(sid7, 'update_surface', { surface: 'bar', title: 'The message bar', items: { top: { kind: 'top-strip' }, store: items.store, notes: { kind: 'text', title: 'Notes', data: { text: 'The old reader goes once the new one has run for a week.\n\nNobody has asked for an export so far.' } }, bar: { kind: 'message-bar' } } });
+      await cc.tool(sid7, 'update_surface', { surface: 'bar', title: 'The message bar', ...sent({ top: { kind: 'top-strip' }, store: items.store, notes: { kind: 'text', title: 'Notes', data: { text: 'The old reader goes once the new one has run for a week.\n\nNobody has asked for an export so far.' } }, bar: { kind: 'message-bar' } }) });
       for (const scheme of ['light', 'dark']) for (const width of [320, 390, 1280]) {
         const touch = width < 700; const l = { page: await (await browser.newContext({ viewport: { width, height: touch ? 844 : 800 }, colorScheme: scheme, isMobile: touch, hasTouch: touch })).newPage() };
         const f = await visit(l, 'bar'); await f.locator('[data-dock] footer').waitFor();
@@ -129,7 +139,7 @@ try {
       const shoot = async (name, item) => { await item.evaluate((e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(200); await page.screenshot({ path: path.join(shots, `phone-light-${name}.png`) }); };
       await shoot('row-comment', risks);
       const next = structuredClone(items); next.risks.data.rows[0].days = 5; next.risks.data.rows[1].name = 'Losing a day'; next.store.data.options[1].label = 'One file per day';
-      await cc.tool(sid, 'update_surface', { items: { risks: next.risks, store: next.store } }); await frame.getByText('changed or was removed after you ticked it').waitFor();
+      await cc.tool(sid, 'update_surface', sent({ risks: next.risks, store: next.store })); await frame.getByText('changed or was removed after you ticked it').waitFor();
       await shoot('changed-tick', risks); await shoot('changed-pick', frame.locator('.item[data-ref=store]'));
       await frame.getByRole('button', { name: 'Send', exact: true }).click(); await frame.getByRole('alert').waitFor(); await shoot('refused', frame.locator('.item[data-ref=store]'));
     } finally { await browser.close(); }

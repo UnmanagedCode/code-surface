@@ -19,7 +19,7 @@
     "tools": [
       {
         "name": "update_surface",
-        "description": "Create or change a surface, the full-screen page where the user works with you instead of in chat. Call it before you end every turn on a surface, with `no_change: true` if nothing on it needs to change. All of a call applies or none of it. Give the user the `link` it returns.",
+        "description": "Create or change a surface, the full-screen page where the user works with you instead of in chat. Its layout says what stands where, its context holds the data. Call it before you end every turn on a surface, with `no_change: true` if nothing on it needs to change. All of a call applies or none of it. Give the user the `link` it returns.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -34,9 +34,32 @@
               "minLength": 1,
               "description": "Shown in the list of surfaces and by `top-strip`. Required for a new surface."
             },
-            "items": {
+            "layout": {
               "type": "object",
-              "description": "Item name → item `{kind, title?, data?, files?, needs_you?}`, or null to remove it. `files` fills keys of `data` from files: key → `{project, worktree?, path}`, or only an absolute `path`. `{file: {project, worktree?, path}}` alone takes the whole item from a JSON file. `needs_you: true`, or a list of ids in the item (`part/row` for one inside a part), marks what waits on the user until they send something about it; sending the item with it again asks again. An open `choice` and a plan to approve are marked by themselves."
+              "description": "Item name → `{kind, title?, bind?, settings?, parts?}`, or null to remove it. `bind` says where its `data` is in the context: the path of an object, or data key → path, or → `{each, bind}` for a list with only some keys of each entry; an entry keeps its `id`. Until something is there, the page says that it is waiting. `settings`: fixed keys of `data`. `parts`: a list of the same, each with an `id`, or with `each`, the path of a list, for one part per entry. Paths in a part are relative to the `bind` around it, with `each` to the entry, which is also its `bind` by default; `/` in front starts at the top, and `.` is that piece itself. `title` can be `{bind: path}`. Leave out `kind` when what is bound is itself `{kind, title?, data}`."
+            },
+            "set": {
+              "type": "object",
+              "description": "Context path → value, replacing what is there. A path is keys and ids of list entries, such as `board/cards/c12/lane`. To add an entry to a list, set `<list>/<new id>` to the whole entry."
+            },
+            "remove": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Context paths to take out."
+            },
+            "list_order": {
+              "type": "object",
+              "description": "Path of a list → ids of its entries in order. Those left out follow as they stood."
+            },
+            "sources": {
+              "type": "object",
+              "description": "Context path → `{file: {project, worktree?, path}}`, or only an absolute `path`: the file fills that piece, and so does each change to it. JSON becomes data, a picture the `src` of an `image`, anything else a text. To end it, `remove` the path."
+            },
+            "needs_you": {
+              "type": "object",
+              "description": "Item name → true, or a list of ids in the item (`part/row` for one inside a part): marks what waits on the user until they send something about it. A list replaces the item's earlier marks. Sending it again asks again; false ends it. An open `choice` and a plan to approve are marked by themselves."
             },
             "order": {
               "type": "array",
@@ -99,6 +122,41 @@
                 "type": "string"
               }
             },
+            "no_data": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet."
+            },
+            "unwritten": {
+              "type": "array",
+              "description": "What the user changed and sent, and you have not written into the context. `value` is what the page showed, `path` the entry that the change belongs to, empty if there is no single one, and `ref` its place on the page. `set` the field in that entry, for a lane to its `id`, or change the file that fills it.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "label",
+                  "value",
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            },
             "library": {
               "type": "array",
               "items": {
@@ -112,6 +170,8 @@
             "state",
             "page",
             "problems",
+            "no_data",
+            "unwritten",
             "library"
           ],
           "additionalProperties": false
@@ -119,7 +179,7 @@
       },
       {
         "name": "read_surface",
-        "description": "What a surface holds now. Use it after a context renewal and before taking over a surface.",
+        "description": "What a surface holds now: its layout, and an outline of its context. Use it after a context renewal and before taking over a surface.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -129,12 +189,12 @@
               "minLength": 1,
               "description": "Default: this session's active surface."
             },
-            "items": {
+            "context": {
               "type": "array",
               "items": {
                 "type": "string"
               },
-              "description": "Items to return in full."
+              "description": "Context paths to return in full. `.` is all of it."
             },
             "components": {
               "type": "array",
@@ -173,6 +233,41 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "no_data": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What has no data yet: nothing stands where its layout is bound to, or its file is not there yet."
+            },
+            "unwritten": {
+              "type": "array",
+              "description": "What the user changed and sent, and you have not written into the context. `value` is what the page showed, `path` the entry that the change belongs to, empty if there is no single one, and `ref` its place on the page. `set` the field in that entry, for a lane to its `id`, or change the file that fills it.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "ref": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "ref",
+                  "label",
+                  "value",
+                  "path"
+                ],
+                "additionalProperties": false
               }
             },
             "library": {
@@ -228,6 +323,42 @@
                 "type": "string"
               }
             },
+            "layout": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "context": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "holds": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "holds",
+                  "source"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "needs_you": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What you marked with `needs_you` and the user has not answered."
+            },
             "questions": {
               "type": "array",
               "items": {
@@ -275,7 +406,7 @@
             "full": {
               "type": "object",
               "properties": {
-                "items": {
+                "context": {
                   "type": "object",
                   "additionalProperties": {
                     "type": "string"
@@ -289,7 +420,7 @@
                 }
               },
               "required": [
-                "items",
+                "context",
                 "components"
               ],
               "additionalProperties": false
@@ -301,6 +432,8 @@
             "state",
             "page",
             "problems",
+            "no_data",
+            "unwritten",
             "library",
             "title",
             "session",
@@ -308,6 +441,9 @@
             "template",
             "order",
             "components",
+            "layout",
+            "context",
+            "needs_you",
             "questions",
             "plan",
             "proposals",
@@ -415,7 +551,15 @@
             },
             "example": {
               "type": "object",
-              "description": "Component that draws a kind: example `data`; default its `about.example`. Template: item name → example item."
+              "description": "Component that draws a kind: example `data`; default its `about.example`."
+            },
+            "layout": {
+              "type": "object",
+              "description": "Template only: its layout, as in update_surface."
+            },
+            "context": {
+              "type": "object",
+              "description": "Template only: example data for that layout."
             },
             "guide": {
               "type": "string",

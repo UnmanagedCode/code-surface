@@ -1,4 +1,6 @@
 // What is open on a surface: its questions, the plans that can be decided, and what the conductor marked as waiting on the user.
+import { itemOf, keyAt, waitsAt } from '../shared/names.js';
+import { at as contextAt, lies } from './context.js';
 import { entryKeysOf, keysOf, markedOf, questionsOf } from './items.js';
 import { questionIndex } from './message.js';
 
@@ -29,14 +31,27 @@ export function createOpen({ store, tracked, finished }) {
   }
   /** The addresses of the plans that can be decided now. */
   const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
-  /** Every address that the conductor marked, with when its item was sent: `[{ref, at}]`. */
-  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => (i.waiting ? [] : markedOf(n, i).map((ref) => ({ ref, at: store.record(s, n).at }))));
+  /** Every address that the conductor marked, with when it asked: `[{ref, at}]`. */
+  const marked = (s) => Object.entries(store.read(s).items).flatMap(([n, i]) => { const record = store.record(s, n); return i.waiting ? [] : markedOf(n, record).map((ref) => ({ ref, at: record.askedAt })); });
+  /** Those of them that still wait: nothing about them was sent since. */
+  const markedOpen = (s) => { const { replied = {} } = store.state(s); return finished(s) ? [] : marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref); };
   /** What waits on the user: open questions, plans to decide, and what the conductor marked, until something about it was sent. */
   function needs(s) {
     if (finished(s)) return [];
-    const t = tracked.get(s); const { replied = {} } = store.state(s);
-    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...marked(s).filter((x) => replied[x.ref] !== x.at).map((x) => x.ref)])];
+    const t = tracked.get(s);
+    return [...new Set([...questions(s).filter((x) => x.said === null).map((x) => x.ref), ...openPlans(s, t?.row, t?.ask), ...markedOpen(s)])];
+  }
+  /** Whether what stands at the path of a sent value was taken out, or written since: at or around it, or in it as far as the item or part shows that. This tells also while that waits. */
+  function isWritten(s, ref, { path, at }) {
+    if (!path) return false;
+    const { context, written } = store.meta(s); const { places } = store.made(s).get(itemOf(ref)); const { shows } = keyAt(Object.fromEntries(places), ref);
+    return contextAt(context, path.split('/')) === undefined || Object.entries(written).some(([p, time]) => time > at && (lies(path, p) || (lies(p, path) && shows(p.replace(/\/$/, '')))));
+  }
+  /** The values that the user sent and the conductor has not written since: address → `{label, value, start, at, key, path}`. One whose item or part waits stays until it is shown again, unless that was bound in another way since. */
+  function unwritten(s) {
+    const { values = {} } = store.state(s); const times = store.times(s); const entries = allEntries(s); const { items } = store.read(s);
+    return Object.fromEntries(Object.entries(values).filter(([ref, v]) => items[itemOf(ref)] && !isWritten(s, ref, v) && (waitsAt(items, ref) ? store.record(s, itemOf(ref)).boundAt <= v.at : keyAt(times, ref) === v.at && keyAt(entries, ref) === v.key)));
   }
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
-  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, markedOpen, unwritten, needs, isShown };
 }

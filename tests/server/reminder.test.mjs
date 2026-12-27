@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { REMIND_TIMEOUT_MS } from '../../src/cc.js';
 import { MARKER } from '../../src/reminders.js';
-import { block, choice, plan, rig, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, rig, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };
 /** A turn is judged from the end of the one before it, so each session here starts with one. */
@@ -66,7 +66,7 @@ describe('one fact decides: whether the conductor called the tool, or presented 
     'an update from a script': (r) => r.put({ a: text('x') }),
     'a tool call': (r) => r.call({ a: text('y') }),
     '"no change"': (r) => r.quiet(),
-    'a plan with a block': (r) => r.cc.plan(block({ items: { p: plan() } })),
+    'a plan with a block': (r) => r.cc.plan(block(sent({ p: plan() }))),
     'a call before the page was opened again': async (r) => { await r.quiet(); await r.post('finish'); await r.post('reopen'); },
     'a call before the plugin restarted': async (r) => { await r.quiet(); await r.stop(); await r.boot(); },
   };
@@ -78,8 +78,8 @@ describe('one fact decides: whether the conductor called the tool, or presented 
   const SILENT = {
     'nothing at all': () => {},
     "a worker's file that changed": async (r) => { r.file('w.json', text('worker')); await until('the file', () => r.view().items.w.data.text === 'worker'); },
-    'a surface block in a reply': (r) => { r.cc.say(block({ items: { b: text('x') } })); },
-    'a call that was refused': async (r) => { await r.tool('update_surface', { items: { b: { kind: 'nope' } } }); },
+    'a surface block in a reply': (r) => { r.cc.say(block(sent({ b: text('x') }))); },
+    'a call that was refused': async (r) => { await r.tool('update_surface', sent({ b: { kind: 'nope' } })); },
   };
   for (const [what, act] of Object.entries(SILENT)) test(`${what}: a reminder`, async (t) => {
     const r = await rig(t);
@@ -91,7 +91,7 @@ describe('one fact decides: whether the conductor called the tool, or presented 
 
 // Rule: which turn the conductor spoke in follows from the order of cc's events, not from when the app saw them or from a clock.
 describe('a turn that spoke says nothing about the next one', { concurrency: 8 }, () => {
-  const SPOKE = { 'a plan with a block': (r) => r.cc.plan(block({ items: { p: plan() } })), 'a tool call': (r) => r.put({ a: text('x') }) };
+  const SPOKE = { 'a plan with a block': (r) => r.cc.plan(block(sent({ p: plan() }))), 'a tool call': (r) => r.put({ a: text('x') }) };
   for (const [what, act] of Object.entries(SPOKE)) test(`${what} before the page was first opened: the next silent turn is reminded`, async (t) => {
     const r = await rig(t, { open: false });
     await r.cc.turn(() => act(r)); await settle(); await r.open(); await settle();
@@ -101,7 +101,7 @@ describe('a turn that spoke says nothing about the next one', { concurrency: 8 }
   });
   for (const [clock, endedAt] of [['behind', 1], ['ahead', Date.now() + 1e9]]) test(`a clock of cc that is ${clock} changes nothing`, async (t) => {
     const r = await rig(t); r.cc.echo('go'); r.cc.end({ endedAt });
-    r.cc.echo('go'); r.cc.plan(block({ items: { p: plan() } })); r.cc.end({ endedAt }); await settle();
+    r.cc.echo('go'); r.cc.plan(block(sent({ p: plan() }))); r.cc.end({ endedAt }); await settle();
     assert.deepEqual(r.cc.prompts(), []);
     r.cc.echo('go'); r.cc.end({ endedAt }); await reminded(r);
   });
@@ -114,7 +114,7 @@ describe('a turn that spoke says nothing about the next one', { concurrency: 8 }
 
 describe('an ask that cc waits on', { concurrency: 8 }, () => {
   const ASKS = {
-    'a plan': [(r) => r.cc.plan(block({ items: { p: plan() } })), (r) => r.cc.plan('# No block')],
+    'a plan': [(r) => r.cc.plan(block(sent({ p: plan() }))), (r) => r.cc.plan('# No block')],
     'a question': [async (r) => { await r.put({ q: choice('Which  store?') }); r.cc.ask([STORE]); }, async (r) => { await r.put({ q: choice('Which tests?') }); r.cc.ask([STORE]); }],
   };
   for (const [what, [shown, unshown]] of Object.entries(ASKS)) {
@@ -193,7 +193,7 @@ for (const [way, act] of Object.entries({
   'rewound to nothing': (r) => r.cc.rewind(0),
 })) test(`a session that was ${way} is followed on: a shown plan stays open, and a silent turn is reminded once`, async (t) => {
   const r = await rig(t);
-  r.cc.echo('go'); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan() } }))); await settle();
+  r.cc.echo('go'); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan() })))); await settle();
   await act(r); await until('to follow', () => r.app.surfaces.tracked.get('demo')?.live); await settle();
   if (way !== 'rewound to nothing') assert.equal(r.view().plans.p.problem, null);
   r.cc.echo('go'); await r.cc.turn(r.quiet); await settle(); // the first turn after it is not checked

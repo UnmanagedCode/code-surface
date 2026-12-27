@@ -2,7 +2,7 @@
 // says how things ended and waits for nothing.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { block, choice, plan, settle, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, text, until } from '../rig.mjs';
 import { openPage, rig } from './browser.mjs';
 
 const inside = (page) => page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth);
@@ -96,7 +96,7 @@ test('a long button label wraps inside its card', async (t) => {
 
 for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.'], ['sent back', 'Send back', 'You sent this plan back.'], ['left open', null, 'This plan was not decided here.']]) test(`a finished surface tells that its plan was ${how}, and waits for nothing`, async (t) => {
   const r = await rig(t);
-  await r.cc.turn(() => r.cc.plan(block({ items: { p: plan(), q: choice(), chat: choice('In chat?', ['Yes', 'No']), open: choice('Never answered?', ['Yes', 'No']) } }))); await settle();
+  await r.cc.turn(() => r.cc.plan(block(sent({ p: plan(), q: choice(), chat: choice('In chat?', ['Yes', 'No']), open: choice('Never answered?', ['Yes', 'No']) })))); await settle();
   const page = await openPage(t, r);
   await page.locator('.item[data-ref=q]').getByText('Files').click();
   await page.getByRole('button', { name: act ? new RegExp(`^${act}`) : 'Send', exact: !act }).click();

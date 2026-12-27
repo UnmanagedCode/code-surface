@@ -8,74 +8,79 @@
     "idea",
     "bar"
   ],
-  "example": {
+  "layout": {
     "top": {
       "kind": "top-strip"
     },
     "now": {
       "kind": "text",
       "title": "Where we are now",
-      "data": {
-        "text": "A weekly digest instead of daily mails. One thing to decide this round: who it is for."
-      }
+      "bind": "now"
     },
     "for-whom": {
       "kind": "choice",
-      "data": {
-        "prompt": "Who is the digest for?",
-        "options": [
-          {
-            "id": "skippers",
-            "label": "People who skip the daily feed",
-            "description": "They miss changes today.",
-            "recommended": true
-          },
-          {
-            "id": "everyone",
-            "label": "Everyone",
-            "description": "Replaces the daily mails."
-          }
-        ]
-      }
+      "bind": "for-whom"
     },
     "idea": {
       "kind": "idea",
       "title": "Weekly digest",
-      "data": {
-        "pitch": "One mail on Friday with what changed.",
-        "sections": [
-          {
-            "id": "when",
-            "title": "When it is sent",
-            "status": "settled",
-            "text": "Friday at 15:00."
-          },
-          {
-            "id": "content",
-            "title": "What is in it",
-            "status": "assumption",
-            "text": "Merged changes and open questions."
-          },
-          {
-            "id": "for-whom",
-            "title": "Who it is for",
-            "status": "open",
-            "text": "The question above."
+      "bind": "idea",
+      "parts": [
+        {
+          "id": "missing",
+          "kind": "comment",
+          "settings": {
+            "prompt": "What is missing?"
           }
-        ],
-        "parts": [
-          {
-            "id": "missing",
-            "kind": "comment",
-            "data": {
-              "prompt": "What is missing?"
-            }
-          }
-        ]
-      }
+        }
+      ]
     },
     "bar": {
       "kind": "message-bar"
+    }
+  },
+  "context": {
+    "now": {
+      "text": "A weekly digest instead of daily mails. One thing to decide this round: who it is for."
+    },
+    "for-whom": {
+      "prompt": "Who is the digest for?",
+      "options": [
+        {
+          "id": "skippers",
+          "label": "People who skip the daily feed",
+          "description": "They miss changes today.",
+          "recommended": true
+        },
+        {
+          "id": "everyone",
+          "label": "Everyone",
+          "description": "Replaces the daily mails."
+        }
+      ]
+    },
+    "idea": {
+      "pitch": "One mail on Friday with what changed.",
+      "sections": [
+        {
+          "id": "when",
+          "title": "When it is sent",
+          "status": "settled",
+          "text": "Friday at 15:00."
+        },
+        {
+          "id": "content",
+          "title": "What is in it",
+          "status": "assumption",
+          "text": "Merged changes and open questions."
+        },
+        {
+          "id": "for-whom",
+          "title": "Who it is for",
+          "status": "open",
+          "text": "The question above."
+        }
+      ]
     }
   }
 }

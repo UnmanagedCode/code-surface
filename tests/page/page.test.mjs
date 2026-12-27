@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { openPage, rig } from './browser.mjs';
-import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const table = { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'cost', label: 'Cost' }], rows: [{ id: 'a', name: 'Alpha', cost: 10 }, { id: 'b', name: 'Beta', cost: 9 }] } };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -98,7 +98,7 @@ test('pressing Send again after a lost reply does not send twice', async (t) => 
 test('a missing "verified" reads as unverified, the full plan is one click away, and approving works', async (t) => {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
-  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block({ items: { p: plan() } })}`)); await settle();
+  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block(sent({ p: plan() }))}`)); await settle();
   const page = await openPage(t, r);
   await page.getByText('1 of 2 items are not verified').waitFor();
   assert.match(await page.locator('.step.unverified').innerText(), /Step two\s+Unverified/);
@@ -135,7 +135,7 @@ test('free HTML keeps only passive content, and its styles reach nothing but its
 
 test('free HTML, an agent-made component and a picture from a file work, and any element can be pointed at', async (t) => {
   const r = await rig(t);
-  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><label>Size <input data-field="size"></label>' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture' }, files: { src: r.file('pic.png', PNG).file } } },
+  await r.put({ free: { kind: 'html', title: 'Sketch', data: { html: '<p id="p">plain</p><button>A box</button><label>Size <input data-field="size"></label>' } }, g: { kind: 'gauge', data: { value: 7 } }, i: { kind: 'image', data: { alt: 'A picture', src: r.file('pic.png', PNG) } } },
     { components: { Gauge: 'export default ({ data }) => <><meter max="10" value={data.value} /><b>Gauge {data.value}</b></>;' } });
   const page = await openPage(t, r);
   await page.getByText('Gauge 7').waitFor();
@@ -226,7 +226,7 @@ test('with two tabs open no draft is lost and none goes out twice', async (t) =>
 test('a plan inside another layout has the full text and the decision, and can be approved', async (t) => {
   const r = await rig(t);
   r.cc.row.mode = 'plan';
-  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })}`)); await settle();
+  await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block(sent({ p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } }))}`)); await settle();
   const page = await openPage(t, r);
   await page.getByText('Full plan text').click();
   assert.equal(await page.getByText('The whole reasoning.').isVisible(), true);
@@ -236,21 +236,21 @@ test('a plan inside another layout has the full text and the decision, and can b
 });
 
 test('a picture whose file is not there yet appears as soon as it is written', async (t) => {
-  const r = await rig(t); const late = r.file('late.png', PNG).file;
-  fs.rmSync(late.path);
-  const answer = await r.put({ i: { kind: 'image', data: { alt: 'Late' }, files: { src: late } } });
-  assert.match(answer.problems.join(), /does not exist yet/);
+  const r = await rig(t); const late = r.file('late.png', PNG); const { path: file } = late.file;
+  fs.rmSync(file);
+  const answer = await r.put({ i: { kind: 'image', data: { alt: 'Late', src: late } } });
+  assert.match(answer.no_data.join(), /^i \(image\), from .*late\.png$/);
   const page = await openPage(t, r);
   await page.getByText('Waiting for a file to be written.').waitFor();
-  fs.writeFileSync(late.path, PNG);
+  fs.writeFileSync(file, PNG);
   assert.equal(await until('the image', () => page.getByAltText('Late').evaluate((i) => i.naturalWidth)), 1);
   assert.deepEqual(page.errors.filter((e) => !e.includes('404')), [], 'it was never drawn without its content'); await settle(); assert.deepEqual((await r.quiet()).problems, []);
 });
 
-test('on a finished surface a file that has gone is said to be no longer there', async (t) => {
-  const r = await rig(t, { open: false }); const { file } = r.file('report.json', text('the report')); await r.put({ a: { file } }, { finished: true });
-  fs.rmSync(file.path); await r.stop(); await r.boot();
-  const page = await openPage(t, r, { wait: false }); await page.getByText('The file for this is no longer there.').waitFor();
+test('a finished surface shows the last content of a file that has gone, also after a restart', async (t) => {
+  const r = await rig(t, { open: false }); const report = r.file('report.json', text('the report')); await r.put({ a: report }, { finished: true });
+  fs.rmSync(report.file.path); await r.stop(); await r.boot();
+  const page = await openPage(t, r, { wait: false }); await page.getByText('the report').waitFor();
 });
 
 // Rule: typed words go out once, also those typed while a send is under way.
@@ -386,7 +386,7 @@ test('the list of what is to be sent names a question and what was picked, at bo
 
 test('small things: the title of the list, a confirmation of Save, focus in a comment that was opened, a word with a dash, a long refusal on a phone, and a plan whose text alone changed', async (t) => {
   const long = Array.from({ length: 9 }, (_, i) => ({ id: `r${i}`, name: `USB-C ${i} ${'and a rather long name '.repeat(6)}`, note: 'USB-C' })); const table = (rows) => ({ kind: 'table', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'note', label: 'Note' }], rows } });
-  const r = await rig(t, { offers: true, items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block({ items: { p: plan() } })}`));
+  const r = await rig(t, { offers: true, items: { t: table(long) } }); const present = (words) => r.cc.turn(() => r.cc.plan(`${words}${block(sent({ p: plan() }))}`));
   await present('First.'); await settle(); await present('Second.'); await settle(); await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description: 'A note', example: {} });
   const page = await openPage(t, r, { width: 390 });
   await page.getByText('its full text changed').waitFor();

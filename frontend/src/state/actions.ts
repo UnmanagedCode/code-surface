@@ -2,7 +2,7 @@
 import { post } from './api';
 import * as drafts from './drafts';
 import { calledOf, isOld, pending, usePending } from './entries';
-import { itemOf, placed } from '../../../shared/names.js';
+import { isJudged, itemOf, placed, waitsAt } from '../../../shared/names.js';
 import { sentValues } from './values';
 import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
 
@@ -18,6 +18,8 @@ export type Entry = At & {
   old: boolean;
   /** It is why a send was refused. */
   held: boolean;
+  /** It is not sent now, since what it is about waits for its data. */
+  waits: boolean;
   /** Puts other words in a message, a comment or a field. */
   edit: (words: string) => void;
   remove: () => void;
@@ -31,7 +33,7 @@ export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string }
   const at = (d: any) => placed(d, items[itemOf(d.ref)]?.keys);
   const entry = (section: At['section'], d: any, label: string, says: string): Entry => ({
     section, key: d.key, rev: d.rev, ref: at(d).ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
-    held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })),
+    held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })), waits: isJudged(section, d) && waitsAt(items, d.ref),
     edit: (words) => {
       if (finished || section === 'answers' || section === 'ticks') return;
       if (section === 'text') drafts.setText(words); else drafts.set(section, d.key, { ...drafts.get(section, d.key), [section === 'comments' ? 'text' : 'value']: words });
@@ -47,8 +49,8 @@ export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string }
   ];
 }
 
-/** Picks that are not sent because their field, or what was picked, is no longer there. */
-const goneNow = () => queued({ text: '', comments: [], answers: [], ticks: [], fields: pending().gone });
+/** What is not sent: picks whose field, or what was picked, is no longer there, and what waits with its item or part. */
+const goneNow = () => { const { gone, kept } = pending(); return queued({ text: '', comments: [], ...kept, fields: [...kept.fields, ...gone] }); };
 export const useGone = (): Entry[] => { useQueued(); return goneNow(); };
 export const useQueued = (): Entry[] => { usePending(); useSurface((s) => [s.refusals, s.finished, Object.values(s.items).map((i) => i.keys)]); return queued(); };
 
@@ -106,14 +108,14 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   const all = pending();
   const only = (section: 'answers' | 'comments' | 'ticks' | 'fields') => all[section].filter((d) => has(at, { section, key: d.key, rev: d.rev }));
   const sent = { ...(at.some((a) => a.section === 'text') ? { text: all.text, textRev: all.textRev } : { text: '' }), answers: only('answers'), comments: only('comments'), ticks: only('ticks'), fields: only('fields') };
-  const keep = sentValues(sent.fields); const told = everything || plan ? goneNow() : [];
+  const keep = sentValues(sent.fields); const told = everything || plan ? goneNow().filter((e) => !e.waits) : [];
   trying(at, plan);
   try {
-    const { left = [] } = await post('submit', { ...sent, plan }) as { left?: { key: string }[] }; const out = new Set(left.map((d) => d.key));
-    keep(out); drafts.clearSent({ ...sent, fields: sent.fields.filter((f) => !out.has(f.key)) });
+    const { left = [] } = await post('submit', { ...sent, plan }) as { left?: At[] }; const isOut = (section: At['section']) => (d: { key: string }) => left.some((l) => l.section === section && l.key === d.key); const went = (section: 'answers' | 'ticks' | 'fields') => sent[section].filter((d) => !isOut(section)(d));
+    keep(new Set(sent.fields.filter(isOut('fields')).map((f) => f.key))); drafts.clearSent({ ...sent, answers: went('answers'), ticks: went('ticks'), fields: went('fields') });
     const { pointed, before } = getState(); const open = sent.comments.find((c) => c.key === pointed);
     if (open && before) setState({ before: drafts.leftOf('comments', before, open.rev, open.text) }); // a cancel restores no more than is left of it
-    for (const e of goneNow()) if (has(told, e)) e.remove(); // the user could see that these are not sent
+    for (const e of goneNow()) if (has(told, e) && !e.waits) e.remove(); // the user could see that these are not sent
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
     return true;
   } catch (e) {

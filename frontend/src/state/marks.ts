@@ -74,7 +74,7 @@ function settle(name?: string) {
 }
 const arrived = new Map<string, number>(); // item → when it became what it is now
 const keyed = new Map<string, string>(); // item → its content key, which tells that its print still holds
-const unread = new Set<string>(); // items whose file was not read yet at the first visit: they belong to it
+const unread = new Set<string>(); // items without data at the first visit: they belong to it
 
 /** Takes a new state of the surface, right before the page draws it, so that a mark comes with its content. */
 export function take(next: ServerState) {
@@ -116,11 +116,11 @@ function newsOf(ref: string): News | null {
 }
 /** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
 function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
-  const all = pending();
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => all[section].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
+  const all = pending(); const { kept } = all;
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
 }
 /** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
-const isAsked = (ref: string) => { const { needs, plans } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, isForNow)); };
+const isAsked = (ref: string) => { const { needs, plans, askedAt } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, (section, d) => isForNow(section, d, askedAt[ref]))); };
 /** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
 const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {

@@ -1,7 +1,8 @@
 // What goes out in the user's name is what they meant, once, and only while it is wanted.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { describe, test } from 'node:test';
-import { block, choice, plan, rig, settle, text, until } from '../rig.mjs';
+import { block, choice, plan, rig, sent, settle, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
 const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
@@ -189,7 +190,7 @@ test('a comment at a position goes out with the address where that thing is now,
 });
 
 test('a comment settles what was asked at the address it was written at, also when a file moved its line since', async (t) => {
-  const r = await rig(t); await r.put({ x: { kind: 'own', needs_you: ['n9'], data: {}, files: { words: r.file('w.txt', 'one').file } } }, OWN); const c = { ref: 'x/n9', label: 'line 9', text: 'hm', ...r.words('x/n9') };
+  const r = await rig(t); await r.put({ x: { kind: 'own', needs_you: ['n9'], data: { words: r.file('w.txt', 'one') } } }, OWN); const c = { ref: 'x/n9', label: 'line 9', text: 'hm', ...r.words('x/n9') };
   r.file('w.txt', 'two'); await until('the file', () => r.key('x/n9') !== c.seen); assert.deepEqual(r.view().needs, ['x/n9']);
   await r.submit({ comments: [{ ...c, place: { ref: 'x/n10', label: 'line 10', key: r.key('x/n9') } }] }); assert.equal(r.cc.prompts()[0], `On "line 10" (x/n10)${MARKED}: hm`); assert.deepEqual(r.view().needs, []);
 });
@@ -230,7 +231,7 @@ test('words go out marked when what they were written about has changed or gone,
 async function planned(t) {
   const r = await rig(t, { options: { graceMs: 600_000 } });
   r.cc.row.mode = 'plan';
-  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block({ items: { p: plan() } })}`); });
+  let id; await r.cc.turn(() => { id = r.cc.plan(`Intro${block(sent({ p: plan() }))}`); });
   await until('the plan', () => r.view().plans.p);
   return { r, id, decide: (action, more = {}, by = {}) => r.submit({ plan: { action, toolUseId: id, item: 'p', ...by }, ...more }) };
 }
@@ -253,7 +254,7 @@ test('sending back stays in plan mode and names each commented item', async (t) 
 });
 
 for (const [why, act, message] of [
-  ['replaced by a newer plan', (r) => r.cc.turn(() => r.cc.plan(block({ items: { p: plan('New') } }))), /replaced by a newer|no longer waiting/],
+  ['replaced by a newer plan', (r) => r.cc.turn(() => r.cc.plan(block(sent({ p: plan('New') })))), /replaced by a newer|no longer waiting/],
   ['replaced by one without a block', (r) => { r.cc.set({ status: 'turn' }); r.cc.plan('bare'); }, /no longer waiting/],
   ['decided in chat', (r) => r.cc.echo('I approve the plan. Please proceed with the implementation.'), /no longer waiting/],
   ['overwritten by a later update', (r) => r.put({ p: plan('Something else') }), /no longer the plan/],
@@ -285,7 +286,7 @@ test('an approval that cannot be delivered restores plan mode', async (t) => {
 
 test('a plan that is a part of another item is approved like any other', async (t) => {
   const r = await rig(t); r.cc.row.mode = 'plan';
-  let toolUseId; await r.cc.turn(() => { toolUseId = r.cc.plan(block({ items: { p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } } })); }); await settle();
+  let toolUseId; await r.cc.turn(() => { toolUseId = r.cc.plan(block(sent({ p: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: plan().data }] } } }))); }); await settle();
   assert.equal((await r.submit({ plan: { action: 'approve', toolUseId, item: 'p/steps' } })).ok, true);
 });
 
@@ -341,7 +342,7 @@ describe('what waits on the user', { concurrency: 8 }, () => {
 
   test('ends with words begun before a file of the item changed, and with a row inside a part', async (t) => {
     const r = await rig(t); const at = (name) => r.view().sentAt[name];
-    await r.put({ n: { kind: 'comment', needs_you: true, files: { prompt: r.file('why.md', 'Why?').file } }, p: { kind: 'page', needs_you: ['tbl/l'], data: { parts: [{ id: 'tbl', ...TABLE() }] } } });
+    await r.put({ n: { kind: 'comment', needs_you: true, data: { prompt: r.file('why.md', 'Why?') } }, p: { kind: 'page', needs_you: ['tbl/l'], data: { parts: [{ id: 'tbl', ...TABLE() }] } } });
     const begun = { ...words('because', 'n', 'Why?'), seen: r.key('n'), itemAt: at('n') }; const key = begun.seen;
     r.file('why.md', 'Why not?'); await until('the file to be read', () => r.key('n') !== key);
     assert.equal((await r.submit({ fields: [begun] })).ok, true); assert.deepEqual(r.view().needs, ['p/tbl/l']);
@@ -351,5 +352,82 @@ describe('what waits on the user', { concurrency: 8 }, () => {
   test('is nothing on a finished surface', async (t) => {
     const r = await rig(t, { items: { q: choice(), n: note({ needs_you: true }) } }); await r.post('finish'); assert.deepEqual(r.view().needs, []);
     await r.post('reopen'); assert.deepEqual(r.view().needs, ['q', 'n']);
+  });
+});
+
+// Rule: a write beside what the user wrote on does not concern it, however the two are shown.
+describe('after one card was written', () => {
+  const LANES = [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }]; const card = (id) => ({ id, title: `Card ${id}`, lane: 'todo', owner: 'Ada' });
+  const bind = { lanes: 'board/lanes', cards: { each: 'board/cards', bind: { title: 'title', lane: 'lane' } } };
+  const open = async (t) => { const r = await rig(t); await r.put(undefined, { layout: { work: { kind: 'board', bind } }, set: { board: { lanes: LANES, cards: ['c11', 'c12'].map(card) } }, needs_you: { work: ['c11', 'c12'] } }); return r; };
+  const comment = (r, id) => ({ ref: `work/${id}`, label: `Card ${id}`, text: `on ${id}`, ...r.words(`work/${id}`) });
+  test('a comment on the other goes out as it is and settles its mark; one on this card is marked as on an earlier version', async (t) => {
+    const r = await open(t); const [on11, on12] = ['c11', 'c12'].map((id) => comment(r, id)); await r.put(undefined, { set: { 'board/cards/c12/lane': 'done' } });
+    await r.submit({ comments: [on11] }); assert.doesNotMatch(r.cc.prompts().at(-1), /earlier version/); assert.deepEqual(r.view().needs, ['work/c12']);
+    await r.submit({ comments: [on12] }); assert.match(r.cc.prompts().at(-1), /earlier version/); assert.deepEqual(r.view().needs, ['work/c12'], 'it was not about what is there now');
+  });
+  test('words from before the conductor asked do not settle what it asked since, though nothing else was written', async (t) => {
+    const r = await open(t); await r.put(undefined, { needs_you: { work: false } }); const old = { ...comment(r, 'c11'), seen: 'another version' }; await r.put(undefined, { needs_you: { work: ['c11'] } });
+    await r.submit({ comments: [old] }); assert.deepEqual(r.view().needs, ['work/c11']);
+  });
+  test('a value that the user sent is listed as not written until its own entry is, also with the same value', async (t) => {
+    const r = await open(t); const move = (id, value = 'done') => ({ ref: `work/${id}`, label: `Card ${id}`, value, start: 'todo', ...r.words(`work/${id}`) });
+    const left = async () => (await r.tool('read_surface')).unwritten.map((u) => `${u.ref}=${u.value}`);
+    await r.submit({ fields: [move('c11'), move('c12')] }); assert.deepEqual(await left(), ['work/c11=done', 'work/c12=done']);
+    await r.put(undefined, { set: { 'board/cards/c12/lane': 'done', 'board/cards/c11/owner': 'Bo' } }); assert.deepEqual(await left(), ['work/c11=done'], 'the board does not show the owner');
+    assert.match((await r.tool('read_surface', {}, { format: 'text' })).text, /Sent by the user and not written yet: Card c11 \(work\/c11\): done/);
+    await r.put(undefined, { set: { 'board/cards/c11/lane': 'todo' } }); assert.deepEqual(await left(), [], 'writing the value that was there is an answer too');
+  });
+});
+
+// Rule: what waits cannot be judged, which is not the same as gone. Whatever the user did there stays as it is until it is shown again, or leaves the layout.
+describe('a send leaves alone what belongs to something that waits', () => {
+  const LANES = [{ id: 'todo', label: 'To do' }, { id: 'done', label: 'Done' }]; const CARDS = ['c1', 'c2'].map((id) => ({ id, title: `Card ${id}`, lane: 'todo' }));
+  const asks = [{ id: 'q', kind: 'choice', title: 'Store', data: choice().data }];
+  const PLACES = { 'an item': [(kind, bind) => ({ i: { kind, bind } }), 'i'], 'a part': [(kind, bind) => ({ i: { kind: 'page', parts: [{ id: 'in', kind, bind }] } }), 'i/in'] };
+  const later = (r, name, value) => { const f = r.file(name, ''); fs.rmSync(f.file.path); return { f, come: () => fs.writeFileSync(f.file.path, JSON.stringify(value)) }; };
+  /** Until nothing waits any more: a key alone may be that of what is around it. */
+  const back = (r) => until('the data', () => { const { waiting, data } = r.view().items.i; return !waiting && !data.parts?.some((p) => p.kind === 'waiting'); });
+  const left = async (r) => (await r.tool('read_surface')).unwritten.map((u) => [u.ref, u.value, u.path]);
+  for (const [what, [lay, at]] of Object.entries(PLACES)) {
+    /** A board on screen, one of whose cards was moved, and what makes it wait and come back. */
+    const open = async (t) => {
+      const r = await rig(t); await r.put(undefined, { layout: lay('board', 'b'), set: { b: { lanes: LANES, cards: CARDS } } }); const late = later(r, 'lanes.json', LANES);
+      const move = (id, more = {}) => ({ ref: `${at}/${id}`, key: `${at}/${id}`, label: `Card ${id}`, value: 'Done', start: 'To do', ...r.words(`${at}/${id}`), ...more });
+      return { r, move, hide: () => r.put(undefined, { remove: ['b/lanes'], sources: { 'b/lanes': late.f } }), show: async () => { late.come(); await back(r); } };
+    };
+    test(`${what}: a value that was sent stays in \`unwritten\`, with its path, until it is written`, async (t) => {
+      const { r, move, hide, show } = await open(t); await r.submit({ fields: [move('c1')] }); await hide(); const want = [[`${at}/c1`, 'Done', 'b/cards/c1']];
+      assert.deepEqual(await left(r), want); await r.submit({ text: 'about something else' }); assert.deepEqual(await left(r), want); await show(); assert.deepEqual(await left(r), want);
+      await r.put(undefined, { set: { 'b/cards/c1/lane': 'done' } }); assert.deepEqual(await left(r), []);
+    });
+    test(`${what}: a value leaves \`unwritten\` when its entry is written or taken out while the rest waits, and not for a write beside it`, async (t) => {
+      const { r, move, hide, show } = await open(t); await r.submit({ fields: [move('c1'), move('c2')] }); await hide(); const refs = async () => (await left(r)).map(([ref]) => ref);
+      await r.put(undefined, { set: { 'b/cards/c3': { title: 'Card c3', lane: 'todo' } } }); assert.deepEqual(await refs(), [`${at}/c1`, `${at}/c2`]);
+      await r.put(undefined, { set: { 'b/cards/c1/lane': 'done' } }); assert.deepEqual(await refs(), [`${at}/c2`]); await r.put(undefined, { remove: ['b/cards/c2'] }); assert.deepEqual(await refs(), []); await show(); assert.deepEqual(await refs(), []);
+    });
+    test(`${what}: a value, a pick and a tick that were not sent are left out and named, and the rest goes`, async (t) => {
+      const { r, move, hide } = await open(t); const [plain, given] = [move('c1'), { ...move('c2'), option: true }]; given.given = given.about; const ticked = { ref: `${at}/c1`, key: 'tick', label: 'Card c1', seen: plain.seen }; await hide();
+      const v = await r.submit({ text: 'hello', fields: [plain, given], ticks: [ticked] }); assert.deepEqual([v.text, v.left.map((l) => l.key).sort()], ['hello', [plain.key, given.key, 'tick'].sort()]);
+      assert.match((await r.submit({ fields: [plain] })).error, /wait.* for data/); assert.equal(r.cc.prompts().length, 1);
+    });
+    test(`${what}: words on it go out`, async (t) => {
+      const { r, move, hide } = await open(t); const { value: _, start: __, ...on } = move('c1'); await hide(); await r.submit({ comments: [{ ...on, text: 'why?' }] }); assert.match(r.cc.prompts().at(-1), /why\?/);
+    });
+    test(`${what}: a question that was answered does not open again`, async (t) => {
+      const r = await rig(t); await r.put(undefined, { layout: lay('page', 'b'), set: { b: { parts: asks, intro: 'Read this' } } }); const q = `${at}/q`; await r.submit({ answers: [{ ref: q, picks: [choice().data.options[0].id], label: 'Store', seen: r.key(q) }] }); assert.deepEqual(r.view().needs, []);
+      const late = later(r, 'intro.json', 'Read this'); await r.put(undefined, { remove: ['b/intro'], sources: { 'b/intro': late.f } }); await r.submit({ text: 'about something else' });
+      late.come(); await back(r); assert.deepEqual(r.view().needs, []); assert.ok(r.view().answered[q]);
+    });
+    test(`${what}: once it leaves the layout, or is bound in another way, what was sent there is no longer listed`, async (t) => {
+      const { r, move, hide } = await open(t); await r.submit({ fields: [move('c1')] }); await hide(); await r.put(undefined, { layout: lay('board', 'other') }); assert.deepEqual(await left(r), []);
+      const again = await open(t); await again.r.submit({ fields: [again.move('c1')] }); await again.hide(); await again.r.put(undefined, { layout: { i: null } }); assert.deepEqual(await left(again.r), []);
+    });
+  }
+  test('a list of parts that is not there yet: what the item shows itself does not wait with it', async (t) => {
+    const Shell = 'export default ({ data }) => <b>{data.cards.length}{data.parts.length}</b>;'; const r = await rig(t);
+    await r.put(undefined, { layout: { s: { kind: 'shell', bind: 'shell', parts: [{ each: 'notes', kind: 'text' }] } }, set: { shell: { cards: CARDS } }, components: { Shell }, needs_you: { s: ['c1', 'c2'] } }); assert.equal(r.view().items.s.data.parts[0].kind, 'waiting');
+    const v = await r.submit({ ticks: [{ ref: 's/c2', key: 's/c2', label: 'Card c2', seen: r.key('s/c2') }] }); assert.deepEqual([v.left, r.cc.prompts().length, r.view().needs], [undefined, 1, ['s/c1']]);
+    await r.put(undefined, { remove: ['shell/cards/c1'] }); assert.deepEqual(r.view().needs, []);
   });
 });

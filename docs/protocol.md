@@ -16,11 +16,19 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | `GET /` | The page, with its content policy. 503 when it has not been built |
 | `GET /styles.css`, `/theme-init.js`, `/runtime/…`, `/assets/…` | Files of the built page |
 | `GET /c/<Name>.<hash>.js`, `/c/page-<hash>.css` | A compiled component, a stylesheet. Named by content, cached for good |
-| `GET /file/<surface>/<id>` | A picture that an item of the surface names. Any other id is a 404 |
+| `GET /file/<surface>/<id>` | A picture that a [source](#source) of the surface names, read first if need be. Any other id is a 404. In the context stands this address, with `?v=<hash of the content>` |
 | `GET /api/surfaces` | `{surfaces: [{name, title, finished, waits, running, at}], unreadable: [<name>]}` |
 | `GET /api/events?s=<surface>&page=<page id>` | The state of the surface, as server-sent events. 404 `NO_SURFACE` |
 
 - **The stream** sends `event: state` with the whole state, at once and whenever it changes. Its type is `ServerState` in `frontend/src/state/page.ts`. Comment lines (`: ping`) keep it open.
+- **When something was sent** stands beside the items, since a new time is no reason to draw one again:
+
+  | Field | Holds |
+  |---|---|
+  | `at` | When the conductor last updated the surface |
+  | `sentAt` | Address → when the conductor last sent what is there: for each item, part and entry. Any other address has the time of the nearest around it (`keyAt`, `shared/names.js`) |
+  | `askedAt` | Address of a mark of the conductor → when it was asked for |
+- **An item that waits** for its data has `waiting`: `file` or `content`. A part that waits is one of the kind `waiting`.
 - **`build`** in the state is the id of the built page. A page with another id reloads.
 - **A page** is known by an id it makes itself, in `page` of every request. It says goodbye when it leaves, and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
@@ -48,7 +56,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | `answers` | Drafts with `picks`: the ids of the chosen options |
 | `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
-| `fields` | Drafts with `value` |
+| `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, the tools list it in `unwritten` |
 | `plan` | `{action: "approve" \| "reject", toolUseId, item, key}`: the plan, the item that shows it, and the content key it was read in |
 
 Every draft has:
@@ -60,12 +68,12 @@ Every draft has:
 | `rev` | The id of its last edit. One that has gone out is left out |
 | `seen` | The content key of the element when it was entered |
 | `about` | For `comments` and `fields`: address → content key, of the entries that `ref` names. When one has changed or gone, the words go out marked. Without it, `seen` decides that |
-| `itemAt` | When the conductor had sent the item it was entered on |
+| `itemAt` | The `at` of the state it was entered on |
 | `place` | Only for `comments` at a position, such as a line of code: `{ref, label, key}`, where that thing stands now and the content key of the version that this holds for; null when it is not there for certain. The message names that address. With null, or a `key` that is not the present one, it names the element around it. `ref` stays the address it was written at: marks and what it settles go by that |
 | `given` | Only for `fields` that were picked from a list: address → content key, of the entries that the pick is about, as `about` has them: the field, and what was picked if that is an entry of its own, such as a lane. They are of the version shown when the page knows the option to be there, else of the one it was picked in. When one has changed the field is refused, and when one has gone it is left out (`pickIs`, `shared/names.js`). A pick whose option is gone is not sent at all |
 | `key` | Its key in the queue of the page |
 
-- **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` the picks that were left out because their field is gone, or `{ok: true, repeated: true}` when all of it had gone out before.
+- **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` what was left out: picks whose field is gone, and answers, ticks and values whose item or part waits for its data, or `{ok: true, repeated: true}` when all of it had gone out before.
 - **`STALE`** for picks, ticks and `fields` with `given` has `details.held: [{section, key}]`: the drafts that no longer hold, also when nothing else was sent than picks whose field is gone.
 
 ### Refusals
@@ -98,7 +106,17 @@ The tools with their fields and descriptions are in [conductor.plugin.json](../c
 | `WORKSHOP_FAILED` | The workshop itself failed, not the component |
 | `TOOL_UNKNOWN` | There is no such tool |
 
-A file that cannot be read, such as one on a System that is not reachable, is no refusal: the update holds, and the answer names it in `problems`.
+What `update_surface` answers beside a refusal:
+
+| Case | Answer |
+|---|---|
+| A file that does not exist yet | The update holds. `no_data` names what shows it, and the file |
+| A file that is gone, or on a System that is not reachable | The update holds, and `problems` names the path. The page keeps what was last read from that file, or shows that it waits |
+| A file that is there but cannot be used: too large, not valid JSON, no access, an unknown project | A refusal |
+| A path that nothing on the surface shows | The update holds, and `problems` names it |
+| Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
+| The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
+| A field that the tool does not have | A refusal, in every tool |
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 
@@ -136,18 +154,70 @@ Events that count: `plan_request`, `user_question`, `turn_end`, and `system` wit
 
 A fenced block with the info string `surface` in the text of a plan, holding a JSON object. Inside another fence it is an example and is ignored. Its fields are `FIELDS` in `src/blocks.js`, with the meaning they have in `update_surface`; any other field is refused. The conductor hears of a refusal as a [reminder](architecture.md#reminders).
 
-### Item
+### Layout
+
+Item name → node, or `null` to remove the item; its data stays in the context.
 
 | Field | Holds |
 |---|---|
-| `kind` | The component that draws it |
-| `title` | |
-| `data` | What the component gets. In a list, `id` names an entry; `parts` holds items of their own, each with an `id` |
-| `files` | Key of `data` → file that gives its value |
-| `file` | The file that holds the whole item, in place of the other fields |
-| `needs_you` | `true` for the whole item, or a list of ids in it |
+| `kind` | The component that draws it. Left out: what is bound says it |
+| `title` | Words, or `{"bind": path}`. Nothing at that path: no title |
+| `bind` | One path: the object there is the `data`. Or an object: key of `data` → path, or → `{"each": path of a list, "bind": {key → path in the entry}}` for a list with only some keys of each entry |
+| `settings` | Fixed keys of `data`, such as column headings |
+| `parts` | A list of nodes, each with `id` (one part) or `each` (path of a list: one part per entry). Becomes `data.parts` |
 
-A file is `{path, project?, worktree?}`: inside its project, or an absolute path without one. A worktree needs its project.
+```json
+{ "review": { "kind": "page", "bind": "review", "parts": [
+    { "id": "sum", "kind": "text", "bind": "summary" },
+    { "each": "findings", "kind": "finding", "title": { "bind": "name" } },
+    { "id": "who", "kind": "table", "bind": { "rows": "/people" }, "settings": { "columns": [ { "id": "name", "label": "Who" } ] } } ] } }
+```
+
+- **Scope**, what a path starts from:
+
+  | Paths of | Start from |
+  |---|---|
+  | An item | The root of the context |
+  | The bound title and the parts of a node with a one-path `bind` | The piece at that path |
+  | Those of a node with an object `bind`, or none | The scope around the node |
+  | A node with `each`, its title and its parts | The entry |
+
+  `/` in front starts at the root anywhere. `.` is the scope itself.
+- **`each`**: a part has the address `<parent>/<entry id>`. `bind` is `.`, the entry, when left out.
+- **Without `kind`**, a node needs a one-path `bind` or `each`, and has no `title`, `settings` or `parts`: the piece is `{kind, title?, data}`.
+- **The `id` of an entry** that is bound as a whole is not in its `data`. `{"record": "."}` gives the entry with its id.
+- **What is shown elsewhere is left out**: with a one-path `bind`, `data` is without the keys that the node's own title or its parts name in one relative step. An object `bind` gives exactly what it lists.
+- **A key that is not there**: the node waits, for any path of its `bind`. In `{"each", "bind"}` the key is left out of that entry.
+- **A file that is not there yet** makes the node wait when it fills a path of its `bind`, or a key directly in the object that its one path names (without `kind`, also one directly in that object's `data`). A key that the title or a part takes does not count.
+- **Deeper in**, as in an entry of a list, nothing makes the node wait: it is drawn without what is not there, and `no_data` names it. If the component cannot be drawn so, the update is refused, and the refusal names the files that are not there yet.
+- **A key twice**, in `settings` or `parts` and in what is bound, is refused.
+- A component of an agent that exports `fields` needs `parts: 'any'` there to hold parts.
+- In a list in `data`, `id` names an entry. `parts` in `data` holds items of their own, each with an `id`.
+
+### Context
+
+One JSON object, the data of the surface. A path is steps with `/` between them; a step is a key of an object or the `id` of a list entry: `board/cards/c12/lane`.
+
+| Field of an update | Meaning |
+|---|---|
+| `set` | Path → value. Replaces what is there; `null` is a value. A list entry stays in its place, a new id is added at the end, and `id` is filled in |
+| `remove` | Paths to take out. Ends every source at or in them |
+| `list_order` | Path of a list → ids. Those come first, the others follow as they stood |
+| `sources` | Path → [source](#source) |
+| `needs_you` | Item name → `true` for the whole item, ids in it, or `false`. Replaces the earlier marks of that item, and asks again |
+
+- They are applied in the order `remove`, `set`, `sources`, `list_order`. Two paths of `remove`, of `set` or of `sources` may not lie in one another.
+- Every step but the last must exist. There are no indexes: a list whose entries have no ids is set whole.
+- A name at the top has the form `ID_RE` (`shared/names.js`). An id is unique in its list.
+- A key with `/` in it may stand in the data, and cannot be named: set what is around it.
+
+### Source
+
+`{"file": {"path", "project"?, "worktree"?}}`: the file is inside its project, or has an absolute path without one. A worktree needs its project.
+
+- JSON becomes data, a picture its address for the `src` of an `image`, anything else a text. In the place of a list entry it must be an object.
+- One piece has one source. `set` at or in it is refused, and so is `set` around it, unless the same update names the source again. `remove` ends it.
+- A path that gets another file is empty until that file is read. The same file named again keeps what was read.
 
 ### Message to the conductor
 

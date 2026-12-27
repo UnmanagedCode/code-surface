@@ -2,7 +2,7 @@
 // with a tap. The marks end by themselves, move nothing, and an agent's own component has them only if it asks.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, settle, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, text, until } from '../rig.mjs';
 import { namedIn } from '../../src/items.js';
 import { browser, openPage, rig } from './browser.mjs';
 
@@ -46,7 +46,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
   // Pins: what waits is counted wherever it is, and each tap shows the next, free of the docked rows, and then the first again.
   test('a question, a plan and a marked item are counted, and the taps reach each in turn', async (t) => {
     const r = await rig(t, { items: { f1: filler(), q: choice(), f2: filler(), n: { kind: 'comment', needs_you: true, data: { prompt: 'Why?' } }, f3: filler() } });
-    await r.cc.turn(() => r.cc.plan(block({ items: { p: plan() } }))); await settle();
+    await r.cc.turn(() => r.cc.plan(block(sent({ p: plan() })))); await settle();
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3); assert.equal(await page.locator('.count').getAttribute('aria-label'), '3 waiting on you. Go to the next');
     const reached = [];
     for (let i = 0; i < 4; i++) {
@@ -68,7 +68,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
 
   // Pins: a pick on an earlier version is no pick; notes on a plan do not decide it, and a decision that did not arrive leaves it waiting.
   test('an old pick does not count as entered, and a plan waits until it is decided', async (t) => {
-    const r = await rig(t, { items: { q: choice() } }); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan() } }))); await settle();
+    const r = await rig(t, { items: { q: choice() } }); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan() })))); await settle();
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await page.getByLabel('Files', { exact: true }).click(); await pillIs(page, 'q', 'Not sent yet');
     await r.put({ q: choice('Which store?', ['SQLite', 'Paper']) }); await pillIs(page, 'q', 'Waiting on you'); await page.getByRole('button', { name: 'Discard' }).click();
     await item(page, 'p').locator('.step .comment-btn').first().click(); await page.getByLabel('Your comment on Step one').fill('why?'); assert.equal(await pill(page, 'p'), 'Waiting on you');
@@ -151,7 +151,7 @@ describe('marks', { concurrency: 2 }, () => { for (const size of SIZES) describe
   // Pins: a draft answers the version it was made for. A new question waits, whatever lies on it; a file that changed makes no new question.
   test('words on an earlier version leave the new one waiting; words begun before a file changed end it', async (t) => {
     const ask = (prompt) => ({ kind: 'comment', needs_you: true, data: { prompt } }); const r = await rig(t, { items: { n: ask('Why?'), q: choice() } });
-    await r.put({ l: { kind: 'text', needs_you: true, files: { text: r.file('l.md', 'live one').file } } });
+    await r.put({ l: { kind: 'text', needs_you: true, data: { text: r.file('l.md', 'live one') } } });
     const page = await openPage(t, r, { context: await contextOf(t, size) }); await countIs(page, 'waiting', 3);
     await page.getByRole('textbox', { name: 'Why?', exact: true }).fill('because'); await pillIs(page, 'n', 'Not sent yet'); await item(page, 'q').locator('.comment-btn').first().click(); await item(page, 'q').locator('textarea').first().fill('hm'); await until('a comment on q', async () => await pill(page, 'q') === 'Not sent yet');
     await r.put({ n: ask('Why not?'), q: choice('Which queue?') }); await pillIs(page, 'n', 'Waiting on you'); await pillIs(page, 'q', 'Waiting on you'); assert.equal(await count(page, 'waiting'), 3);

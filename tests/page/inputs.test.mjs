@@ -2,7 +2,7 @@
 // is never lost and goes out once, marked when what it is about has changed or gone.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { block, choice, plan, settle, sleep, text, until } from '../rig.mjs';
+import { block, choice, plan, sent, settle, sleep, text, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const rows = (name, days = 1) => ({ kind: 'table', title: 'Cleanup', data: { tick: true, columns: [{ id: 'name', label: 'Action' }, { id: 'days', label: 'Days' }], rows: [{ id: 'a', name, days }, { id: 'b', name: 'Other', days: 2 }] } });
@@ -97,15 +97,15 @@ describe('a press on something that is replaced before it is let go does nothing
     touch: async (page, l, change) => { const at = await center(l); const c = await page.context().newCDPSession(page); await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] }); await change(); await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); },
     space: async (page, l, change) => { await l.focus(); await page.keyboard.down(' '); await change(); await page.keyboard.up(' '); },
   };
-  const checked = (r, page) => page.locator('main :checked').count(); const sent = (r) => r.cc.prompts().length;
-  const present = (title) => (r) => r.cc.turn(() => r.cc.plan(block({ items: { x: plan(title) } })));
+  const checked = (r, page) => page.locator('main :checked').count(); const count = (r) => r.cc.prompts().length;
+  const present = (title) => (r) => r.cc.turn(() => r.cc.plan(block(sent({ x: plan(title) }))));
   const offer = (description) => async (r) => { await r.put(undefined, { components: { Note: 'export default () => <p>a note</p>;' } }); await r.tool('propose_save', { type: 'component', name: 'Note', description, example: {} }); };
   const put = (x) => (r) => r.put({ x });
   const WHAT = {
     tick: [put(rows('Copy')), put(rows('Original')), (p) => p.getByRole('checkbox').first(), checked],
     option: [put(choice()), put(choice('Which store?', ['SQLite', 'Delete'])), (p) => p.getByRole('radio').last(), checked],
     'label of an option': [put(choice()), put(choice('Which store?', ['SQLite', 'Delete'])), (p) => p.locator('.option strong').last(), checked, ['mouse', 'touch']],
-    Approve: [present('Archive it'), present('DROP it'), (p) => p.getByRole('button', { name: 'Approve' }), sent],
+    Approve: [present('Archive it'), present('DROP it'), (p) => p.getByRole('button', { name: 'Approve' }), count],
     Save: [offer('A note'), offer('Other words'), (p) => p.getByRole('button', { name: 'Save', exact: true }), async (r) => ((await r.tool('search_library', { name: 'Note' })).matches?.length ?? 0)],
   };
   for (const [what, [before, after, at, made, hows = Object.keys(HOW)]] of Object.entries(WHAT)) for (const how of hows) test(`${what}, by ${how}`, async (t) => {
@@ -121,7 +121,7 @@ describe('a press on something that is replaced before it is let go does nothing
 
 // Rule: the server refuses a decision from a page that is behind, and what was written stays.
 test('Approve on a plan that was replaced while its page could not follow approves nothing', async (t) => {
-  const r = await rig(t); await r.cc.turn(() => r.cc.plan(block({ items: { p: plan('Archive the database') } }))); await settle();
+  const r = await rig(t); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan('Archive the database') })))); await settle();
   const page = await openPage(t, r); await page.getByText('Archive the database', { exact: true }).waitFor(); await page.box.fill('careful');
   await page.evaluate(() => { const real = window.fetch; window.fetch = async (u, o) => { if (String(u).endsWith('submit')) await new Promise((go) => { window.go = go; }); return real(u, o); }; });
   await page.getByRole('button', { name: /^Approve/ }).click(); await r.put({ p: plan('DROP the database') }); await page.evaluate(() => window.go());

@@ -1,81 +1,69 @@
-// What an item is, and what can be read from one: its questions, plans, files and the components that draw it.
+// What can be read from an item, `{kind, title, data}`, as its layout and the context make it (layout.js): its questions, plans, times and the components that draw it.
 import { createHash } from 'node:crypto';
 import { componentOf, entriesOf, ID_RE, isBuiltIn, isEntry, NAME_RE } from '../shared/names.js';
+import { duplicateId, isObject, twice } from './context.js';
 
 export const hash = (s) => createHash('sha256').update(typeof s === 'string' ? s : JSON.stringify(s)).digest('hex').slice(0, 12);
-export const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** The first id used twice among siblings, or null. An id is an address, so it must be unique where it is read. */
-function duplicateId(v) {
-  if (Array.isArray(v)) {
-    const seen = new Set();
-    for (const e of v) {
-      if (isObject(e) && e.id !== undefined) { if (seen.has(e.id)) return e.id; seen.add(e.id); }
-      const inner = duplicateId(e);
-      if (inner !== null) return inner;
-    }
-  } else if (isObject(v)) for (const e of Object.values(v)) { const inner = duplicateId(e); if (inner !== null) return inner; }
-  return null;
-}
-
-const FIELDS = new Set(['kind', 'title', 'data', 'files', 'file', 'needs_you']);
-function refProblem(r) {
-  if (!isObject(r) || typeof r.path !== 'string' || !r.path) return 'must be an object with a "path"';
-  if (r.project === undefined && r.worktree !== undefined) return 'names a worktree but no project';
-  if ([r.project, r.worktree].some((x) => x !== undefined && typeof x !== 'string')) return '"project" and "worktree" must be names';
-  if (r.project === undefined && !/^(\/|[A-Za-z]:[\\/])/.test(r.path)) return 'needs a "project", or an absolute path';
-  if (r.project !== undefined && /^(\/|[A-Za-z]:|\\)/.test(r.path)) return 'must be a path inside its project';
-  return null;
-}
-/** What is wrong with the form of an item: `[{at, message}]`. `lenient`: a field that is no item's is ignored, as in a worker's file. */
+const FIELDS = new Set(['kind', 'title', 'data']);
+/** What is wrong with the form of an item, as a layout and its context make it: `[{at, message}]`. `lenient`: a field that is no item's is ignored, as in a worker's file. */
 export function formProblems(address, v, { part = false, lenient = false } = {}) {
   const bad = (message, at = address) => [{ at, message }];
-  if (!isObject(v)) return bad('An item must be an object like {"kind": "text", "data": {…}}.');
-  if (part && v.needs_you !== undefined && !lenient) return bad(`A part has no "needs_you". Name it in that of its item: "needs_you": ["${address.slice(address.indexOf('/') + 1)}"].`);
   const unknown = Object.keys(v).filter((k) => !FIELDS.has(k) && !(part && k === 'id'));
   if (unknown.length && !lenient) return bad(`An item has no field ${unknown.map((k) => `"${k}"`).join(', ')}. Its content goes in "data".`);
-  if (v.file !== undefined) {
-    const p = refProblem(v.file);
-    if (p) return bad(`"file" ${p}.`);
-    return Object.keys(v).some((k) => k !== 'file' && k !== 'id') ? bad('With "file", the file holds the whole item: leave out the other fields.') : [];
-  }
   if (typeof v.kind !== 'string' || !NAME_RE.test(v.kind)) return bad('"kind" must name a component, such as "text".');
   if (v.title !== undefined && typeof v.title !== 'string') return bad('"title" must be a string.');
   if (v.data !== undefined && !isObject(v.data)) return bad('"data" must be an object.');
-  if (v.needs_you !== undefined && !part && typeof v.needs_you !== 'boolean' && !(Array.isArray(v.needs_you) && v.needs_you.every((id) => typeof id === 'string' && id.split('/').every((x) => ID_RE.test(x))))) return bad('"needs_you" must be true, false or a list of ids in the item.');
-  if (v.files !== undefined) {
-    if (!isObject(v.files)) return bad('"files" must be an object: key of "data" → file.');
-    for (const [k, r] of Object.entries(v.files)) { const p = refProblem(r); if (p) return bad(`"files.${k}" ${p}.`); }
-  }
   const dup = duplicateId(v.data);
-  if (dup !== null) return bad(`The id ${JSON.stringify(dup)} is used twice in one list. Every id must be unique.`);
+  if (dup !== null) return bad(twice(dup));
   const parts = v.data?.parts;
-  const inParts = Array.isArray(parts) ? parts.flatMap((p, i) => {
+  return Array.isArray(parts) ? parts.flatMap((p, i) => {
     if (!isObject(p) || typeof p.id !== 'string' || !ID_RE.test(p.id)) return bad(`Entry ${i + 1} of "parts" needs an "id" of letters, digits and . _ : -`);
-    return p.kind === undefined && p.file === undefined ? bad(`Entry ${i + 1} of "parts" has no "kind".`) : formProblems(`${address}/${p.id}`, p, { part: true, lenient });
+    return p.kind === undefined ? bad(`Entry ${i + 1} of "parts" has no "kind".`) : formProblems(`${address}/${p.id}`, p, { part: true, lenient });
   }) : [];
-  if (inParts.length || part || lenient || !Array.isArray(v.needs_you)) return inParts;
-  const { named, unknown: free } = namedIn(v);
-  const wrong = v.needs_you.find((id) => !named.includes(id) && !free.some((at) => !at || `${id}/`.startsWith(`${at}/`)));
-  if (wrong === undefined) return [];
-  const near = named.filter((id) => id.endsWith(`/${wrong}`));
-  return bad(`"needs_you" names "${wrong}", which is not in the item. ${named.length ? `It can name ${(near.length ? near : named).slice(0, 10).map((id) => `"${id}"`).join(', ')}.` : 'Use true for the whole item.'}`);
 }
 
 const validChoice = (d) => isObject(d) && typeof d.prompt === 'string' && Array.isArray(d.options) && d.options.every((o) => isObject(o) && typeof o.id === 'string' && typeof o.label === 'string');
 /** The lists of each built-in kind whose entries the page names, so that the user can comment on one. */
-const NAMED = { plan: ['items'], compare: ['options'], idea: ['sections'], table: ['rows'] };
-/** The ids in an item that the page names, as `needs_you` writes them; `unknown`: where only its component or a file knows them, '' for the whole item. */
-export function namedIn(item) {
+export const NAMED = { plan: ['items'], compare: ['options'], idea: ['sections'], table: ['rows'] };
+/** The ids in an item that the page names, as `needs_you` writes them; `unknown`: where only its component or a file knows them, '' for the whole item.
+ *  `isOpen(at)`: whether what stands there is still to come. */
+export function namedIn(item, isOpen = () => false) {
   const named = []; const unknown = [];
-  eachPart('', item, (ref, { kind, data, file, files }) => {
+  eachPart('', item, (ref, { kind, data }) => {
     const at = ref.slice(1); const add = (id) => named.push(at ? `${at}/${id}` : id);
     if (at) named.push(at);
-    if (file || files || !isBuiltIn(componentOf(kind))) { unknown.push(at); return; }
+    if (isOpen(at) || !isBuiltIn(componentOf(kind))) { unknown.push(at); return; }
     if (kind === 'idea') add('pitch');
     for (const list of NAMED[kind] ?? []) if (Array.isArray(data?.[list])) for (const e of data[list]) if (isObject(e) && typeof e.id === 'string') add(e.id);
   });
   return { named, unknown };
+}
+/** Whether an id is certainly not in the item, and what to say of it then: `[{id, message}]`. `canCome(id)`: whether a file can bring it. */
+export function strangersIn(ids, item, isOpen, canCome) {
+  const { named, unknown } = namedIn(item, isOpen);
+  return ids.filter((id) => !named.includes(id) && !canCome(id) && !unknown.some((at) => !at || `${id}/`.startsWith(`${at}/`))).map((id) => {
+    const near = named.filter((n) => n.endsWith(`/${id}`));
+    return { id, message: `"needs_you" names "${id}", which is not in the item. ${named.length ? `It can name ${(near.length ? near : named).slice(0, 10).map((n) => `"${n}"`).join(', ')}.` : 'Use true for the whole item.'}` };
+  });
+}
+/**
+ * Address → when the conductor last sent what is there, for the item, its parts and every entry that has a time of its own; `keyAt` gives any other address that of what is around it.
+ * `sentAt`: when its layout was sent; `boundAt`: when that last made its addresses show other paths; `made`, `places`: of `resolve`; `paths`: entry → its path in the context; `timeOf(paths)`: the newest write there.
+ */
+export function timesOf(name, { item, places, made }, { sentAt, boundAt, paths, timeOf }) {
+  const out = { [name]: Math.max(sentAt, timeOf(places.get(name).binds)) };
+  for (const [ref, entry] of entriesOf(name, item.data)) {
+    const shows = made.get(entry) ?? (paths.has(entry) ? [paths.get(entry)] : null);
+    if (shows) out[ref] = Math.max(out[ref] ?? 0, boundAt, timeOf(shows), places.has(ref) || !shows.length ? sentAt : 0);
+  }
+  return out;
+}
+/** Address → where in the context it stands, for the item, its parts and their entries: '' where that is no one path, or in the layout. */
+export function pathsOf(name, { item, places, from }, paths) {
+  const out = { [name]: places.get(name).path };
+  for (const [ref, entry] of entriesOf(name, item.data)) out[ref] ??= from.get(entry) ?? paths.get(entry) ?? places.get(ref)?.path ?? '';
+  return out;
 }
 /** Visits an item and its `parts`, at any depth, with the address the page gives each. */
 export function eachPart(name, item, visit) {

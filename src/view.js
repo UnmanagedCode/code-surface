@@ -1,9 +1,10 @@
 // The state of a surface as a page gets it.
 import { hash } from './items.js';
+import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
 
-export function createView({ store, updates, link, tracked, finished, open }) {
-  const { allKeys, keysNow, entriesNow, planProblem, needs } = open;
+export function createView({ store, updates, files, link, tracked, finished, open }) {
+  const { allKeys, keysNow, entriesNow, planProblem, marked, needs } = open;
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
     const done = finished(s); const plans = {};
@@ -16,20 +17,32 @@ export function createView({ store, updates, link, tracked, finished, open }) {
     return {
       name: s, title: surface.title, session: surface.session, order: surface.order,
       items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
-      // When each item was sent, beside the items: in them it would draw an item again that is still the same.
-      sentAt: Object.fromEntries([...store.records(s)].map(([n, r]) => [n, r.at])), needs: needs(s),
+      // When the conductor last sent anything, each entry, and each mark. Beside the items: in them it would draw an item again that is still the same.
+      at: store.meta(s).at, sentAt: store.times(s), askedAt: Object.fromEntries(marked(s).map(({ ref, at }) => [ref, at])), needs: needs(s),
       answered: st.answered ?? {}, plans, finished: done, proposals: store.proposals(s).map(proposalView), problem, css: updates.ready(s),
       sent: done ? null : st.sent ?? null, notice: st.notice ?? null,
     };
   }
   /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
   function shown(s, name, item) {
-    const { kind, title, data, waiting, absent, sources } = item;
-    return { kind, title, data, keys: keysNow(s, name, item), entries: entriesNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting, absent } : {}), ...(sources.length ? { sources } : {}) };
+    const { kind, title, data, waiting } = item; const sources = sourcesOf(s, name);
+    return { kind, title, data, keys: keysNow(s, name, item), entries: entriesNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting } : {}), ...(sources.length ? { sources } : {}) };
   }
-  /** A template's example items are drawn as the parts of one page. */
+  /** The projects on other systems that this item's files come from: `[{project, system, at, unreachable}]`, with `at` of the file read longest ago. */
+  function sourcesOf(s, name) {
+    const { shows } = store.made(s).get(name); const out = new Map();
+    for (const [path, { file }] of Object.entries(store.meta(s).sources)) {
+      const is = shows(path) && files.status(file);
+      if (!is) continue;
+      const id = `${is.project}@${is.system}`; const had = out.get(id);
+      out.set(id, { ...is, at: Math.min(had?.at ?? Infinity, is.at), unreachable: is.unreachable || !!had?.unreachable });
+    }
+    return [...out.values()];
+  }
+  /** What a template lays out is drawn as the parts of one page. */
   function proposalView(p) {
-    const spec = !p.example ? null : p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map((n) => ({ id: n, ...p.example[n] })) } };
+    const partOf = (n) => { const { item, waiting } = resolve(n, p.layout[n], { context: p.context, sources: {} }); return { id: n, ...item, ...(waiting ? { kind: 'waiting', data: { for: waiting } } : {}) }; };
+    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map(partOf) } };
     return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
       parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, entries: {}, components: p.components } };
   }

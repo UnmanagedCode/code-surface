@@ -31,21 +31,20 @@ const csp = (importMap) => [
 export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollMs, goneMs, now, workshop: given }) {
   const built = fs.existsSync(path.join(NODE, 'about.json')) && fs.existsSync(path.join(DIST, 'index.html'));
   const { build, abouts } = built ? JSON.parse(fs.readFileSync(path.join(NODE, 'about.json'), 'utf8')) : { build: 'none', abouts: {} };
+  const store = createStore({ dataDir }); // first: data that it does not read is left as it is
   const cacheDir = given?.cacheDir ?? path.join(dataDir, 'cache', build);
   fs.mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   if (!given) for (const old of fs.readdirSync(path.dirname(cacheDir))) if (old !== build) fs.rmSync(path.join(path.dirname(cacheDir), old), { recursive: true, force: true });
 
   const cc = createCc({ ccUrl, mcpUrl });
-  let files; // reads what the store's items name, and so needs the store
-  const store = createStore({ dataDir, live: (...a) => files?.live(...a) ?? null});
-  files = createFiles({ store, cc, cacheDir, now });
+  const files = createFiles({ store, cc, cacheDir, now });
   const workshop = given ?? createWorkshop({ nodeDir: NODE, srcDir: path.join(HERE, 'frontend', 'src'), cacheDir });
   let library; // needs `updates`, which asks it for components
   const updates = createUpdates({ store, workshop, cacheDir, files, library: { component: (...a) => library.component(...a) } });
-  const surfaces = createSurfaces({ store, updates, link: createCcLink({ url: ccUrl }), cc, cacheDir, graceMs });
+  const surfaces = createSurfaces({ store, updates, files, link: createCcLink({ url: ccUrl }), cc, cacheDir, graceMs });
   library = createLibrary({ dataDir, shippedDir: path.join(HERE, 'library'), srcDir: path.join(HERE, 'frontend', 'src'), abouts, store, surfaces, updates, workshop, cc });
   const pages = createPages({ build, store, surfaces, updates, goneMs });
-  const follower = createFollower({ store, files, updates, workshop, surfaces, pages, pollMs, now });
+  const follower = createFollower({ store, files, updates, surfaces, pages, pollMs, now });
   const tools = createTools({ store, surfaces, updates, library, pages });
 
   const app = express();
@@ -61,8 +60,8 @@ export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollM
   app.get(/^\/(styles\.css|theme-init\.js|(?:runtime|assets)\/[\w./-]+\.(?:js|css|woff2?))$/, (req, res) => file(res, DIST, req.params[0], req.params[0].startsWith('assets/') ? { 'cache-control': 'max-age=31536000, immutable' } : {}));
   // Compiled components and stylesheets carry a hash of their content.
   app.get(/^\/c\/([A-Z][A-Za-z0-9]*\.[0-9a-f]{12}\.js|page-[0-9a-f]{12}\.css)$/, (req, res) => file(res, cacheDir, req.params[0], { 'cache-control': 'max-age=31536000, immutable' }));
-  app.get('/file/:surface/:id', (req, res) => {
-    const f = store.exists(req.params.surface) ? files.served(req.params.surface, req.params.id) : null;
+  app.get('/file/:surface/:id', async (req, res) => {
+    const f = store.exists(req.params.surface) ? await files.served(req.params.surface, req.params.id) : null;
     if (!f) return res.status(404).type('text').send('not found');
     return file(res, path.dirname(f), path.basename(f), { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'x-content-type-options': 'nosniff' });
   });

@@ -1,7 +1,8 @@
-// Live content: items that name files in projects, on this machine or on another system, and the files behind them.
+// The files that the sources of a context name, in projects on this machine or on another system: reading them, and serving the pictures.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { eachPart, formProblems, hash } from './items.js';
+import { fileLabel as label } from './context.js';
+import { hash } from './items.js';
 
 const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i;
 const MB = 1024 * 1024;
@@ -12,21 +13,10 @@ const REMOTE_FIRST_MS = 10_000; const REMOTE_MOST_MS = 60_000;
 const READ = 'f=$1; [ -f "$f" ] || exit 3; n=$(wc -c < "$f") || exit 5; [ "$n" -le "$3" ] || exit 4; c=$(cksum < "$f") || exit 5; echo "$c"; [ "$c" = "$2" ] || cat "$f"';
 
 const typeOf = (p) => (IMAGE.test(p) ? 'image' : /\.json$/i.test(p) ? 'json' : 'text');
-const label = (r) => (r.project ? `${r.path} in ${r.project}${r.worktree ? ` (${r.worktree})` : ''}` : r.path);
-/** Every file an item names: `[{ref, key}]`; without `key` the file holds the whole item. */
-function refsOf(item) {
-  const out = [];
-  eachPart('', item, (_, spec) => {
-    if (spec.file) out.push({ ref: spec.file });
-    for (const [key, ref] of Object.entries(spec.files ?? {})) out.push({ ref, key });
-  });
-  return out;
-}
 export const refId = (r) => hash([r.project ?? null, r.worktree ?? null, r.path]);
 
 export function createFiles({ store, cc, cacheDir, now = Date.now }) {
-  const known = new Map(); // ref id → {place, placeAt, content, version, at, nextAt, wait, reading, unreachable, system}
-  const shown = new Map(); // "surface/item" → {of, item, key, at, waiting, sources}
+  const known = new Map(); // ref id → {place, placeAt, content, version, hash, readAt, nextAt, wait, reading, unreachable, system}
   const stateOf = (r) => { const id = refId(r); if (!known.has(id)) known.set(id, { id, ref: r, wait: REMOTE_FIRST_MS, nextAt: 0 }); return known.get(id); };
 
   async function placeOf(k) {
@@ -41,7 +31,7 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
   function take(k, bytes, version) {
     const type = typeOf(k.ref.path);
     let content;
-    if (type === 'json') { try { content = { value: JSON.parse(bytes.toString('utf8')) }; } catch (e) { content = { problem: `${label(k.ref)} is not valid JSON: ${e.message}` }; } }
+    if (type === 'json') { try { content = { value: JSON.parse(bytes.toString('utf8')) }; } catch (e) { content = { problem: `${label(k.ref)} is not valid JSON: ${e.message}.` }; } }
     else if (type === 'text') content = { value: bytes.toString('utf8') };
     else content = { image: true };
     Object.assign(k, { content, version, hash: hash(bytes.toString('base64')) });
@@ -67,7 +57,6 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
           if (!st.isFile()) none(k, { problem: `${label(r)} is not a file.` }, version);
           else if (st.size > limit) tooLarge();
           else take(k, await fs.readFile(place.path), version);
-          k.at = st.mtimeMs;
         } catch (e) { none(k, e.code === 'ENOENT' || e.code === 'ENOTDIR' ? { missing: `${label(r)} does not exist yet.`, absent: true } : { problem: `${label(r)} cannot be read: ${e.code ?? e.message}.` }, 'missing'); }
         return;
       }
@@ -87,7 +76,6 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
             const bytes = out.stdout.subarray(nl + 1);
             take(k, bytes, version);
             if (k.content.image) { k.path = path.join(cacheDir, 'files', `${k.id}${path.extname(r.path).toLowerCase()}`); await fs.mkdir(path.dirname(k.path), { recursive: true }); await fs.writeFile(k.path, bytes); }
-            k.at = now();
           }
         }
       } catch (e) {
@@ -100,64 +88,23 @@ export function createFiles({ store, cc, cacheDir, now = Date.now }) {
     return k.reading;
   }
 
-  /** The item with its files' content in place: `{item, key, at, waiting, absent, problems, whole, sources}`; `waiting`: why there is nothing to show; `absent`: because there is no such file; `whole`: a file holds all of it, or of a part. */
-  function fill(s, name, item) {
-    const problems = []; const missing = []; const sources = new Map();
-    let at = 0; const keys = [];
-    const contentOf = (r) => {
-      const k = stateOf(r);
-      keys.push(k.hash ?? ''); at = Math.max(at, k.at ?? 0);
-      if (k.remote) { const id = `${r.project}@${k.system}`; const o = sources.get(id); sources.set(id, { project: r.project, system: k.system, at: Math.min(o?.at ?? Infinity, k.readAt ?? 0), unreachable: !!(o?.unreachable || k.unreachable) }); }
-      const c = k.content ?? { missing: `${label(r)} has not been read yet.` };
-      if (c.missing) missing.push(c);
-      if (c.problem) problems.push(c.problem);
-      return c.image ? `file/${s}/${k.id}?v=${k.hash}` : c.value;
-    };
-    const walk = (ref, spec) => {
-      let out = spec;
-      if (spec.file) {
-        const v = contentOf(spec.file);
-        if (v === undefined) return null;
-        const wrong = formProblems(ref, v, { lenient: true }).concat(v?.file || v?.files ? [{ at: ref, message: 'A file that holds an item cannot name further files.' }] : []);
-        if (wrong.length) { problems.push(...wrong.map((p) => `${label(spec.file)}: ${p.message}`)); return null; }
-        out = { ...v, ...(spec.id ? { id: spec.id } : {}) };
-      } else if (spec.files) {
-        const { files: _, ...rest } = spec;
-        out = { ...rest, data: { ...spec.data, ...Object.fromEntries(Object.entries(spec.files).map(([key, r]) => [key, contentOf(r)])) } };
-      }
-      const parts = out.data?.parts;
-      if (Array.isArray(parts)) out = { ...out, data: { ...out.data, parts: parts.map((p) => (p && typeof p === 'object' ? walk(`${ref}/${p.id}`, p) : p)).filter(Boolean) } };
-      return out;
-    };
-    const filled = walk(name, item);
-    return { item: filled ?? { kind: 'text', data: { text: '' } }, key: hash(keys), at, problems, waiting: missing[0]?.missing ?? null, absent: !!missing[0]?.absent, whole: refsOf(item).some((r) => !r.key), sources: [...sources.values()] };
+  /** What a file held when it was read last: `{value, hash}`, or `{missing}` or `{problem}` in words, with `absent` when there is no such file; nothing before that. JSON gives data, a picture the address at which this surface serves it, anything else its text. */
+  function content(s, r) {
+    const { content: c, hash: is, id } = stateOf(r);
+    return !c ? {} : c.image ? { value: `file/${s}/${id}?v=${is}`, hash: is } : c.value === undefined ? { ...c, hash: is } : { value: c.value, hash: is };
   }
-
-  const id = (s, name) => `${s}/${name}`;
   return {
-    refsOf, refresh,
-    /** Reads what an item names, now: as `fill`, or null when it names no file. */
-    async read(s, name, item) {
-      const refs = refsOf(item);
-      if (!refs.length) return null;
-      await Promise.all(refs.map(({ ref }) => refresh(ref, { force: true })));
-      return fill(s, name, item);
-    },
-    /** The content as last read, without reading. */
-    peek: (s, name, item) => fill(s, name, item),
-    /** From here on the page and the rules see this content for the item. */
-    adopt(s, name, item, filled) { shown.set(id(s, name), { ...filled, of: hash(item) }); },
-    live(s, name, item) {
-      if (!item.file && !JSON.stringify(item).includes('"file')) return null;
-      if (!refsOf(item).length) return null;
-      const now_ = shown.get(id(s, name));
-      return now_?.of === hash(item) ? now_ : { item: item.file ? { kind: 'text', data: { text: '' } } : item, key: 'unread', at: 0, waiting: 'The file has not been read yet.', sources: [] };
-    },
-    /** The file behind an address the page was given, if an item of this surface names it. */
-    served(s, wanted) {
-      const named = [...store.records(s).values()].flatMap((r) => refsOf(r.item));
-      const hit = named.find(({ ref }) => refId(ref) === wanted && IMAGE.test(ref.path));
-      return hit ? stateOf(hit.ref).path ?? null : null;
+    refresh, content,
+    /** Reads it now, wherever it is. */
+    async read(s, r) { await refresh(r, { force: true }); return content(s, r); },
+    /** For a file on another system that was asked for: `{project, system, at, unreachable}`, with `at` when it was read. */
+    status(r) { const k = stateOf(r); return k.remote ? { project: r.project, system: k.system, at: k.readAt ?? 0, unreachable: !!k.unreachable } : null; },
+    /** The file behind an address the page was given, if a source of this surface names it. */
+    async served(s, wanted) {
+      const hit = Object.values(store.meta(s).sources).find(({ file }) => refId(file) === wanted && IMAGE.test(file.path));
+      if (!hit) return null;
+      if (!stateOf(hit.file).path) await refresh(hit.file, { force: true }); // after a restart, or with another cache directory
+      return stateOf(hit.file).path ?? null;
     },
   };
 }

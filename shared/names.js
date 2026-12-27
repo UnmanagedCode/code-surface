@@ -3,12 +3,15 @@ export const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** An id inside an item: part of an address, so one word. */
 export const ID_RE = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/;
 export const COMPONENT_RE = /^[A-Z][A-Za-z0-9]{0,63}$/;
-export const BUILT_IN = ['Compare', 'Idea', 'Plan', 'Page', 'Text', 'Image', 'Diagram', 'Choice', 'Table', 'Comment', 'Html', 'SessionDialog', 'MessageBar', 'TopStrip', 'SaveOffer'];
+export const BUILT_IN = ['Compare', 'Idea', 'Plan', 'Page', 'Text', 'Image', 'Diagram', 'Choice', 'Table', 'Comment', 'Html', 'SessionDialog', 'MessageBar', 'TopStrip', 'SaveOffer', 'Waiting'];
 
 /** The component that draws a kind: `price-chart` is `PriceChart`. */
 export const componentOf = (kind) => String(kind).split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('');
 /** The kind a component draws: `PriceChart` is `price-chart`. */
 export const kindOf = (name) => String(name).replace(/(?!^)([A-Z])/g, '-$1').toLowerCase();
+/** The component that a kind asks for, or undefined when no component has a kind written so. */
+export const askedBy = (kind) => (typeof kind === 'string' && kindOf(componentOf(kind)) === kind.replace(/-(?=\d)/g, '') ? componentOf(kind) : undefined);
+export const noComponent = (kind) => `There is no component called "${kind}".`;
 export const isBuiltIn = (name) => BUILT_IN.includes(name);
 /** The name a new component collides with: a built-in's, or one that differs only in case. */
 export const taken = (name, others) => [...BUILT_IN, ...others].find((n) => n.toLowerCase() === name.toLowerCase() && (n !== name || isBuiltIn(n))) ?? null;
@@ -37,6 +40,20 @@ export function placed(d, keys) {
   if (d.place === undefined) return d;
   return d.place && d.place.key === keyAt(keys, d.ref) ? { ...d, ref: d.place.ref, label: d.place.label } : { ...d, ref: nearest(keys, d.ref) || itemOf(d.ref) };
 }
+/** Whether what stands at an address waits for its data, by itself or with what is around it: `items` as they are shown. Then nothing that was entered or sent
+ *  there can be judged, which is not the same as gone: it stays as it is. */
+export function waitsAt(items, ref) {
+  const name = itemOf(ref); let item = items[name];
+  if (!item || item.waiting) return !!item;
+  for (const id of String(ref).split('#')[0].split('/').slice(1)) {
+    const parts = item.data?.parts; item = Array.isArray(parts) ? parts.find((p) => p?.id === id) : undefined;
+    if (!item) return false;
+    if (item.kind === 'waiting') return true;
+  }
+  return false;
+}
+/** Whether this draft is judged by the data at its address, so it is kept back while that waits: all but words that say something by themselves. */
+export const isJudged = (section, d) => section === 'answers' || section === 'ticks' || (section === 'fields' && !!(d.option || d.answer || d.given || d.start !== undefined));
 /** Whether a value picked from a list still holds, by the entries that it is about, `{address: key}`: 'same', 'changed', or 'gone' when one of them is not there. */
 export function pickIs(given, entries) {
   const all = Object.entries(given ?? {});

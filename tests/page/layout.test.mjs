@@ -199,6 +199,28 @@ test('on a phone the title of the strip stays whole beside what waits, on up to 
   }
 });
 
+// Pins: a line over the whole width that opens a part stands beside the comment button, waiting or not, and takes all the room when that is hidden. Any other content stands where it did.
+test('a button over the whole width that opens a part leaves no empty row above it', async (t) => {
+  const Own = `import { Part } from '@surface/kit';
+import { Button } from '@surface/ui';
+const LINE = 'flex w-full items-center gap-2 text-left';
+export default () => <div className="w-80 p-4">
+  <Part id="line" label="Line"><button type="button" className={LINE}>One</button><button type="button" className={LINE} data-t="next">Next</button></Part>
+  <Part id="waits" label="Waits"><button type="button" className={LINE}>Two</button></Part>
+  <Part id="ui" label="Ui"><Button className="w-full">Three</Button></Part>
+  <Part id="plain" label="Plain"><button type="button" className="w-full">Seven</button></Part>
+  <Part id="bare" label="Bare" className="[&>.comment-btn]:hidden"><button type="button" className={LINE}>Four</button></Part>
+  <Part id="small" label="Small"><button type="button">Five</button></Part>
+  <Part id="block" label="Block"><div className="flex w-full">Six</div></Part></div>;`;
+  const r = await rig(t); await r.put({ own: { kind: 'own', needs_you: ['waits'], data: { steps: [{ id: 'waits' }] } } }, { components: { Own } });
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width }); await page.getByText('Four').waitFor();
+    const at = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('main .part')].map((p) => { const [b, c] = [p.querySelector(':scope > button:not(.comment-btn), :scope > div'), p.querySelector('.comment-btn')].map((e) => e.getBoundingClientRect()); const o = p.getBoundingClientRect(); return [p.dataset.ref.slice(4), { top: b.top - o.top, gap: c.width ? c.left - b.right : null, wide: b.width === o.width }]; })));
+    for (const id of ['line', 'waits', 'ui', 'plain']) { assert.equal(at[id].top, 0, id); assert.ok(at[id].gap >= 0 && at[id].gap < 6, `${id}: ${at[id].gap}`); }
+    assert.deepEqual([at.bare.top, at.bare.wide], [0, true]); assert.equal(at.small.top, 0); assert.ok(at.block.top > 20, 'content that is no button stays below');
+  }
+});
+
 test('in a card, what an agent gives a side margin stays inside, a badge keeps its width, and no two comment buttons stand side by side', async (t) => {
   const Own = `import { Card } from '@surface/kit';
 export default function Own({ title }) { return <Card title={title}><span className="inline-block" data-t="badge">new</span><div className="inline-block" data-t="tag">tag</div>

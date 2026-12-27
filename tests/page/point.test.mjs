@@ -41,6 +41,8 @@ const outlined = (page) => page.evaluate(() => {
   const all = (root) => [...root.querySelectorAll('*')].flatMap((e) => [e, ...(e.shadowRoot ? all(e.shadowRoot) : [])]);
   return all(document.querySelector('.canvas')).flatMap((e) => { const s = getComputedStyle(e); return e.matches('[data-aim], [data-aim] > *') && ['solid', 'dashed'].includes(s.outlineStyle) ? [[s.outlineStyle, e.innerText?.replace(/\s+/g, ' ').trim() ?? e.localName, e.closest('[data-ref]')?.dataset.ref]] : []; }).sort((a, b) => b[0].localeCompare(a[0]));
 });
+/** The addresses with a dashed outline. A wrapper without a box shows it on what it holds. */
+const dashed = async (page) => [...new Set((await outlined(page)).filter(([how]) => how === 'dashed').map(([, , ref]) => ref))];
 const comments = (page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('code-surface:demo:comments:')).map(([, v]) => JSON.parse(v).v));
 /** Points at each, writes its number there, and gives the lines of the message. */
 async function send(r, page, targets) {
@@ -74,7 +76,7 @@ test('on a phone the outlines come with the tap and go with the box', async (t) 
   const { page } = await start(t, await phone());
   for (const [what, [at, quote, ref]] of Object.entries(TARGETS)) {
     await point(page); await at(page).tap(); await field(page).waitFor(); const [draft] = await comments(page); assert.deepEqual([draft.quote, draft.ref], [quote, ref], what);
-    const seen = await outlined(page); assert.equal(seen[0][0], 'solid', what); assert.equal(await page.getByText('Then draw.').count(), 1, 'the step is still open');
+    const seen = await outlined(page); assert.equal(seen[0][0], 'solid', what); assert.deepEqual(await dashed(page), what === 'a title' ? [] : [ref], what); assert.equal(await page.getByText('Then draw.').count(), 1, 'the step is still open');
     await done(page); await until('no outline', async () => !(await outlined(page)).length); assert.deepEqual(await comments(page), []);
   }
 });
@@ -85,8 +87,27 @@ test('the outline goes when Point is switched off, the mouse leaves, the page sc
   const hover = async () => { await page.getByText('Take one card.').hover(); await page.mouse.move(5, 5); await page.getByText('Take one card.').hover(); await some(); };
   await point(page); await hover(); await page.getByRole('button', { name: /^Tap something/ }).evaluate((e) => e.click()); await none();
   await point(page); await hover(); await page.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: null }))); await none();
-  await hover(); await page.mouse.wheel(0, 150); await until('another outline or none', async () => !(await outlined(page)).some(([, words]) => words === 'Take one card.'));
   await page.getByText('Take one card.').click(); await some(); await field(page).fill('x'); await page.send(); await until('the message', () => r.cc.prompts().length); await none();
+});
+
+// Pins: a scroll takes the outline away, also when the same element is still under the mouse, and the next move brings it back.
+test('a scroll clears the outline until the mouse moves', async (t) => {
+  const r = await rig(t); await r.put({ tall: { kind: 'tall' } }, { components: { Tall: 'export default () => <div style={{ height: 3000 }}>One tall thing</div>;' } }); const page = await openPage(t, r, desktop); const count = async () => (await outlined(page)).length;
+  await point(page); await page.mouse.move(400, 300); await page.mouse.move(400, 310); await until('the outline', count);
+  await page.locator('main').evaluate((e) => { e.scrollTop = 200; }); await until('no outline', async () => !(await count())); await page.mouse.move(400, 320); await until('the outline again', count);
+});
+
+// Pins: the outline follows the mouse between elements of free HTML, where the page sees no `pointerover`.
+test('from one element of free HTML to the next, the outline goes along', async (t) => {
+  const r = await rig(t, { items: { free: items.free } }); const page = await openPage(t, r, desktop); const boxes = await Promise.all(['plain words', 'other words'].map((w) => page.getByText(w).boundingBox())); await point(page);
+  for (const [i, words] of [[0, 'plain words'], [1, 'other words'], [0, 'plain words']]) { await page.mouse.move(boxes[i].x + 5, boxes[i].y + 5); await until(words, async () => { const [solid] = await outlined(page); return solid?.[0] === 'solid' && solid[1] === words; }); }
+});
+
+// Pins: after an update of its item the solid outline is on nothing else; that of another item, or the same content again, leaves it.
+test('an update of the item takes the solid outline away while the box is open', async (t) => {
+  const { r, page } = await start(t, desktop); await point(page); await page.getByText('Face up.').click(); const solid = async () => (await outlined(page)).filter(([how]) => how === 'solid').map(([, words]) => words); assert.deepEqual(await solid(), ['Face up.']);
+  await r.put({ notes: { ...items.notes, data: { text: 'new words' } }, guide: guide() }); await page.getByText('new words').waitFor(); assert.deepEqual(await solid(), ['Face up.']);
+  await r.put({ guide: guide({ steps: [steps[0], { ...steps[1], text: 'Face down.' }, steps[2]] }) }); await page.getByText('Face down.').waitFor(); assert.deepEqual([await solid(), await dashed(page)], [[], ['guide/play']]); assert.equal(await field(page).count(), 1);
 });
 
 // Pins: what gets no click, or swallows it, can be named too, and nothing around it is used.
@@ -113,9 +134,36 @@ test('elements without words, or with the same ones, are told apart in the messa
     'On an element without text [<svg class="size-5 shrink-0"> in <button> "Draw Take one card."] in Rules (guide): 0',
     'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide): 1',
     'On "Edit" [<button>] in Draw (guide/draw): 2', 'On "Edit" in If the deck is empty (guide/draw/empty): 3',
-    'On "Edit" [<button> in <li> "Two Edit"] in Rules (guide): 4', 'On "Yes" [<li>, number 2 of 2 like it] in Rules (guide): 5',
+    'On "Edit" [<button> in <li> "Two Edit"] in Rules (guide): 4', 'On "Yes" [<li>, number 2 of 2 with these words] in Rules (guide): 5',
     'On an element without text [<canvas>, number 1 of 2 like it] in Rules (guide): 6',
     'On an element without text [<canvas>, number 2 of 2 like it] in Rules (guide): 7']);
+});
+
+// Pins: each shape of a drawing has a comment of its own, unless one group gives it its only label; an icon is one thing.
+test('the shapes of a drawing are told apart, in free HTML too', async (t) => {
+  const Week = `export default () => <svg id="week" width="300" height="100">{[0, 1, 2].map((i) => <rect key={i} x={i * 60} width="50" height="50" />)}<circle cx="220" cy="25" r="20" />{['Mon', 'Tue', 'Wed'].map((d, i) => <text key={d} x={i * 60} y="70">{d}</text>)}<g><rect x="250" width="50" height="50" /><text x="250" y="70">Sum</text></g></svg>;`;
+  const html = '<svg id="own" width="200" height="60"><rect width="50" height="30"/><circle cx="90" cy="15" r="15"/><text y="50">Both</text></svg><svg id="icon" width="40" height="40"><title>Close</title><rect width="40" height="40"/></svg>';
+  const r = await rig(t); await r.put({ week: { kind: 'week', title: 'Week' }, free: { kind: 'html', title: 'Sketch', data: { html } } }, { components: { Week } }); const page = await openPage(t, r, desktop); const at = (css) => page.locator(css);
+  assert.deepEqual(await send(r, page, [at('#week > rect').nth(0), at('#week > rect').nth(1), at('#week > circle'), at('#week g rect'), at('#own rect'), at('#own circle'), at('#icon rect')]), [
+    'On an element without text [<rect> in <svg> "Mon Tue Wed Sum", number 1 of 3 like it] in Week (week): 0', 'On an element without text [<rect> in <svg> "Mon Tue Wed Sum", number 2 of 3 like it] in Week (week): 1',
+    'On an element without text [<circle> in <svg> "Mon Tue Wed Sum"] in Week (week): 2', 'On "Sum" in Week (week): 3',
+    'On an element without text [<rect> in <svg> "Both"] in Sketch (free): 4', 'On an element without text [<circle> in <svg> "Both"] in Sketch (free): 5', 'On "Close" in Sketch (free): 6']);
+});
+test('two lines of a diagram have a comment each, and a box goes by its label', async (t) => {
+  const r = await rig(t, { items: { flow: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store; Store-->Disk' } } } }); const page = await openPage(t, r, desktop); const lines = page.locator('.diagram .edgePaths path'); await lines.nth(1).waitFor({ state: 'attached' });
+  const middle = (l) => ({ click: async () => { const { x, y } = await l.evaluate((e) => { const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM()); return { x: p.x, y: p.y }; }); await page.mouse.click(x, y); } });
+  const box = { click: async () => { const b = await page.locator('.diagram .node rect').first().boundingBox(); await page.mouse.click(b.x + 4, b.y + b.height / 2); } };
+  const out = await send(r, page, [middle(lines.nth(0)), middle(lines.nth(1)), box]); assert.equal(out.length, 3); assert.equal(new Set(out.map((l) => l.replace(/\d+$/, ''))).size, 3, out.join('\n'));
+  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.equal(out[2], 'On "App" in Flow (flow): 2');
+});
+
+// Pins: classes that only the source of `@surface/ui` has are not sent, and tell nothing apart; those of the agent are.
+test('a component of @surface/ui without words goes by what is around it', async (t) => {
+  const Own = `import { Button, Checkbox, Progress, Switch } from '@surface/ui';
+export default () => <div><ul>{['One', 'Two'].map((x, i) => <li key={x}>{x} <Button size="icon" variant={i ? 'ghost' : 'outline'}><svg className="size-4" viewBox="0 0 4 4"><path d="M0 0h4v4H0z" /></svg></Button> <Switch /></li>)}</ul><p>Done <Checkbox defaultChecked /></p><Progress value={40} /></div>;`;
+  const r = await rig(t); await r.put({ own: { kind: 'own', title: 'Own' } }, { components: { Own } }); const page = await openPage(t, r, desktop); const main = page.locator('main'); const out = await send(r, page, [main.locator('[data-slot=button]').nth(0), main.locator('[data-slot=button]').nth(1), main.locator('[data-slot=switch]').nth(1), main.getByRole('checkbox'), main.locator('[data-slot=progress]')]);
+  assert.equal(new Set(out.map((l) => l.replace(/\d+$/, ''))).size, 5, out.join('\n')); for (const l of out) assert.doesNotMatch(l, /class=/);
+  assert.equal(out[0], 'On an element without text [<button> in <li> "One", number 1 of 2 like it] in Own (own): 0'); assert.equal(out[3], 'On an element without text [<button> in <p> "Done"] in Own (own): 3');
 });
 
 // Pins: words that stand once on the page and twice in the data are not enough, also where CSS draws them in capitals.

@@ -46,7 +46,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 |---|---|
 | `text`, `textRev` | The message, and the id of its last edit |
 | `answers` | Drafts with `picks`: the ids of the chosen options |
-| `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
+| `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
 | `fields` | Drafts with `value` |
 | `plan` | `{action: "approve" \| "reject", toolUseId, item, key}`: the plan, the item that shows it, and the content key it was read in |
@@ -162,6 +162,7 @@ A comment on something inside an element names that first, then in square bracke
 ```
 On "some words here" in Notes (x): why?
 On "Edit" [<button> in <li> "Play Take one card. Edit"] in Rules (guide): too small
+On "Yes" [<li>, number 2 of 2 with these words] in Rules (guide): no
 On an element without text [<canvas>, number 1 of 2 like it] in Load (load): too low
 ```
 

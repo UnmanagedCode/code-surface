@@ -23,17 +23,33 @@ function drawn(e: Element): string {
 }
 export const words = (e: Element): string => squash(e.getAttribute('alt')) || squash(drawn(e)) || ['aria-label', 'title', 'placeholder'].map((a) => squash(e.getAttribute(a))).find(Boolean) || '';
 
+/** What a tap on `at` stands for. In a drawing, a shape without words is its label's if one group holds both, and that of an icon is the icon. In a drawing
+ *  with more words the shape is itself: a group with several labels, up to the whole, does not say which one was meant. */
+export function shapeOf(at: Element, host: Element): Element {
+  if (words(at)) return at;
+  const labels = (e: Element) => [...e.querySelectorAll('text, title, foreignObject')].filter((x) => squash(drawnSvg(x)));
+  for (let a = at; a !== host && (a as SVGElement).ownerSVGElement;) {
+    a = a.parentElement!;
+    if (a.localName === 'svg') return labels(a).some((x) => x.localName !== 'title' || x.parentElement !== a) ? at : a;
+    if (a === host || (words(a) && labels(a).length < 2)) return a;
+  }
+  return at;
+}
+
 const above = (e: Element): Element | null => e.parentElement ?? (e.getRootNode() as ShadowRoot).host ?? null;
 /** Every element below, in the order of the document, also in free HTML. */
 const below = (root: ParentNode): Element[] => [...root.children].flatMap((e) => (e.matches(OURS) ? [] : [e, ...(e.shadowRoot ? below(e.shadowRoot) : []), ...below(e)]));
 const stringsIn = (v: unknown): string[] => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(stringsIn) : []);
+
+/** The classes as they stand in the source. What `@surface/ui` draws has those of its own source, which its user does not have. */
+const lookOf = (e: Element) => (e.hasAttribute('data-slot') ? '' : cut(squash(e.getAttribute('class')), 60));
 
 /** `quote`: the words of an element in the one at the address `ref`. `spot`: which element it is, for a reader who has the source and the data of the item but
  *  not the page; undefined where the words are enough. They are not when another element has them too, or when they stand in the data a second time, as in a closed step. */
 export function spotOf(at: Element, ref: string, data: unknown): { quote?: string; spot?: string } {
   const quote = cut(words(at)); const same = fold(quote);
   const hosts = new Set<Element>(document.querySelectorAll(`.canvas [data-ref="${CSS.escape(ref)}"]`));
-  const isLike = quote ? (e: Element) => fold(cut(words(e))) === same : (e: Element) => e.localName === at.localName && e.getAttribute('class') === at.getAttribute('class') && !words(e);
+  const isLike = quote ? (e: Element) => fold(cut(words(e))) === same : (e: Element) => e.localName === at.localName && lookOf(e) === lookOf(at) && !words(e);
   const around = (e: Element) => { const out: Element[] = []; for (let a = above(e); a && !hosts.has(a); a = above(a)) out.push(a); return out; };
   const like = new Set([...new Set([...hosts].flatMap(below))].filter((e) => e === at || (!hosts.has(e) && e.checkVisibility() && isLike(e))));
   // Of those in each other, such as a button and the text in it, the outermost counts.
@@ -45,11 +61,15 @@ export function spotOf(at: Element, ref: string, data: unknown): { quote?: strin
   }
   const holds = new Map<Element, number>();
   for (const e of alike) for (const a of around(e)) holds.set(a, (holds.get(a) ?? 0) + 1);
-  /** Its row or step: the largest that holds no other like it. Without another one, the nearest that has words. */
-  const boxOf = (e: Element) => (alike.length > 1 ? around(e).filter((a) => holds.get(a) === 1).at(-1) : around(e).find((a) => words(a)));
-  const said = (e: Element) => { const box = boxOf(e); const its = box && cut(words(box)); return its ? ` in <${box.localName}> "${its}"` : ''; };
+  /** Its row or step: the largest that holds no other like it, else the nearest that at least leaves some out; for a shape without one, the drawing.
+   *  Where there is no other like it, the nearest with words. */
+  const boxOf = (e: Element) => {
+    const all = around(e).filter((a) => words(a)); const few = all.filter((a) => holds.get(a)! < alike.length);
+    return alike.length < 2 ? all[0] : few.findLast((a) => holds.get(a) === 1) ?? few[0] ?? all.findLast((a) => a.localName === 'svg');
+  };
+  const said = (e: Element) => { const box = boxOf(e); return box ? ` in <${box.localName}> "${cut(words(box))}"` : ''; };
   const own = alike.find((e) => e === at || around(at).includes(e)) ?? at; const place = said(own);
   const rest = alike.filter((e) => said(e) === place);
-  const look = quote ? '' : cut(squash(at.getAttribute('class')), 60);
-  return { ...(quote ? { quote } : {}), spot: `<${at.localName}${look && ` class="${look}"`}>${place}${rest.length > 1 ? `, number ${rest.indexOf(own) + 1} of ${rest.length} like it` : ''}` };
+  const look = quote ? '' : lookOf(at);
+  return { ...(quote ? { quote } : {}), spot: `<${at.localName}${look && ` class="${look}"`}>${place}${rest.length > 1 ? `, number ${rest.indexOf(own) + 1} of ${rest.length} ${quote ? 'with these words' : 'like it'}` : ''}` };
 }

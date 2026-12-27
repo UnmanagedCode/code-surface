@@ -3,29 +3,31 @@ import { itemOf } from '../../../shared/names.js';
 import * as drafts from './drafts';
 import { commentKey, enter } from './entries';
 import { getState, setState, subscribe } from './page';
-import { fold, spotOf, words } from './spot';
+import { fold, shapeOf, spotOf, words } from './spot';
 
 /** `at` is what a tap names, `host` the addressed element that the comment goes to; they can be the same. */
 type Named = { host: HTMLElement; at: Element };
+type Outlined = Omit<Named, 'at'> & { at?: Element };
+/** `seen`: the content key of the item at the tap. */
+type Tapped = Outlined & { item: string; seen?: string };
+const keyOf = (item: string) => getState().items[item]?.keys[item];
 const points = (e: Event) => getState().point && !(e.target as Element).closest('[data-ui]');
 /** What a tap here names. The outline goes by it too, so that the two never differ. */
 function named(e: Event): Named | null {
   const host = points(e) ? (e.target as Element).closest<HTMLElement>('[data-ref]') : null;
   if (!host) return null;
-  let at = e.composedPath()[0] as Element; // also inside free HTML
-  // A shape stands for the icon, or for the part of a drawing that has words.
-  while (at !== host && (at as SVGElement).ownerSVGElement && !words(at)) at = at.parentElement!;
+  const at = shapeOf(e.composedPath()[0] as Element, host); // also inside free HTML
   return { host, at: at !== host && fold(words(at)) === fold(host.dataset.label!) ? host : at };
 }
 
 /** Starts on the page; the result stops it. */
 export function watchTaps(): () => void {
-  let outlined: Named | null = null; let tapped: Named | null = null; let over: EventTarget | null = null;
-  const aim = (n: Named | null) => {
+  let outlined: Outlined | null = null; let tapped: Tapped | null = null; let over: EventTarget | null = null;
+  const aim = (n: Outlined | null) => {
     over = null;
     if (n?.at === outlined?.at && n?.host === outlined?.host) return;
     for (const e of [outlined?.host, outlined?.at]) e?.removeAttribute('data-aim');
-    n?.host.setAttribute('data-aim', 'part'); n?.at.setAttribute('data-aim', 'it');
+    n?.host.setAttribute('data-aim', 'part'); n?.at?.setAttribute('data-aim', 'it');
     outlined = n;
   };
   // Between elements in free HTML only `pointermove` gets here, and after a scroll under a mouse that stands still only `pointerover`.
@@ -36,8 +38,12 @@ export function watchTaps(): () => void {
   };
   const onOut = (e: PointerEvent) => { if (getState().point && !e.relatedTarget) aim(null); };
   const onScroll = () => { if (getState().point) aim(null); };
-  /** Out of Point mode the outline is that of the open comment box. */
-  const settle = () => { const { point, pointed } = getState(); if (!point) aim(pointed && drafts.get('comments', pointed) ? tapped : null); };
+  /** Out of Point mode the outline is that of the open comment box. In a new version of the item, the element may be drawn as something else. */
+  const settle = () => {
+    const { point, pointed } = getState();
+    if (tapped?.at && keyOf(tapped.item) !== tapped.seen) tapped = { ...tapped, at: undefined };
+    if (!point) aim(pointed && drafts.get('comments', pointed) ? tapped : null);
+  };
 
   // Point mode: the next tap names the element under it instead of using it. Some elements are used by the press already, such as a select.
   const pick = (e: MouseEvent) => {
@@ -45,10 +51,10 @@ export function watchTaps(): () => void {
     e.preventDefault(); e.stopPropagation();
     const n = named(e);
     if (!n) return;
-    const { ref, label } = n.host.dataset as { ref: string; label: string }; const item = getState().items[itemOf(ref)];
+    const { ref, label } = n.host.dataset as { ref: string; label: string }; const name = itemOf(ref); const item = getState().items[name];
     const what = n.at === n.host ? {} : spotOf(n.at, ref, item?.data); const shown = item ?? { keys: {}, entries: {} };
     const key = commentKey(ref, what, shown);
-    aim(n); tapped = n;
+    aim(n); tapped = { ...n, item: name, seen: keyOf(name) };
     if (!drafts.get('comments', key)) enter('comments', key, { ref, label, ...what, text: '' }, shown);
     setState({ point: false, pointed: key });
   };

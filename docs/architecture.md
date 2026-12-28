@@ -162,6 +162,8 @@ On the page a draft of an answer is `answers:<question id>` (`state/ask.ts`), wh
 
 Accepted: a new ask that arrives between the last check of a send and its delivery. The text names its question, so the conductor can tell.
 
+`tests/server/ask.test.mjs` pins the table and the two orders, `tests/page/ask.test.mjs` the drafts and what the page shows.
+
 ### What waits and what changed
 - **What waits is decided by the server** (`needs`, `src/open.js`), so it is the same on every device: open questions, plans that can be decided, and what the conductor marked with `needs_you` (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun after the conductor last sent what is at its address, and after it asked (`askedAt`), or be on the same content; what a file changed since makes no difference to words (`createSubmit`, `src/submit.js`). `replied` in the state holds the `askedAt` that was replied to, so a mark that is set again waits again, and writing data leaves marks as they are. A mark ends too when its entry is taken out. `needs_you` is in no content key: it makes no pick outdated. A new mark on an id that is certainly not in the item is refused (`strangersIn`); in an own component, in what waits, or where a file can bring that very entry (`canCome`, `src/updates.js`), it is taken. By the same rule a mark stays when its entry goes: a file that fills something else in the item, or another entry, does not hold it.
 - **What changed is decided by the page** (`state/marks.ts`), against what was last seen in this browser. An item and each entry with an `id` in its data has a hash (`printOf`); white space and the order of keys make no difference. The version of the component that draws an item is part of its hash. **Not sent yet** stands where something unsent shows (`isShown`, `state/entries.ts`): its input is drawn, and a decision still holds. Whoever reads a draft for show says so while it is on the page (`draws`): `useEntry`, `useValues` and the kind `html`. An entry of an own component counts as long as it is in the data, drawn or not: a chart shows one point at a time, and marks the others by this. A comment that Point made on words, or on what has no comment box, is only in the queue: it has no label, but ends the waiting of what it is about. Where something waits that no draft answers, drawn or not, **Waiting on you** goes before it, except at the very entry of a value of `useValues`; the count at the top holds that one too (`isAsked`).
@@ -180,7 +182,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 
 | When | It says |
 |---|---|
-| cc waits on a plan or AskUserQuestion that the surface does not show | present it again |
+| cc waits on a plan or AskUserQuestion that the surface does not show | a plan: present it again. An AskUserQuestion: bind an item to `$ask`, without asking again |
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
@@ -214,7 +216,7 @@ Entries of the library that come with the plugin: one directory each in `library
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
 - **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
 - **`check`** names the entry and what to send instead. It judges what a file fills too, where stray `fields` are ignored.
-- **Values that the user changes** go through `useValues`, on native inputs that are disabled when the surface is finished. A control that only chooses what to look at stays usable then. `Form` is the example with input, `Timeline` the one without.
+- **Values that the user changes** go through `useValues`, on native inputs that are disabled when the surface is finished. A control that only chooses what to look at stays usable then. `Form` is the example with input, `Timeline` the one without. `Ask` answers cc's AskUserQuestion with `useAsk` in place of `useValues`, and draws nothing while there are no questions.
 - **Tests:** `tests/page/shipped.test.mjs` and the example test in `tests/page/guide.test.mjs` run over every directory; what only one component does has a file of its own, such as `tests/page/form.test.mjs`. `npm run try` puts all examples on the surface `components`, and takes a picture of each.
 
 ## Files

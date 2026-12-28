@@ -24,9 +24,9 @@ export default function Choice({ data }: { data: any }) {
   const ref = useAddress(); const id = useId();
   const key = keyAt(useKeys(ref), ref);
   const { answer, finished } = useSurface((s) => ({ answer: s.answered[ref] ?? null, finished: s.finished }));
-  const said = answer && answer.key === key ? answer.said : null; const closed = finished || said !== null;
+  const answered = answer && answer.key === key ? answer : null; const said = answered?.said ?? null; const closed = finished || said !== null;
   const picks = useEntry('answers', ref); const own = useEntry('fields', ref); // what the user types is a draft of its own
-  const picked: string[] = picks.value?.picks ?? [];
+  const picked: string[] = (answered ? answered.picks : picks.value?.picks) ?? [];
   const pick = (o: string) => {
     const next = picked.includes(o) ? picked.filter((x) => x !== o) : data.multi ? [...picked, o] : [o];
     picks.set(next.length ? { ref, picks: next, label: data.prompt, labels: data.options.filter((x: any) => next.includes(x.id)).map((x: any) => x.label) } : null);

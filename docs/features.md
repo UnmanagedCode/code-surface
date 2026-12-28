@@ -69,6 +69,7 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 - A comment on a line of code that you have not sent goes along with its line when others are added or removed above it. If the line changed, went, has other lines on both sides, or cannot be told apart from another one, the comment stands at no line: it is in **N to send**, and goes out with the text of its line.
 - What you typed goes out, unless it is a value or an answer in an item that waits for its data. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
 - A `choice` item without a title is headed `Question`; a comment on it still calls it by its item name.
+- An answered `choice` keeps the picked options marked, and takes no other pick.
 - A `choice` stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
 - An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
 - The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.

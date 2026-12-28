@@ -26,8 +26,8 @@ export type AskQuestion = { id: string; header?: string; question: string; multi
 export type AskState = { id: string; questions: AskQuestion[]; waits: boolean; said: Record<string, { picks: string[]; words: string }>; at: Record<string, string[]> };
 export type ServerState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
-  /** The question's address → what the user answered here, and to which version of it. */
-  answered: Record<string, { key: string; said: string }>;
+  /** The question's address → what the user answered here, in words and as option ids, and to which version of it. */
+  answered: Record<string, { key: string; said: string; picks?: string[] }>;
   plans: Record<string, PlanState>; proposals: Proposal[];
   ask: AskState;
   finished: boolean; problem: string | null; css: string | null;

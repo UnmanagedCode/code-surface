@@ -14,6 +14,8 @@ const TAP = 'Tap what you want to comment on';
 /** 44 px for a finger, and the bar no higher. */
 const REACH = 'relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1';
 const ROUND = `size-9 rounded-full ${REACH}`;
+/** A question in one line, short enough that the sentence around it takes two lines of a phone at most. */
+const short = (words: string) => { const all = words.replace(/\s+/g, ' ').trim(); return all.length > 40 ? `${all.slice(0, 39).trimEnd()}…` : all; };
 const ROUND_PILL = `min-w-9 gap-1 rounded-full px-2.5 shadow-none ${REACH} pointer-coarse:after:-inset-[5px]`; // its border counts too
 
 export default function MessageBar() {
@@ -44,7 +46,8 @@ export default function MessageBar() {
           <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" aria-label={`Remove: ${line}`} onClick={e.remove}>Remove</button>
         </li>;
       })}</ul>}
-      {missing > 0 && <p className="px-3 text-sm text-muted-foreground" role="status">Sending also ends the question: {ask.questions.length === 1 ? 'it has' : `${missing} of ${ask.questions.length} ${missing > 1 ? 'have' : 'has'}`} no answer yet.</p>}
+      {missing > 0 && <p className="px-3 text-sm text-muted-foreground [overflow-wrap:anywhere]" role="status">{ask.questions.length === 1 ? `Sending also closes “${short(ask.questions[0].question)}”, which has no answer yet.`
+        : `Sending also closes your conductor's questions: ${missing} of ${ask.questions.length} ${missing > 1 ? 'have' : 'has'} no answer yet.`}</p>}
       {point && text && <p className="px-3 text-sm text-muted-foreground" role="status">{TAP}</p>}
       <div className={`flex items-end gap-1 rounded-3xl border bg-background p-1 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-ring pointer-coarse:gap-2 ${point ? 'border-primary' : ''}`}>
         <Button type="button" variant="ghost" size="icon" className={`${ROUND} ${point ? 'bg-primary/15 text-primary hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/15' : 'text-muted-foreground'}`}

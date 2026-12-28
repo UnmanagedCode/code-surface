@@ -177,6 +177,21 @@ step('an answer on the surface reaches its question after more events than cc re
   assert.ok((await events()).some((e) => e.questionAnswer), 'cc paired the answer');
 });
 
+step('a half answer is paired by cc, and the conductor is told which question it leaves', async () => {
+  const two = [...ASK, { question: 'Which tags?', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }];
+  const sid = await session('half-demo', [slow('START', [{ ask: two }]), slow('My answers', ['Good.'])], { does: { START: sent({ question: ASKS }), 'My answers': QUIET } });
+  const f = await open('half-demo');
+  await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  await f.getByRole('radio', { name: 'SQLite' }).click();
+  await f.getByText('Sending also closes your conductor\'s questions: 1 of 2 has no answer yet.').waitFor();
+  const from = mark(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await f.getByText('You answered.', { exact: true }).waitFor();
+  await until('the answer', () => inbox(from).length);
+  assert.deepEqual(inbox(from), ['My answers:\n1. "Which store?": "SQLite"\n2. "Which tags?": (no answer)\n\nQuestion 2 was not answered and no longer waits: ask again if you still need it.']);
+  const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
+  assert.equal(events.find((e) => e.kind === 'user_echo' && e.questionAnswer)?.questionAnswer.toolUseId, events.findLast((e) => e.kind === 'user_question').toolUseId, 'cc paired the answer');
+  await idle(sid); assert.equal((await rowOf(sid)).awaitingUser, null);
+});
+
 step('an answer to another question leaves the other choice open, and ends the AskUserQuestion with a word to the conductor; two tabs share the drafts; a plan inside a page is approved', async () => {
   const tests = { ...store, data: { prompt: 'Which tests?', options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } };
   const sid = await session('mixed-demo', [

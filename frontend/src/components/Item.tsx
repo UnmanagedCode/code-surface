@@ -30,6 +30,6 @@ export const Item = memo(function Item({ name }: { name: string }) {
   const css = useSurface((s) => !!s.css);
   if (!item) return null;
   const view = <ItemView name={name} item={item} css={css} />;
-  return <Address.Provider value={name}>{isFramed(item.kind) || (item.waiting && !isBare(item.kind)) ? <Card title={item.title} className={`item kind-${item.kind ?? 'waiting'}`}>{view}</Card>
+  return <Address.Provider value={name}>{isFramed(item.kind) || (item.waiting && !isBare(item.kind)) ? <Card title={item.title} untitled={item.kind === 'choice' ? 'Question' : undefined} className={`item kind-${item.kind ?? 'waiting'}`}>{view}</Card>
     : <div className="item contents" data-ref={name} data-label={item.title ?? name}>{view}</div>}</Address.Provider>;
 });

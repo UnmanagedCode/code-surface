@@ -84,8 +84,8 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
  *  Where the options stand beside the field in your data and not in it, as entries of their own, name the one picked: `enter(id, label, value, start, address)`.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you write that entry again, or `start` is another, such as through a file: write the new value into the context. */
 export { useValues } from '@/state/values';
-/** `{ id, questions, open, shown, answerOf, pick, write }`, to draw your latest AskUserQuestion yourself: bind to `$ask`, whose questions and options have ids.
- *  `id` and `questions` are those of your latest ask; data with another `id` is not what you wait on. `open`: you still wait on it. `shown`: something on the surface shows it.
+/** `{ id, questions, open, answerOf, pick, write }`, to draw your latest AskUserQuestion yourself: bind to `$ask`, whose questions and options have ids.
+ *  `id` and `questions` are those of your latest ask; data with another `id` is not what you wait on. `open`: you still wait on it.
  *  `answerOf(questionId)` gives `{ picked, words, answered }`: the ids of the chosen options and the own words or note, while it is open as they are entered and after that as the user answered; `answered` once they did.
  *  `pick(questionId, optionId)` picks or takes back, one or several as the question allows; `write(questionId, words)` holds own words or a note. Both do nothing once it is no longer open.
  *  An answer waits for a send of what is queued, such as `send()`. */

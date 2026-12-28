@@ -119,13 +119,20 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
 
   test('the message bar says before a send that it ends a question which is not answered in full', async (t) => {
     const { page, at } = await shown(t, [STORE, TAGS]);
-    const warned = (words) => page.getByText(`Sending also ends the question: ${words} no answer yet.`).waitFor();
-    const quiet = () => page.getByText('Sending also ends the question', { exact: false }).waitFor({ state: 'detached' });
+    const warned = (words) => page.getByText(`Sending also closes your conductor's questions: ${words} no answer yet.`).waitFor();
+    const quiet = () => page.getByText('Sending also closes', { exact: false }).waitFor({ state: 'detached' });
     await quiet(); // nothing is queued
     await page.box.fill('one moment'); await warned('2 of 2 have');
     await press(at('one'), 'Files'); await warned('1 of 2 has');
     await page.getByLabel('Own words on Which tags?').fill('C'); await quiet();
     await press(at('one'), 'Files'); await warned('1 of 2 has');
+  });
+
+  test('for one question the warning names it, and cuts a long one', async (t) => {
+    const long = 'May I delete the old script and everything that only it still reads?';
+    const { page } = await shown(t, [{ question: long, options: [{ label: 'Yes' }] }]);
+    await page.box.fill('one moment');
+    await page.getByText('Sending also closes “May I delete the old script and everyth…”, which has no answer yet.').waitFor();
   });
 
   test('the message bar says nothing of a question that the surface does not show', async (t) => {
@@ -134,7 +141,7 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     const page = await openPage(t, r);
     await until('the question', () => r.view().ask.waits);
     await page.box.fill('one moment'); await sleep(150);
-    assert.equal(await page.getByText('Sending also ends the question', { exact: false }).count(), 0);
+    assert.equal(await page.getByText('Sending also closes', { exact: false }).count(), 0);
   });
 
   for (const [how, answer] of [
@@ -256,7 +263,7 @@ describe('the ready-made component', { concurrency: 4 }, () => {
     const { r, q, button } = await ready(t);
     r.cc.ask([STORE]); await q.getByText('Which store?').waitFor();
     r.cc.echo('never mind');
-    await q.getByText('Not answered. The conductor no longer waits for this.').waitFor();
+    await q.getByText('Not answered here. The conductor no longer waits for this.').waitFor();
     assert.equal(await button.count(), 0);
     await r.post('finish');
     await q.getByText('Not answered here.').waitFor();

@@ -234,9 +234,10 @@ Both exist on every surface, empty before the first ask. [When they change](arch
 One text, made in `src/message.js`. Its parts, separated by an empty line, in this order; those without content are left out:
 
 1. The decision on a plan, or the answers to the AskUserQuestion, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
-2. What was written in the message box.
-3. The picks on a `choice`, in plain words naming the question, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
-4. When the message ends an AskUserQuestion that cc waits on and holds no answer to any of its questions: `Your question "…" was not answered and no longer waits: ask again if you still need it.`, or for several one line, `Your questions "…" and "…" were not answered and no longer wait: ask again if you still need them.`
+2. When answers leave questions of the ask out: `Questions 2 and 3 were not answered and no longer wait: ask again if you still need them.`, by their numbers as cc's format has them.
+3. What was written in the message box.
+4. The picks on a `choice`, in plain words naming the question, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
+5. When the message ends an AskUserQuestion that cc waits on and holds no answer to any of its questions: `Your question "…" was not answered and no longer waits: ask again if you still need it.`, or for several one line, `Your questions "…" and "…" were not answered and no longer wait: ask again if you still need them.`
 
 A comment on a question of the AskUserQuestion, or on one of its options, names them in words and has no address:
 

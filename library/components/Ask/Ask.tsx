@@ -22,7 +22,7 @@ export default function Ask({ data, title }) {
   const submit = async () => { setBusy(true); try { await send(); } finally { setBusy(false); } };
 
   return <Card title={title} untitled="Question">
-    {closed && !said && <p className="mb-2 text-sm text-muted-foreground">{finished ? 'Not answered here.' : 'Not answered. The conductor no longer waits for this.'}</p>}
+    {closed && !said && <p className="mb-2 text-sm text-muted-foreground">{finished ? 'Not answered here.' : 'Not answered here. The conductor no longer waits for this.'}</p>}
     {/* The ids are new with every ask, so these are new elements: a press that began on an earlier question does nothing. */}
     {data.questions.map((q, i) => { const a = answers[i]; return <Part key={q.id} id={q.id} label={q.question} className="pt-4 pb-2">
       <div role="group" aria-label={q.question}>

@@ -77,8 +77,9 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
     const paired = waited && written(waited.questions, replies);
     const plain = plainParts({ text, answers, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) }, asking?.questions);
     if (!plan && !paired && !plain) throw refusal('INVALID', 'There is nothing to send.');
-    // Any message ends cc's wait on a question.
-    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired, plain, waited && !paired && unanswered(waited.questions)].filter(Boolean).join('\n\n');
+    // Any message ends cc's wait on a question, also on those of it that are left out here.
+    const ended = waited && unanswered(waited.questions, replies);
+    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : (paired ? [paired, ended, plain] : [plain, ended]).filter(Boolean).join('\n\n');
 
     // What is sent settles the marks it is about, if it was entered on what the conductor sent last, after it asked: what a file changed since makes no difference.
     const times = store.times(s); const paths = store.paths(s); const isAfter = (d, at) => !d.seen || same(d) || (d.itemAt >= keyAt(times, d.ref) && d.itemAt >= at);

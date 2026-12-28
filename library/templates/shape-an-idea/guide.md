@@ -1,7 +1,6 @@
 - Ask first what the idea is for, and for whom.
 - Start with the whole picture in `idea`. The `status` of a section is `settled`, `open` or `assumption`.
 - `now` answers the user's questions first, then says where things stand.
-- `questions` holds the decisions of this round, at most three, each with a recommended option; `[]` when there are none.
-- Move every decision into `idea` and remove its question.
+- Ask the decisions of a round, at most three, in one AskUserQuestion, each with a recommended option. Move each into `idea` once it is answered.
 - When nothing important is open, present a plan.
 - Finished when the user has approved the plan, or dropped the idea.

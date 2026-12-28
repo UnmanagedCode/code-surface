@@ -250,7 +250,7 @@ A library entry that `update_surface` starts a surface from and `propose_save` m
 |---|---|
 | An item of the template that the call's `layout` names | The call's node; `null` leaves the item out |
 | An item of that name on the surface with the same node | Left as it is, and not counted as sent |
-| An item of the template without `bind` and `parts`, such as a bar, whose node an item of the surface has under any name, and the call's `layout` does not name it | Left out: the surface's item stands for it |
+| An item of the template that takes no data of the conductor (no `parts`, and no `bind` or one to a `$` name), such as a bar or the one that shows `$ask`, whose node an item has under any name, on the surface or in the call, and the call's `layout` does not name it | Left out: that item stands for it |
 | An item of that name on the surface with another node, and neither of the above | A refusal |
 | An item of the surface that the template does not name | Left as it is, before those the template adds |
 | A component of the template | Comes along; one of that name that the call sends, or the surface has, wins |
@@ -270,7 +270,7 @@ The surface keeps the name in `template`, which `read_surface` shows, and copies
 **Saving one** (`propose_save` with `type: "template"`):
 
 - The layout is the surface's, in its order, without items of kind `save-offer`; `layout` in the call lies on top, with `null` leaving an item out. Sources are not part of a layout.
-- `context` in the call is the example. Refused: a path that the layout waits for and the example does not have, a name that no item shows, and an item that does not draw.
+- `context` in the call is the example. `$ask` and `$answer` need none and take none: they are drawn as on a new surface, and nothing of them is saved. Refused: a `$` name, a path that the layout waits for and the example does not have, a name that no item shows, and an item that does not draw.
 
 ### Message to the conductor
 

@@ -4,6 +4,10 @@
     "top": {
       "kind": "top-strip"
     },
+    "question": {
+      "kind": "ask",
+      "bind": "$ask"
+    },
     "deciding": {
       "kind": "text",
       "title": "What is being decided",
@@ -17,20 +21,6 @@
       "bind": {
         "criteria": "criteria",
         "options": "options"
-      }
-    },
-    "pick": {
-      "kind": "choice",
-      "title": "Your choice",
-      "bind": {
-        "prompt": "question",
-        "options": {
-          "each": "options",
-          "bind": {
-            "label": "title",
-            "recommended": "recommended"
-          }
-        }
       }
     },
     "bar": {
@@ -67,7 +57,6 @@
           "speed": "Not verified"
         }
       }
-    ],
-    "question": "Which store?"
+    ]
   }
 }

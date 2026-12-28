@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { componentOf } from '../../shared/names.js';
+import { NO_ASK } from '../../src/ask.js';
 import { resolve } from '../../src/layout.js';
 import { rig, sent, settle, until } from '../rig.mjs';
 import { openPage, rig as withBars } from './browser.mjs';
@@ -61,15 +62,16 @@ for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`th
   const r = await rig(t);
   const { layout, context } = JSON.parse(fs.readFileSync(new URL(`library/templates/${name}/template.json`, root), 'utf8'));
   assert.ok((await r.put(undefined, { template: name })).guide.includes('Finished when'));
-  assert.deepEqual([r.view().order, r.app.store.meta('demo').components], [Object.keys(layout), {}]);
+  assert.deepEqual([r.view().order, Object.keys(r.app.store.meta('demo').components)], [Object.keys(layout), ['Ask']]);
   const page = await openPage(t, r);
-  const bound = Object.entries(layout).filter(([, node]) => node.bind);
+  const bound = Object.entries(layout).filter(([, node]) => node.bind && node.kind !== 'ask');
   for (const [n, node] of bound) for (const s of [node.title, 'Waiting for content.']) await page.locator(`.item[data-ref="${n}"]`).getByText(s).first().waitFor();
   assert.deepEqual((await r.put(undefined, { set: context })).no_data, []);
-  const items = itemsOf(layout, context);
+  const items = itemsOf(layout, { ...context, ...NO_ASK });
   await allDrawn(page, Object.keys(layout).length);
   await until('nothing to be waiting', async () => !(await page.getByText('Waiting for content.').count()));
   assert.equal(await page.getByText(BROKEN).count(), 0);
+  assert.equal(await page.locator('.item[data-ref=question]').innerText(), '', 'before the first question it shows nothing');
   for (const n of Object.keys(layout)) assert.deepEqual(await absent(page, n, items[n]), [], `${n} shows all its text`);
 });
 

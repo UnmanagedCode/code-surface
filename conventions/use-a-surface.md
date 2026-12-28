@@ -11,7 +11,7 @@ When the user asks for a surface, or a message starts with `Automatic message fr
 - Before you first use a kind that no template brought, look it up with `search_library({name})`: its example is the data it takes.
 - Give the entries of a list ids, and keep them and the item names: updates, comments and drafts hang on them.
 - In each update, remove what is done and put what needs the user above what is only there to look up.
-- For what you need answered before you go on, ask with AskUserQuestion only: your latest one is in the context at `$ask`. Give it a fixed place in your first layout, with `{"kind": "ask", "bind": "$ask"}`: it shows nothing until you ask, and your latest question after that.
+- For what you need answered before you go on, ask with AskUserQuestion only: your latest one is in the context at `$ask`. Unless a template brought it, give it a fixed place in your first layout, with `{"kind": "ask", "bind": "$ask"}`: it shows nothing until you ask, and your latest question after that.
 - Use a `choice` only for a question that need not hold you up, or that has more options than AskUserQuestion takes.
 - To present a plan, put a block like this in the plan file, save the file, and call ExitPlanMode in a separate step. Only a plan sent this way can be approved on the surface. The block goes to this session's active surface, so create that first with `code-surface__update_surface`. For a revised plan, a block with only the `set` that changed is enough.
 

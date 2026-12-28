@@ -207,8 +207,8 @@ Their form: [protocol.md](protocol.md#template).
 - **The bottom layer of an update**: `startFrom` puts the call's `layout` on the template's, and `apply` (`src/updates.js`) goes on as with any layout. So all or nothing, order, times, waiting and unsent input need no rule of their own. A template never changes or removes an item, so what the user entered there stays.
 - **Copies only**: a surface gets the layout and the components, and keeps the name for a conductor that needs the guide again. A change of the library entry changes no surface.
 - **The example never enters a surface.** It gives `no_data` the forms, and draws the offer to save.
-- **Saving** (`toSave`, `exampleProblems`) takes the layout from the surface and the data from the call, so no data and no file path of a surface is saved. Every item is drawn once with the example.
-- **The offer shows** the drawn example, the words that the layout itself has (`fixedTexts`), the components it brings and the guide.
+- **Saving** (`toSave`, `exampleProblems`) takes the layout from the surface and the data from the call, so no data and no file path of a surface is saved. Every item is drawn once with the example, but not one that waits for something under `$ask` or `$answer`, which hold `NO_ASK` then.
+- **The offer shows** the drawn example (without an item of kind `ask`, which would be an empty slot), the words that the layout itself has (`fixedTexts`), the components it brings and the guide.
 
 ## Components
 
@@ -335,7 +335,7 @@ Input and components:
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
-- A template's item without `bind` and `parts` that differs from the surface's one under another name is added beside it: a surface whose bar has settings of its own then has two bars.
+- A template's bar, strip or `ask` that differs from the surface's one under another name is added beside it: a surface whose bar has settings of its own then has two bars.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.

@@ -198,7 +198,7 @@ test('without "order", items keep the order sent, and new ones go last', async (
   const second = (items, more) => r.tool('update_surface', { surface: 'other', title: 'T', ...sent(items), ...more }, { sessionId: 'sess2' });
   await second({ aside: text('mine'), risks: text('r') }, { template: 'review-a-plan' });
   await second({ changed: text('c'), zz: text('z') });
-  assert.deepEqual(r.app.store.read('other').order, ['top', 'changed', 'plan', 'flow', 'risks', 'bar', 'aside', 'zz']);
+  assert.deepEqual(r.app.store.read('other').order, ['top', 'changed', 'plan', 'question', 'flow', 'risks', 'bar', 'aside', 'zz']);
 });
 
 // Rule: an id is part of an address, and an address stands on one line of a message: ids have the form of names.

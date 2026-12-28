@@ -4,18 +4,16 @@
     "top": {
       "kind": "top-strip"
     },
+    "question": {
+      "kind": "ask",
+      "bind": "$ask"
+    },
     "now": {
-      "kind": "page",
+      "kind": "text",
       "title": "Where we are now",
       "bind": {
-        "intro": "now"
-      },
-      "parts": [
-        {
-          "each": "questions",
-          "kind": "choice"
-        }
-      ]
+        "text": "now"
+      }
     },
     "idea": {
       "kind": "idea",
@@ -37,25 +35,6 @@
   },
   "context": {
     "now": "A weekly digest instead of daily mails. One thing to decide this round: who it is for.",
-    "questions": [
-      {
-        "id": "for-whom",
-        "prompt": "Who is the digest for?",
-        "options": [
-          {
-            "id": "skippers",
-            "label": "People who skip the daily feed",
-            "description": "They miss changes today.",
-            "recommended": true
-          },
-          {
-            "id": "everyone",
-            "label": "Everyone",
-            "description": "Replaces the daily mails."
-          }
-        ]
-      }
-    ],
     "idea": {
       "pitch": "One mail on Friday with what changed.",
       "sections": [
@@ -75,7 +54,7 @@
           "id": "for-whom",
           "title": "Who it is for",
           "status": "open",
-          "text": "The question above."
+          "text": "Not decided yet."
         }
       ]
     }

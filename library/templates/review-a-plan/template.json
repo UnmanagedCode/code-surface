@@ -16,6 +16,10 @@
       "title": "The plan",
       "bind": "plan"
     },
+    "question": {
+      "kind": "ask",
+      "bind": "$ask"
+    },
     "flow": {
       "kind": "diagram",
       "title": "How it fits",

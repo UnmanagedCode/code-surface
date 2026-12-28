@@ -131,7 +131,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
         if (!isObject(example)) { bad('example', `Give example data, here or as "about.example" in ${name}.tsx.`); throw fail(); }
         example = { kind: kindOf(name), data: example };
       }
-      const items = parts ? [] : a.type === 'component' ? [{ address: name, spec: example, versions }] : [...made].map(([address, r]) => ({ address, spec: r.item, versions }));
+      const items = parts ? [] : a.type === 'component' ? [{ address: name, spec: example, versions }] : [...made].filter(([, r]) => !r.waiting).map(([address, r]) => ({ address, spec: r.item, versions }));
       problems.push(...(await workshop.tryOut({ components: build, known, items })).problems);
       if (problems.length) throw fail();
 

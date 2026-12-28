@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { NO_ASK } from '../../src/ask.js';
 import { fixedTexts, formOf, startFrom } from '../../src/template.js';
-import { rig, sent, text } from '../rig.mjs';
+import { rig, sent, text, until } from '../rig.mjs';
 
 const GAUGE = (word = 'at') => `export const about = { description: 'One number.', example: { value: 3 } };
 export default function Gauge({ data }) { return <b>${word} {data.value}</b>; }`;
@@ -50,7 +51,8 @@ test('what a template and a call say together: the call lies on top, what stands
 for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) test(`${name}: one call puts it up, without its example, and says once what to set and in which form`, async (t) => {
   const r = await rig(t); const { layout, context, guide } = builtIn(name);
   const v = await r.put(undefined, { template: name });
-  assert.deepEqual([v.problems, v.guide, r.view().order, r.app.store.meta('demo').context], [[], guide, Object.keys(layout), {}]);
+  assert.deepEqual([v.problems, v.guide, r.view().order, r.app.store.meta('demo').context], [[], guide, Object.keys(layout), NO_ASK]);
+  assert.ok(!v.no_data.join('\n').includes('$'), 'the question is no data to set');
   const told = (lines, n) => lines.join('\n').split(new RegExp(`(?<![\\w-])${n} = `)).length - 1;
   for (const [n, value] of Object.entries(context)) {
     assert.equal(told(v.no_data, n), 1, `${n} is told once`);
@@ -64,9 +66,9 @@ for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) test(`
 
 test('what the same call sets is not listed; the guide ends the text', async (t) => {
   const r = await rig(t);
-  const v = await r.put(undefined, { template: 'compare-options', set: { question: 'Which one?' } });
-  assert.ok(v.no_data.length && !v.no_data.join().includes('question'));
-  await r.put(undefined, { layout: { deciding: null, options: null, pick: null, top: null, bar: null } });
+  const v = await r.put(undefined, { template: 'compare-options', set: { criteria: [{ id: 'x', label: 'X' }] } });
+  assert.ok(v.no_data.join().includes('options = ') && !v.no_data.join().includes('criteria = '));
+  await r.put(undefined, { layout: { deciding: null, options: null, question: null, top: null, bar: null } });
   const t2 = await r.tool('update_surface', { template: 'compare-options' }, { format: 'text' });
   assert.match(t2.text, /\nWithout data yet: deciding \(text\): deciding = text\n/);
   assert.ok(t2.text.endsWith(builtIn('compare-options').guide));
@@ -83,16 +85,61 @@ test('on a surface with items, those keep node, time and place, the new ones com
   const before = r.app.store.meta('demo').layout; const sentAt = r.view().sentAt;
   await r.put(undefined, { template: 'compare-options' });
   const after = r.app.store.meta('demo').layout;
-  assert.deepEqual([r.view().order, after.top, after.mine], [['top', 'mine', 'deciding', 'options', 'pick', 'bar'], before.top, before.mine]);
+  assert.deepEqual([r.view().order, after.top, after.mine], [['top', 'mine', 'question', 'deciding', 'options', 'bar'], before.top, before.mine]);
   assert.deepEqual([r.view().sentAt.top, r.view().sentAt.mine], [sentAt.top, sentAt.mine]);
   await r.put({ deciding: text('other') });
   const was = JSON.stringify(r.app.store.meta('demo'));
-  const v = await r.tool('update_surface', { template: 'compare-options', title: 'New', set: { question: 'Q' } });
+  const v = await r.tool('update_surface', { template: 'compare-options', title: 'New', set: { criteria: [] } });
   assert.deepEqual([v.code, v.details.problems.map((p) => p.at)], ['INVALID', ['deciding']]);
   assert.equal(JSON.stringify(r.app.store.meta('demo')), was);
   assert.match(v.error, /"layout": \{"deciding": \{"kind":"text",/);
   await r.put(undefined, { template: 'compare-options', layout: { deciding: null } });
-  assert.deepEqual(r.view().order, ['top', 'mine', 'options', 'pick', 'bar']);
+  assert.deepEqual(r.view().order, ['top', 'mine', 'question', 'options', 'bar']);
+});
+
+for (const [name, order] of Object.entries({ 'compare-options': ['top', 'question', 'deciding', 'options', 'bar'], 'review-a-plan': ['top', 'changed', 'plan', 'question', 'flow', 'risks', 'bar'], 'shape-an-idea': ['top', 'question', 'now', 'idea', 'bar'] })) test(`${name}: an AskUserQuestion is shown, and waits on the user, without anything added`, async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { template: name });
+  assert.deepEqual([r.view().order, r.view().needs], [order, []]);
+  r.cc.ask([{ question: 'Which one?', options: [{ label: 'A' }] }]);
+  await until('the question', () => r.view().needs.includes('question'));
+  assert.deepEqual(Object.keys(r.view().ask.at), ['question']);
+});
+
+test('an item for the question that the surface has, or that the same call adds, stands for the template\'s', async (t) => {
+  const ask = { kind: 'ask', bind: '$ask' };
+  const r = await rig(t);
+  await r.put(undefined, { layout: { mine: ask } });
+  await r.put(undefined, { template: 'compare-options' });
+  assert.deepEqual(r.view().order, ['mine', 'top', 'deciding', 'options', 'bar']);
+  await elsewhere(r, { template: 'compare-options', layout: { asked: ask, foot: { kind: 'message-bar' } } });
+  assert.deepEqual(r.app.store.read('other-2').order, ['top', 'deciding', 'options', 'asked', 'foot']);
+});
+
+test('what waits for `$ask` or `$answer` alone is not told as data to set', async (t) => {
+  const r = await rig(t);
+  const v = await r.put(undefined, { layout: { said: { kind: 'text', bind: { text: '$answer/said/none/words' } }, other: { kind: 'text', bind: { text: 'body' } } } });
+  assert.deepEqual(v.no_data, ['other (text)']);
+});
+
+test('a template saved from a surface with a question needs no example for it, holds none of its words, and takes none', async (t) => {
+  const r = await rig(t, { items: { question: { kind: 'ask', bind: '$ask' }, said: { kind: 'text', bind: { text: '$answer/said/none/words' } }, what: text('the job') } });
+  r.cc.ask([{ header: 'Zanzibar', question: 'Which quokka?', multiSelect: false, options: [{ label: 'Wombat', description: 'Numbat', preview: 'Bilby' }] }]);
+  await until('the question', () => r.view().ask.waits);
+  r.cc.echo('Answer to "Which quokka?": (own answer) "Echidna"');
+  await until('the answer', () => Object.keys(r.view().ask.said).length);
+  const context = { what: { text: 'x' } };
+  for (const own of ['$ask', '$answer']) {
+    const v = await r.tool('propose_save', { type: 'template', name: 'kept', description: 'x', guide: 'Ask.', context: { ...context, [own]: {} } });
+    assert.match(v.error, new RegExp(`\\${own}: Names that start with "\\$" are written by Code Surface`));
+  }
+  const v = await r.tool('propose_save', { type: 'template', name: 'kept', description: 'x', guide: 'Ask.', context }); assert.ok(v.proposal, v.error);
+  const [p] = r.view().proposals;
+  assert.deepEqual(p.drawn.data.parts.map((x) => x.id), ['said', 'what'], 'the offer has no place for the empty question');
+  assert.equal((await r.post('save', { id: p.id, hash: p.hash })).status, 200);
+  const saved = fs.readdirSync(path.join(r.data, 'library'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => fs.readFileSync(path.join(f.parentPath, f.name), 'utf8')).join('\n');
+  assert.ok(saved.includes('$ask'));
+  for (const word of ['Zanzibar', 'quokka', 'Wombat', 'Numbat', 'Bilby', 'Echidna']) assert.ok(!saved.includes(word) && !JSON.stringify(p).includes(word), word);
 });
 
 test('a template saved from a filled surface is put up by one call on another and filled with set alone', async (t) => {
@@ -110,13 +157,13 @@ test('a strip and a bar of the surface under other names stand for the template\
   const r = await rig(t, { items: { 'the-top': { kind: 'top-strip' }, 'the-bar': { kind: 'message-bar' } } });
   await r.put(undefined, { layout: { same: deciding } });
   await r.put(undefined, { template: 'compare-options' });
-  assert.deepEqual(r.view().order, ['the-top', 'the-bar', 'same', 'deciding', 'options', 'pick']);
+  assert.deepEqual(r.view().order, ['the-top', 'the-bar', 'same', 'question', 'deciding', 'options']);
 });
 
 test('the template\'s strip comes when the call names it, or takes the surface\'s away', async (t) => {
   const r = await rig(t, { items: { 'the-top': { kind: 'top-strip' }, 'the-bar': { kind: 'message-bar' } } });
   await r.put(undefined, { template: 'compare-options', layout: { top: { kind: 'top-strip' }, 'the-bar': null } });
-  assert.deepEqual(r.view().order, ['the-top', 'top', 'deciding', 'options', 'pick', 'bar']);
+  assert.deepEqual(r.view().order, ['the-top', 'top', 'question', 'deciding', 'options', 'bar']);
 });
 
 test('what a file fills as a whole is told without a form, since it cannot be set', async (t) => {
@@ -124,7 +171,7 @@ test('what a file fills as a whole is told without a form, since it cannot be se
   const v = await r.put(undefined, { template: 'compare-options', sources: { deciding: { file: { path: file } } } });
   assert.ok(v.no_data.includes(`deciding (text), from ${file}`), v.no_data.join('\n'));
   assert.ok(!v.no_data.join('\n').includes('deciding = '));
-  for (const name of ['criteria', 'options', 'question']) assert.ok(v.no_data.join('\n').includes(`${name} = `), name);
+  for (const name of ['criteria', 'options']) assert.ok(v.no_data.join('\n').includes(`${name} = `), name);
 });
 
 test('the components of a template come along, all of them; one sent in the call wins; the library entry has no tie to the surface', async (t) => {

@@ -178,7 +178,7 @@ test('the source of message-bar and top-strip is shown and imports only what a c
     const nodes = (await find(name)).source.split('\n').map((l) => JSON.parse(l.slice(l.indexOf(': ') + 2)));
     assert.deepEqual([nodes[0], nodes.at(-1)], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
   }
-  assert.match((await r.tool('search_library', { name: 'compare-options' }, { format: 'text' })).text, /^template compare-options \(built-in\): .*\nIts layout:\ntop: \{"kind":"top-strip"\}\n[^]*\nTo "set":\n[^]*\nquestion = text\n\n- Ask first/);
+  assert.match((await r.tool('search_library', { name: 'compare-options' }, { format: 'text' })).text, /^template compare-options \(built-in\): .*\nIts layout:\ntop: \{"kind":"top-strip"\}\n[^]*\nTo "set":\n[^]*\noptions = [^\n]*\n\n- Ask first/);
   for (const name of ['send', 'useQueue', 'usePoint', 'openSession', 'finish', 'useSurface', 'Card', 'SendStatus']) assert.ok((await r.tool('search_library', { name })).matches.some((m) => m.name === 'kit'), name);
 });
 

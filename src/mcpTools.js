@@ -5,7 +5,7 @@ import { NO_ASK } from './ask.js';
 import { CHANGES } from './blocks.js';
 import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
 import { unfilled } from './layout.js';
-import { formOf } from './template.js';
+import { formOf, isOwn } from './template.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
@@ -40,7 +40,8 @@ export function createTools({ store, surfaces, updates, library, pages }) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
     const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
     const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const toSet = (names) => names.map((n) => `${n} = ${formOf([example[n]])}`).join(', ');
-    const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => {
+    // What waits for `$ask` or `$answer` alone is no data to set.
+    const waits = made.flatMap(([, r]) => r.waits.filter(({ paths }) => !paths.every(isOwn)).map(({ at, kind, paths }) => {
       const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f));
       const names = [...open].filter((n) => paths.some((p) => lies(p, n))); names.forEach((n) => open.delete(n));
       return `${[called(at, kind), ...files.map(from)].join(', ')}${names.length ? `: ${toSet(names)}` : ''}`;

@@ -103,7 +103,19 @@ export function take(next: ServerState) {
     if (gone.length || same.length) keep((s) => { for (const n of gone) delete s[n]; for (const n of same) s[n] = now[n]; });
   }
   sent = next.sent?.at;
+  seeAnswered(getState().ask, next.ask, old);
   notify(); follow();
+}
+
+/** A question of the conductor that stops waiting, or gets its answer, was before the user as what waits on them. Its arrival is not counted as a change after that:
+ *  what shows it, and is as it was before this state, counts as seen. */
+function seeAnswered(was: ServerState['ask'], is: ServerState['ask'], old: Snapshot) {
+  const answered = !Object.keys(was.said).length && Object.keys(is.said).length > 0;
+  if (was.id !== is.id || !(answered || (was.waits && !is.waits))) return;
+  const names = [...new Set(Object.keys(is.at).map(itemOf))].filter((n) => now[n] && hashOf(now, n) === hashOf(old, n));
+  if (!names.length) return;
+  keep((s) => { for (const n of names) s[n] = now[n]; });
+  for (const n of names) settle(n);
 }
 
 // ── What is marked ──

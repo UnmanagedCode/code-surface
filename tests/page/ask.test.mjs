@@ -137,6 +137,20 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     assert.equal(await page.getByText('Sending also ends the question', { exact: false }).count(), 0);
   });
 
+  for (const [how, answer] of [
+    ['in chat', ({ r }) => r.cc.echo('Answer to "Which store?": "Files"')],
+    ['by a message that does not answer it', async ({ page }) => { await page.box.fill('later'); await page.send(); }],
+  ]) test(`a question that the user ends ${how} does not count as a change; only a new one does`, async (t) => {
+    const { r, page, at } = await shown(t);
+    const quiet = () => until('no mark and no count', async () => !(await page.locator('.mark:visible, .count').count()));
+    await waiting(page, 1);
+    await answer({ r, page });
+    await until('it to be closed', async () => at('one').getByRole('button', { name: 'Files' }).isDisabled());
+    await sleep(100); await quiet();
+    r.cc.ask([TAGS]);
+    await waiting(page, 1); await pillIs(at('one'), 'Waiting on you');
+  });
+
   test('a finished surface shows nothing that was not sent; after Reopen the pick is back', async (t) => {
     const { r, page, at } = await shown(t);
     await press(at('one'), 'Files');

@@ -32,11 +32,15 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     // Read afresh from code-conductor, which does not check any of this itself.
     const row = await session(sid);
     if (!row) throw refusal('SESSION', 'The conductor session is not running.');
-    const events = await cc.events(row.id); const read = events.findLast(isAsk); const latest = read ?? t.ask;
+    // cc returns its latest events only, so what `heard` keeps of the session counts too. It holds for these events when
+    // they reach at least as far: else cc has numbered its history anew since.
+    const reached = t.instId === row.id ? t.lastSeq : Infinity;
+    const events = await cc.events(row.id); const known = t.instId === row.id && (events.at(-1)?._seq ?? -1) >= reached ? t : null;
+    const read = events.findLast(isAsk); const latest = [read, known?.ask].reduce((a, b) => (b && !(a?._seq >= b._seq) ? b : a), undefined) ?? t.ask;
     // An answer goes only to the very question that cc waits on by what was just read, and only if the page was shown it as open.
     const { $ask: asking, $answer: answering } = store.meta(s).context;
-    const waited = read?.kind === 'user_question' && pending(row, read) && !events.some((e) => e.kind === 'user_echo' && e.questionAnswer?.toolUseId === read.toolUseId)
-      && asking?.id === read.toolUseId && answering?.waits ? asking : null;
+    const stamped = (id) => known?.stamp?.toolUseId === id || events.some((e) => e.kind === 'user_echo' && e.questionAnswer?.toolUseId === id);
+    const waited = latest?.kind === 'user_question' && pending(row, latest) && !stamped(latest.toolUseId) && asking?.id === latest.toolUseId && answering?.waits ? asking : null;
     const questionOf = (d) => waited?.questions.find((x) => x.id === d.question);
     const fits = (d, x) => !!x && d.picks.every((id) => x.options.some((o) => o.id === id)) && (x.multiSelect || d.picks.length < 2);
     const st = store.state(s); const keys = allKeys(s); const asked = new Map(questions(s).map((x) => [x.ref, x]));

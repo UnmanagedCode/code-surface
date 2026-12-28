@@ -86,6 +86,22 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     assert.equal(v.code, 'STALE'); assert.match(v.error, /“Which store\?” changed/); assert.deepEqual(v.details.held, [{ section: 'answers', key: draft.question }]);
     assert.deepEqual(r.cc.prompts(), []);
   });
+  // cc gives the latest 200 events at once, and a new subscription the latest 500.
+  for (const after of [220, 600]) test(`reaches its question though ${after} events have followed it`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    for (let i = 0; i < after; i++) r.cc.say('working');
+    await until('the events to have arrived', () => r.app.surfaces.tracked.get('demo').lastSeq === r.cc.events.length - 1);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+    assert.ok(r.cc.events.at(-1).questionAnswer);
+  });
+  for (const [why, end] of Object.entries({
+    'a newer question': (r) => { r.cc.ask([TAGS]); },
+    'an answer': (r) => { r.cc.echo('Answer to "Which store?": "Files"'); r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); },
+  })) test(`is refused when ${why} followed the question and then more events than cc returns`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    end(r); for (let i = 0; i < 220; i++) r.cc.say('working');
+    assert.equal((await r.submit({ answers: [draft] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
+  });
   test('takes its labels from the question, and holds only options that it has, one where one is asked for', async (t) => {
     const { r } = await waiting(t);
     for (const picks of [['9'], ['SQLite'], ['1', '2']]) assert.equal((await r.submit({ answers: [reply(r, 0, picks)] })).code, 'STALE', String(picks));

@@ -16,6 +16,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `server.js` | Routes, the content policy, starting it all |
 | `src/mcpTools.js` | The tools and who may call them |
 | `src/context.js` | The tree of data and its paths: changing one piece, who writes it, when it was written |
+| `src/ask.js` | What cc says of an AskUserQuestion, as the context pieces `$ask` and `$answer` |
 | `src/layout.js` | The form of a layout, and `resolve`: the item that it makes of the context |
 | `src/updates.js` | Applying a change, of the conductor or of files: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
@@ -66,7 +67,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 A surface has a layout, which component stands where and what it is bound to, and a context, one tree of data. Their form: [protocol.md](protocol.md#layout). `resolve` (`src/layout.js`) makes of a node and the context an item, `{kind, title, data}`. Content keys, questions, plans, drafts, marks and components work on items and their addresses alone, and cannot tell who wrote the data. The store works items out once per write (`made`, `src/store.js`).
 
 - **Two rules of the tree** (`src/context.js`): no object stands in it twice, since `put` copies whatever enters; and no change touches the tree it was given. So `pathsIn` can tell the path of an entry by its identity, also when one file fills two paths.
-- **Who writes a piece**: the conductor, or the file of its source. `filledBy` alone says so, and gives the reason of a refusal.
+- **Who writes a piece**: Code Surface for a name at the top that starts with `$` ([the question](#the-question)), else the conductor, or the file of its source. `filledBy` alone says which of the last two, and gives the reason of a refusal.
 - **Places** (`places`, of `resolve`): address of an item or part → the paths it shows. Refusals name path and component by it, and times go by it.
 - **What the layout shows elsewhere is left out** of a node's own data (`takenBy`), since a kind refuses a field that it does not know.
 - **Data with more than a kind takes** is refused with the `bind` that leaves the rest out (`wayOut`), to be sent as it stands. What is wrong with several entries, or with several parts of one `each`, is said once.
@@ -130,6 +131,31 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - A block is applied when its plan arrives, or later while cc still waits on that plan.
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
 - An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
+
+### The question
+The latest AskUserQuestion of the session is data: `$ask` holds the question and `$answer` whether cc still waits on it and what was answered ([shapes](protocol.md#context)). They are two pieces so that answering does not change what is bound to the question. One ask is one `toolUseId` of cc; its question ids are made of it, so the same wording asked again has other addresses, content keys and React keys.
+
+`take` (`src/surfaces.js`) writes both, from the events of the followed session and its row, whenever it refreshes. It saves directly, not through `bring`: a component that cannot draw the question does not keep it out. It takes no lock, since an update holds the surface's lock while it waits for a refresh, and `save` of `bring` takes the `$` pieces as they are by then.
+
+An ask is open exactly while cc waits on it:
+
+| When | `$ask`, `$answer` |
+|---|---|
+| Asked | the questions; `waits` |
+| Answered, on the surface or on cc's card in chat (the `questionAnswer` stamp of the `user_echo`) | `said` by question id; over |
+| Any other message of the user, also a comment sent from the surface | over, nothing said |
+| Interrupt, worker's wake-up, message of a plugin | unchanged: cc goes on waiting |
+| Newer ask; plan | the new questions; over |
+| Session not running | not waiting, until it is resumed |
+| Rewind | as cc has it then: an earlier ask is the latest again, or over |
+| Another session takes the surface over | both empty |
+
+Two orders that need a rule:
+
+- **cc says that it waits before it sends the next question** (its flag follows the CLI's `assistant` envelope, the event the end of the block). So one that was seen to be over stays over (`closed`), though cc waits. Only a new replay of the history forgets that.
+- **A question can arrive while the rows are read.** `take` then leaves the surface alone: that event has asked for another refresh, whose rows are newer.
+
+A new ask that cc waits on and the surface shows counts as an update of the conductor.
 
 ### What waits and what changed
 - **What waits is decided by the server** (`needs`, `src/open.js`), so it is the same on every device: open questions, plans that can be decided, and what the conductor marked with `needs_you` (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun after the conductor last sent what is at its address, and after it asked (`askedAt`), or be on the same content; what a file changed since makes no difference to words (`createSubmit`, `src/submit.js`). `replied` in the state holds the `askedAt` that was replied to, so a mark that is set again waits again, and writing data leaves marks as they are. A mark ends too when its entry is taken out. `needs_you` is in no content key: it makes no pick outdated. A new mark on an id that is certainly not in the item is refused (`strangersIn`); in an own component, in what waits, or where a file can bring that very entry (`canCome`, `src/updates.js`), it is taken. By the same rule a mark stays when its entry goes: a file that fills something else in the item, or another entry, does not hold it.
@@ -268,6 +294,7 @@ An update is one atomic write of `surface.json`; the sources of its components a
 Those that a user should know before starting are in the [README](../README.md#known-limitations).
 
 Questions and turns:
+- After a restart of the plugin, an AskUserQuestion that is older than cc's last 500 events reads as over, though cc may still wait on it.
 - A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.

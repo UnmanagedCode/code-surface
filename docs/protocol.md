@@ -146,7 +146,7 @@ A link to a surface in an answer has the form `http://cc.internal/#plugin/code-s
 | `instances`, `status` | Which sessions run, and whether one is in a turn or waits on the user |
 | `snapshot`, `reset_snapshot`, `event` | The events of a session, ordered by `_seq` |
 
-Events that count: `plan_request`, `user_question`, `turn_end`, and `system` with the subtype `soft_interrupted` or `history_replayed`. One with a `parentToolUseId` comes from a subagent and is left out.
+Events that count: `plan_request`, `user_question`, `turn_end`, `user_echo` with `questionAnswer` (the message that cc paired with a question), and `system` with the subtype `soft_interrupted` or `history_replayed`. One with a `parentToolUseId` comes from a subagent and is left out.
 
 ## Formats
 
@@ -210,6 +210,14 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 - Every step but the last must exist. There are no indexes: a list whose entries have no ids is set whole.
 - A name at the top has the form `ID_RE` (`shared/names.js`). An id is unique in its list.
 - A key with `/` in it may stand in the data, and cannot be named: set what is around it.
+- A name at the top that starts with `$` is written by Code Surface: `set`, `remove`, `list_order` and `sources` refuse it, a layout may bind to it. Inside a node whose one path is its scope, write it from the root: `/$ask`.
+
+| Piece | Holds |
+|---|---|
+| `$ask` | The latest AskUserQuestion of the session: `{id, questions}`. `id` is cc's `toolUseId`, `''` before the first. Each question is `{id, header?, question, multiSelect, options}`, each option `{id, label, description?, preview?}`. A question's `id` is made of the ask's and its position, an option's is its position |
+| `$answer` | `{waits, said}`: whether cc waits on it, and question id → the answer as the conductor reads it, for those that have one |
+
+Both exist on every surface, empty before the first ask. [When they change](architecture.md#the-question).
 
 ### Source
 

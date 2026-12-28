@@ -26,12 +26,15 @@ function ccBody(ccQuestion, a) {
 /** An answer, `{prompt, labels, words}`, in one line. */
 export const said = ({ labels, words }) => labels.join(', ') + (words && labels.length ? ` (${words})` : words);
 
+/** What code-conductor's answer text puts before the answer to question `i` of `total`: the message itself for one, its line for several. */
+export const ccPrefix = (question, i, total) => `${total === 1 ? 'Answer to ' : `${i + 1}. `}${q(squash(question?.question, total === 1 ? 'Question' : `Question ${i + 1}`))}: `;
+
 /** The answers in code-conductor's format, and in `left` those that match none of its questions. `text` is null when none does. */
 export function ccAnswer(questions, answers) {
   const picked = questions.map((_, n) => answers.find((a) => questionIndex(questions, a.prompt) === n));
   if (!picked.some(Boolean)) return { text: null, left: answers };
-  const line = (x, i) => `${q(squash(x?.question, `Question ${i + 1}`))}: ${ccBody(x ?? {}, picked[i])}`;
-  return { text: questions.length === 1 ? `Answer to ${line(questions[0], 0)}` : `My answers:\n${questions.map((x, i) => `${i + 1}. ${line(x, i)}`).join('\n')}`, left: answers.filter((a) => !picked.includes(a)) };
+  const lines = questions.map((x, i) => `${ccPrefix(x, i, questions.length)}${ccBody(x ?? {}, picked[i])}`);
+  return { text: questions.length === 1 ? lines[0] : `My answers:\n${lines.join('\n')}`, left: answers.filter((a) => !picked.includes(a)) };
 }
 
 const name = (d) => squash(d.label, d.ref);

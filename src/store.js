@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NAME_RE } from '../shared/names.js';
+import { NO_ASK } from './ask.js';
 import { pathsIn, timesIn } from './context.js';
 import { pathsOf, timesOf } from './items.js';
 import { resolve } from './layout.js';
@@ -61,7 +62,7 @@ export function createStore({ dataDir }) {
     /** Surfaces that cannot be read. They are left as they are. */
     unreadable: () => names(root).filter((s) => store.has(s) && !store.exists(s)),
     create(s, { title, session, project = null, template = null }) {
-      const meta = { title, session, project, template, at: Date.now(), order: [], components: {}, layout: {}, context: {}, sources: {}, written: {} };
+      const meta = { title, session, project, template, at: Date.now(), order: [], components: {}, layout: {}, context: { ...NO_ASK }, sources: {}, written: {} };
       writeJson(file(s, 'surface.json'), meta);
       loaded.delete(s);
       load(s);

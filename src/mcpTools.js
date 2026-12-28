@@ -1,6 +1,7 @@
 // The tools a conductor session calls. Each answers `{structured, text}`; refusals carry a code.
 import fs from 'node:fs';
 import { NAME_RE } from '../shared/names.js';
+import { NO_ASK } from './ask.js';
 import { CHANGES } from './blocks.js';
 import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
 import { unfilled } from './layout.js';
@@ -80,7 +81,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
           if (changes) ({ notes, broken } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
-          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1) });
+          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK } }); // the question of the session before
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
         }
         surfaces.tell(s, broken);

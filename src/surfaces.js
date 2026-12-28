@@ -1,7 +1,9 @@
 // The core: follows each open surface's session, applies its plan blocks, and holds what submits, reminders and the page's state share.
 import { EventEmitter } from 'node:events';
+import { answersIn, askOf, NO_ASK } from './ask.js';
 import { background } from './background.js';
 import { readBlocks } from './blocks.js';
+import { stamp } from './context.js';
 import { createOpen, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
 import { createReminders } from './reminders.js';
@@ -9,9 +11,12 @@ import { createSubmit } from './submit.js';
 import { createView } from './view.js';
 
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
+/** A message that cc pairs with a question. */
+const isAnswer = (ev) => ev.kind === 'user_echo' && !!ev.questionAnswer && !ev.parentToolUseId;
 export function createSurfaces({ store, updates, files, link, cc, cacheDir, graceMs }) {
   const bus = new EventEmitter();
-  /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
+  /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, question, stamp, closed, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question,
+   *  `question` its latest question, `stamp` `{toolUseId, text}` of its latest message that answers one, `closed` the id of a question that is known to be over. */
   const tracked = new Map();
   const locks = new Map();
   let rows = [];
@@ -41,10 +46,29 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
 
   // ── Which surfaces to follow ──
   /** Another process, or a history that cc numbers from 0 again. */
-  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, lastEnd: null, interrupted: -1, reminded: false });
+  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, question: null, stamp: null, closed: null, lastEnd: null, interrupted: -1, reminded: false });
   /** Where the conductor spoke says nothing in events that are numbered anew. */
   const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
+  /**
+   * What cc says of the session's latest question goes into the context. It takes no lock: an update holds that of the surface while it waits for a refresh.
+   * `before`: `t.question` before the rows were read. One that came in while they were has a refresh of its own, and these rows may be older than it.
+   */
+  function take(t, before) {
+    if ((t.row && !t.live) || t.question !== before) return;
+    const s = t.name; const meta = store.meta(s); const was = meta.context.$ask; const asked = askOf(t.question);
+    const ask = asked ?? was ?? NO_ASK.$ask; const stamped = !!asked && t.stamp?.toolUseId === ask.id;
+    // cc says that it waits just before it sends the next question, so `closed` keeps one that is over from opening again.
+    const waits = !!asked && !stamped && t.closed !== ask.id && pending(t.row, t.ask) === t.question;
+    if (asked && (stamped || (t.row && !waits))) t.closed = ask.id;
+    const said = waits ? {} : stamped ? answersIn(ask.questions, t.stamp.text) : (was?.id === ask.id && meta.context.$answer?.said) || {};
+    const answer = { waits, said };
+    if (JSON.stringify([was, meta.context.$answer]) === JSON.stringify([ask, answer])) return;
+    const isNew = ask.id !== (was?.id ?? ''); const at = Math.max(Date.now(), meta.at + 1);
+    store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
+    if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
+  }
   async function refresh() {
+    const before = new Map([...tracked.values()].map((t) => [t, t.question]));
     rows = await cc.sessions();
     const bySession = new Map();
     for (const s of store.list()) {
@@ -65,6 +89,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
         link.post({ t: 'subscribe', id: row.id });
       }
       if (!row) t.instId = null;
+      take(t, before.get(t) ?? null);
       changed(name);
     }
   }
@@ -93,11 +118,13 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       t.live = true;
       const plan = pending(t.row, t.ask);
       if (plan && isPlan(plan)) applyPlan(t, plan); // missed, and still waiting
+      refreshSoon();
     } else if (f.t === 'event' && t.live) {
       const before = t.lastEnd;
       if (!note(t, f.ev)) return;
       if (isPlan(f.ev) && t.ask === f.ev) applyPlan(t, f.ev);
       if (t.lastEnd === f.ev) turnEnded(t, before);
+      if (t.question === f.ev || isAnswer(f.ev)) refreshSoon();
       if (!isAsk(f.ev)) return;
     } else return;
     changed(t.name);
@@ -107,6 +134,8 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     if (typeof ev?._seq !== 'number' || ev._seq <= t.lastSeq) return false;
     t.lastSeq = ev._seq;
     if (isAsk(ev)) t.ask = ev;
+    if (askOf(ev)) t.question = ev;
+    if (isAnswer(ev)) t.stamp = { toolUseId: ev.questionAnswer.toolUseId, text: ev.text };
     if (isTurnEnd(ev)) t.lastEnd = ev;
     if (ev.kind === 'system' && ev.subtype === 'soft_interrupted') t.interrupted = ev._seq;
     return true;

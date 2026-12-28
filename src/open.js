@@ -29,6 +29,15 @@ export function createOpen({ store, tracked, finished }) {
     return Object.entries(store.read(s).items).flatMap(([n, i]) => Object.entries(questionsOf(n, i))).filter(([ref]) => keys[ref])
       .map(([ref, data]) => ({ ref, data, key: keys[ref], said: answered[ref]?.key === keys[ref] ? answered[ref].said : null }));
   }
+  /** Where the latest AskUserQuestion is shown: address → the ids of its questions there. An address is the innermost item or part that shows a question. */
+  function askAt(s) {
+    const { context } = store.meta(s); const { items } = store.read(s); const out = {};
+    for (const { id } of context.$ask?.questions ?? []) for (const r of store.made(s).values()) {
+      const all = [...r.places].filter(([, p]) => p.shows(`$ask/questions/${id}`)).map(([ref]) => ref);
+      for (const ref of all) if (!all.some((o) => o !== ref && lies(o, ref)) && !waitsAt(items, ref)) (out[ref] ??= []).push(id);
+    }
+    return out;
+  }
   /** The addresses of the plans that can be decided now. */
   const openPlans = (s, row, ask) => { const st = store.state(s); const keys = allKeys(s); return Object.keys(st.plan?.items ?? {}).filter((item) => !planProblem(st, keys, row, ask, { toolUseId: st.plan.toolUseId, item })); };
   /** Every address that the conductor marked, with when it asked: `[{ref, at}]`. */
@@ -53,5 +62,5 @@ export function createOpen({ store, tracked, finished }) {
     return Object.fromEntries(Object.entries(values).filter(([ref, v]) => items[itemOf(ref)] && !isWritten(s, ref, v) && (waitsAt(items, ref) ? store.record(s, itemOf(ref)).boundAt <= v.at : keyAt(times, ref) === v.at && keyAt(entries, ref) === v.key)));
   }
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : questions(s).some((x) => x.said === null && questionIndex(ask.questions, x.data.prompt) >= 0));
-  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, marked, markedOpen, unwritten, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, askAt, marked, markedOpen, unwritten, needs, isShown };
 }

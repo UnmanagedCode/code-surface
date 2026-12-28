@@ -251,7 +251,7 @@ A library entry that `update_surface` starts a surface from and `propose_save` m
 |---|---|
 | An item of the template that the call's `layout` names | The call's node; `null` leaves the item out |
 | An item of that name on the surface with the same node | Left as it is, and not counted as sent |
-| A `top-strip`, `message-bar` or `ask` of the template whose node, compared by content, an item of another name has, on the surface or in the call, and the call's `layout` does not name it | Left out: that item stands for it. One that the call adds goes up in its place in the order |
+| A `top-strip`, `message-bar` or `ask` of the template where an item of the same kind, for `ask` with the same `bind`, is on the surface or in the call, and the call's `layout` does not name the template's | Left out: that item stands for it, also under the template's name, whatever else the two nodes say. One that the call adds goes up in its place in the order |
 | An item of that name on the surface with another node, and neither of the above | A refusal |
 | An item of the surface that the template does not name | Left as it is, before those the template adds |
 | A component of the template | Comes along; one of that name that the call sends, or the surface has, wins |
@@ -268,6 +268,7 @@ The surface keeps the name in `template`, which `read_surface` shows, and copies
 | `[<form>]` | A list, with the form of all its entries together; `[]` if the example's is empty |
 | `{key, key?: <form>}` | An object; `?` is not in every entry |
 | `{<id in list>: <form>}` | An object under a key, whose keys are all ids of the entries of that list of the example |
+| `{key, <id in list>: <form>}` | An entry whose kind says which list's ids are its keys (`about.keyed`: `rows` of a `table` by its `columns`), where the example has that list; the other keys are written as they are. A list in `settings` is fixed, and its ids stay keys |
 | `kind: "<word>"\|"<word>"` | Under a key `kind`, the words that the example has there |
 | `<form>\|<form>` | Either |
 

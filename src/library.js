@@ -7,7 +7,7 @@ import { change, isObject } from './context.js';
 import { componentsIn, hash } from './items.js';
 import { refusal } from './refusals.js';
 import { readJson, writeAtomic } from './store.js';
-import { exampleProblems, formOf, idLists, toSave } from './template.js';
+import { exampleProblems, formOf, idLists, keyedEntries, toSave } from './template.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
 
@@ -16,7 +16,7 @@ const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).fi
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
 const PLURAL = { component: 'components', template: 'templates' };
 
-/** `abouts`: built-in component → `{description, example}`; `shippedDir` holds the components and templates that come with the plugin, `srcDir` the source of what components import. */
+/** `abouts`: built-in component → `{description, example, keyed?}`; `shippedDir` holds the components and templates that come with the plugin, `srcDir` the source of what components import. */
 export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surfaces, updates, workshop, cc }) {
   const root = path.join(dataDir, 'library');
   const scopeDir = (project) => (project ? path.join(root, 'projects', project) : path.join(root, 'all'));
@@ -52,6 +52,8 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
     if (!NAME_RE.test(name) || !fs.existsSync(path.join(dir, 'template.json'))) return null;
     return { type, name, scope: 'built-in', ...readJson(path.join(dir, 'template.json')), guide: fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), components: {} };
   }
+  /** What a kind says of the keys of its entries, for `keyedEntries`. */
+  const keyedOf = (kind) => (isBuiltIn(componentOf(kind)) ? abouts[componentOf(kind)]?.keyed : null);
   /** The first of that name: the project's, then the one for all projects, then the built-in one. */
   const find = (type, name, project) => (project ? saved(type, name, project) : null) ?? saved(type, name, null) ?? builtIn(type, name);
   const names = (type, project) => new Set([...(project ? dirs(path.join(scopeDir(project), PLURAL[type])) : []), ...dirs(path.join(scopeDir(null), PLURAL[type])), ...dirs(path.join(shippedDir, PLURAL[type])), ...(type === 'component' ? BUILT_IN.filter((n) => abouts[n]) : [])]);
@@ -60,7 +62,8 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
     if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
     if (e.type !== 'template') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
     const lines = (v, line) => Object.entries(v).map(line).join('\n');
-    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: lines(e.context, ([n, x]) => `${n} = ${formOf([x], idLists(e.context))}`), guide: e.guide, source: lines(e.layout, ([n, node]) => `${n}: ${JSON.stringify(node)}`) };
+    const lists = idLists(e.context); const keyed = keyedEntries(e.layout, e.context, keyedOf);
+    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: lines(e.context, ([n, x]) => `${n} = ${formOf([x], lists, false, keyed)}`), guide: e.guide, source: lines(e.layout, ([n, node]) => `${n}: ${JSON.stringify(node)}`) };
   }
   /** What a match says in full, after its first line. */
   function body(h) {
@@ -72,7 +75,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
   const outcome = (s, text) => surfaces.update(s, (st) => { st.outcomes = [...(st.outcomes ?? []), text].slice(-20); });
 
   const library = {
-    find,
+    find, keyedOf,
     /** A component and those it uses, saved on its own or one that comes with the plugin: name → source. Null when there is none. */
     component(name, project) {
       return ((project ? saved('component', name, project) : null) ?? saved('component', name, null) ?? shipped(name))?.components ?? null;

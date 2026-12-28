@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isEntry, NAME_RE } from '../shared/names.js';
 import { NO_ASK } from './ask.js';
 import { isObject } from './context.js';
-import { formProblems } from './items.js';
+import { eachPart, formProblems } from './items.js';
 import { nodeProblems, resolve } from './layout.js';
 
 /** The types a value can have, in the order in which a form names them, each with how the values of that type are written. */
@@ -12,25 +12,56 @@ const TYPES = [
   [(v) => typeof v === 'string', () => 'text'],
   [(v) => typeof v === 'number', () => 'number'],
   [(v) => typeof v === 'boolean', () => 'true|false'],
-  [isObject, (all, lists, nested) => {
-    const keys = [...new Set(all.flatMap(Object.keys))];
+  [isObject, (all, lists, nested, keyed) => {
+    let keys = [...new Set(all.flatMap(Object.keys))];
+    // What a kind says of its entries goes before what the example looks like: a key that is an id of the list it names is one.
+    const by = all.every((o) => keyed.has(o)) ? keyed.get(all[0]) : null;
+    const entry = [];
+    if (by) {
+      const have = all.flatMap((o) => Object.entries(o).filter(([k]) => by.ids.has(k)).map(([, v]) => v));
+      entry.push(`<id in ${by.list}>: ${formOf(have, lists, true, keyed) || 'text'}`);
+      keys = keys.filter((k) => !by.ids.has(k));
+    }
     // Under a key, an object whose keys are all ids of one list holds something for each of its entries: those keys are no names.
     const [list] = (nested && keys.length && lists.find(([, ids]) => keys.every((k) => ids.has(k)))) || [];
-    if (list !== undefined) return `{<id in ${list}>: ${formOf(all.flatMap(Object.values), lists, true)}}`;
-    return `{${keys.map((k) => {
+    if (list !== undefined && !by) return `{<id in ${list}>: ${formOf(all.flatMap(Object.values), lists, true, keyed)}}`;
+    return `{${[...keys.map((k) => {
       const have = all.filter((o) => Object.hasOwn(o, k)); const values = have.map((o) => o[k]);
       // A kind is a word to choose: its form is the words themselves.
-      const form = k === 'kind' && values.every((v) => typeof v === 'string') ? [...new Set(values)].map((v) => JSON.stringify(v)).join('|') : formOf(values, lists, true);
+      const form = k === 'kind' && values.every((v) => typeof v === 'string') ? [...new Set(values)].map((v) => JSON.stringify(v)).join('|') : formOf(values, lists, true, keyed);
       return `${k}${have.length < all.length ? '?' : ''}${form === 'text' ? '' : `: ${form}`}`;
-    }).join(', ')}}`;
+    }), ...entry].join(', ')}}`;
   }],
-  [Array.isArray, (all, lists, nested) => `[${formOf(all.flat(1), lists, nested)}]`],
+  [Array.isArray, (all, lists, nested, keyed) => `[${formOf(all.flat(1), lists, nested, keyed)}]`],
   [(v) => v === null, () => 'null'],
 ];
 /** The form of a list of sample values, as one text: `[{id, label, done?: true|false}]`. A key alone is a text, `?` is not in every one.
- *  `lists`: those of the whole example, as `idLists` gives them; `nested`: the values stand under a key. */
-export function formOf(samples, lists = [], nested = false) {
-  return TYPES.map(([is, written]) => { const all = samples.filter(is); return all.length ? written(all, lists, nested) : null; }).filter(Boolean).join('|');
+ *  `lists`: those of the whole example, as `idLists` gives them; `nested`: the values stand under a key; `keyed`: as `keyedEntries` gives it. */
+export function formOf(samples, lists = [], nested = false, keyed = new Map()) {
+  return TYPES.map(([is, written]) => { const all = samples.filter(is); return all.length ? written(all, lists, nested, keyed) : null; }).filter(Boolean).join('|');
+}
+/**
+ * The entries of an example whose keys are ids of another of its lists, as their kind says: entry → `{list, ids}`.
+ * `keyedOf(kind)`: the `keyed` of a kind, key of its data → the key of the list whose ids its entries have as keys.
+ * A list that stands in the layout, as in `settings`, is fixed: its ids stay keys like any other.
+ */
+export function keyedEntries(layout, example, keyedOf) {
+  const out = new Map(); const names = new Map();
+  const walk = (v, name) => {
+    if (Array.isArray(v)) { names.set(v, name); v.forEach((x) => walk(x)); } else if (isObject(v)) for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(example);
+  for (const [name, node] of Object.entries(layout)) {
+    eachPart(name, resolve(name, node, { context: { ...example, ...NO_ASK }, sources: {} }).item, (_, { kind, data }) => {
+      for (const [entries, by] of Object.entries((kind && keyedOf(kind)) || {})) {
+        const list = names.get(data?.[by]);
+        if (list === undefined || !Array.isArray(data[entries])) continue;
+        const ids = new Set(data[by].map((e) => e?.id));
+        for (const e of data[entries]) if (isObject(e)) out.set(e, { list, ids });
+      }
+    });
+  }
+  return out;
 }
 /** Every list of entries with ids in an example: `[[name, ids]]`, `name` the key it stands under. */
 export function idLists(v, name, out = []) {
@@ -41,12 +72,14 @@ export function idLists(v, name, out = []) {
 
 /** The kinds of which one on the surface, under whatever name, is as good as the template's: a surface needs no second one. */
 const ONCE = ['top-strip', 'message-bar', 'ask'];
+/** Whether an item of the surface is as good as the template's: of a kind in `ONCE` by that kind, and what an `ask` shows by its binding. */
+const sameAs = (node, other) => (ONCE.includes(node.kind) ? other.kind === node.kind && (node.kind !== 'ask' || isDeepStrictEqual(other.bind, node.bind)) : isDeepStrictEqual(node, other));
 
 /**
  * What a template's layout and the `layout` of the same call (`own`) say together, for a surface whose layout is `here` (name → `{node}`):
  * `{nodes, problems, items, stands}`, `nodes` as the `layout` of an update. The call's lie on top. Of the template, what stands there as it is
  * is left out. `items`: the names under which the template's items go up, in its order; `stands`: name in the template → the name of the item,
- * of the surface or the call, that stands for it, as one of a kind in `ONCE` with the same node does.
+ * of the surface or the call, that stands for it, as one of a kind in `ONCE` does.
  */
 export function startFrom(template, own, here) {
   const nodes = []; const problems = []; const items = []; const stands = {};
@@ -55,9 +88,9 @@ export function startFrom(template, own, here) {
   const goUp = (name, node, asNew) => { nodes.push([name, node]); if (asNew && node !== null) items.push(name); };
   for (const [name, node] of Object.entries(template.layout)) {
     if (Object.hasOwn(own, name)) goUp(name, own[name], !Object.hasOwn(here, name));
-    else if (Object.hasOwn(here, name) && isDeepStrictEqual(node, here[name].node)) continue;
+    else if (Object.hasOwn(here, name) && sameAs(node, here[name].node)) continue;
     else {
-      const other = ONCE.includes(node.kind) ? others.find(([n, k]) => !Object.values(stands).includes(n) && isDeepStrictEqual(k, node)) : undefined;
+      const other = ONCE.includes(node.kind) ? others.find(([n, k]) => k && !Object.values(stands).includes(n) && sameAs(node, k)) : undefined;
       if (other) { stands[name] = other[0]; if (!Object.hasOwn(here, other[0])) goUp(...other, true); } // one that the call adds takes the template's place
       else if (!Object.hasOwn(here, name)) goUp(name, node, true);
       else problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: yours again to keep it, null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });

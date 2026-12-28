@@ -524,7 +524,7 @@ step('a change of the plan that waits is answered with what it did to Approve, a
   const sid = await session('changed-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }])], { mode: 'plan' });
   await chat(sid, 'START'); await until('the plan to be pending', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
   const { problems } = await update(sid, { set: { 'plan/items/one/title': 'Do it otherwise' } }); // no page was opened: the call applies the block first
-  assert.deepEqual(problems, ["plan: This changed the plan that waits for the user's approval, so Approve is now off. Call ExitPlanMode again."]);
+  assert.deepEqual(problems, ["plan: This changed the plan that waits for the user's approval, so Approve is now off. Call ExitPlanMode again, with a ```surface block in the plan: a `set` of only what changed is enough."]);
   const f = await open('changed-demo'); await f.getByText('Do it otherwise').first().waitFor(); await f.getByText(/no longer the plan that the conductor submitted/).waitFor();
   assert.ok(await f.getByRole('button', { name: 'Approve', exact: true }).isDisabled()); await shot('plan-changed');
 });

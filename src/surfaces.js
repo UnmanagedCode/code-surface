@@ -15,6 +15,10 @@ const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
 const isAnswer = (ev) => ev.kind === 'user_echo' && !!ev.questionAnswer && !ev.parentToolUseId;
 /** What of an event never changes once it has its place in cc's events: a slot of streamed text grows. */
 const identity = (ev) => JSON.stringify([ev.kind, ev.subtype, ev.msgId, ev.blockIdx, ev.toolUseId, ev.parentToolUseId, ev.kind === 'user_echo' && ev.text, ev.endedAt]);
+/** What names an event for good: cc numbers its events anew after a restart or a rewind. */
+const markOf = (ev) => (ev.toolUseId || ev.msgId ? `${ev.kind}:${ev.toolUseId ?? ev.msgId}:${ev.blockIdx ?? ''}` : null);
+/** What a surface keeps of the latest events it has seen, to know later what came after. */
+const marksOf = (events) => events.flatMap((ev) => markOf(ev) ?? []).slice(-200);
 /** Whether `events`, read just now, join on to `last`, the last one seen: they hold it where it was, and nothing from there
  *  on says that some are missing or that cc replayed its history. */
 function joins(events, last) {
@@ -57,8 +61,8 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   // ── Which surfaces to follow ──
   /** Another process, or a history that cc numbers from 0 again. */
   const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, last: null, whole: false, ask: null, question: null, stamp: null, closed: null, lastEnd: null, interrupted: -1, reminded: false });
-  /** Where the conductor spoke, and how far the events were read for plans, say nothing in events that are numbered anew. */
-  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; delete st.looked; }); };
+  /** Where the conductor spoke says nothing in events that are numbered anew. */
+  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
   /**
    * What was kept of the session's asks (`ask`, `question`, `stamp`) counts only while every event since is known. Once
    * events were missed, or cc rewound unheard, it is forgotten: a question that cannot be found then reads as over, and none
@@ -98,50 +102,50 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
     if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
   }
-  /** The events of a running session from its latest ones back, oldest first: until `enough` says so of a page, or cc has no more. */
-  async function history(id, enough = () => false) {
-    let out = []; let before;
-    for (;;) {
-      const page = await cc.page(id, before); out = [...page.events, ...out];
-      if (enough(page) || !page.hasMore || !page.nextBefore || page.nextBefore === before) return out;
-      before = page.nextBefore;
-    }
-  }
   /**
-   * The ids of the session's plans and questions that are over by now. A surface that gets the session now never shows such a
-   * question nor applies such a plan: only what cc still waits on, and what comes from here on. null when the session is not running.
+   * What a surface that gets the session now, or gets it again, goes by: the latest events that cc hands out, however long the
+   * session is. It never shows a question nor applies a plan that is over by then (`over`); `waiting` is what cc waits on.
+   * null when the session is not running.
    */
-  async function overBy(sid) {
+  async function look(sid) {
     const row = await session(sid);
     if (!row) return null;
-    const events = await history(row.id);
-    const waits = pending(row, events.findLast(isAsk)); const stamped = events.some((e) => isAnswer(e) && e.questionAnswer.toolUseId === waits?.toolUseId);
-    return events.flatMap((e) => (isAsk(e) && (e !== waits || stamped) ? [e.toolUseId] : []));
+    const { events } = await cc.page(row.id);
+    const waits = pending(row, events.findLast(isAsk));
+    const waiting = events.some((e) => isAnswer(e) && e.questionAnswer.toolUseId === waits?.toolUseId) ? null : waits;
+    return { waiting, over: events.flatMap((e) => (isAsk(e) && e !== waiting ? [e.toolUseId] : [])), seen: marksOf(events) };
   }
   /**
-   * Applies what the session of `s` submitted as plans and no event has brought here, as of a page that nobody opened: the
-   * conductor's call then works on the surface with them. For a caller that holds the lock of the surface.
+   * Applies what the session of `s` has submitted as plans since the surface last saw its events, and then `ev`, a plan that an
+   * event has just brought. It reads back as far as what was seen; a surface for which that is not there gets only what cc waits
+   * on. All of cc is read before the surface is written. For a caller that holds the lock of the surface.
+   * Gives `refused`, and `approvable()`: the addresses of the plan items that the user can approve as the surface then stands.
    */
-  async function catchUp(s, sid) {
+  async function catchUp(s, sid, ev) {
     const row = await session(sid);
-    // A surface without `askedBefore` does not know what was before it.
-    if (!row || !store.meta(s).askedBefore) return;
-    const { looked } = store.state(s);
-    const plansIn = (events) => events.filter((e) => isAsk(e) && isPlan(e));
-    const events = await history(row.id, (page) => plansIn(page.events).some((e) => isDone(s, e.toolUseId)) || (looked?.id === row.id && page.nextBefore <= looked.seq));
-    const plans = plansIn(events);
-    for (const ev of plans.slice(plans.findLastIndex((e) => isDone(s, e.toolUseId)) + 1)) {
-      if (!readBlocks(ev.plan).length) continue;
-      spoke(s, { id: row.id, seq: ev._seq });
-      await applyBlocks(s, ev);
+    if (!row) return { refused: false, approvable: () => [] };
+    const { seen } = store.state(s); const known = new Set(seen);
+    let events = []; let from; let before;
+    for (;;) {
+      const page = await cc.page(row.id, before); events = [...page.events, ...events];
+      from = events.findLastIndex((e) => known.has(markOf(e)));
+      if (from >= 0 || !seen || !page.hasMore || !(page.nextBefore < (before ?? Infinity))) break;
+      before = page.nextBefore;
     }
-    update(s, (st) => { st.looked = { id: row.id, seq: events.at(-1)?._seq ?? -1 }; });
+    const ask = events.findLast(isAsk); const waits = pending(row, ask);
+    // Nothing to see when it looked (`[]`): all there is came after. What it saw is gone, after a rewind or a renewal: only what waits.
+    const since = from >= 0 ? events.slice(from + 1) : seen?.length === 0 ? events : [waits].filter(Boolean);
+    const plans = since.filter((e) => isAsk(e) && isPlan(e));
+    if (ev && !plans.some((e) => e.toolUseId === ev.toolUseId)) plans.push(ev);
+    let refused = false;
+    for (const plan of plans) if (readBlocks(plan.plan).length && await applyBlocks(s, plan)) refused = true;
+    update(s, (st) => { st.seen = marksOf(events); });
+    return { refused, approvable: () => (row.awaitingUser === 'plan' ? open.openPlans(s, row, ask) : []) };
   }
-  /** The addresses of the plan items that the user can approve as the surface stands, by what cc says now. */
-  async function approvable(s, sid) {
-    const plan = store.state(s).plan; const row = plan && await session(sid);
-    if (!row || row.awaitingUser !== 'plan') return [];
-    return open.openPlans(s, row, (await cc.page(row.id)).events.findLast(isAsk));
+  /** The surface has got the session, and `now` is what `look` gave: a plan that cc waits on goes on it. */
+  async function begin(s, now) {
+    update(s, (st) => { st.seen = now.seen; });
+    if (now.waiting && isPlan(now.waiting) && readBlocks(now.waiting.plan).length) await applyBlocks(s, now.waiting);
   }
   /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
   function closeAsk(s, id, message, said) {
@@ -228,11 +232,9 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     return true;
   }
 
-  /** Whether the surface has had this plan, or passes it by. */
-  const isDone = (s, toolUseId) => {
-    const { applied, had = [] } = store.state(s);
-    return applied === toolUseId || had.includes(toolUseId) || !!store.meta(s).askedBefore?.includes(toolUseId);
-  };
+  /** Whether the plan is not for the surface: it passes it by, or it or another surface has had it. */
+  const isDone = (s, toolUseId) => !!store.meta(s).askedBefore?.includes(toolUseId)
+    || store.list().some((o) => { const { applied, had = [] } = store.state(o); return applied === toolUseId || had.includes(toolUseId); });
   /** Applies the surface blocks of a plan, unless that is done. True when one was refused. For a caller that holds the lock. */
   async function applyBlocks(s, ev) {
     if (isDone(s, ev.toolUseId)) return false;
@@ -262,7 +264,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     if (!readBlocks(ev.plan).length || isDone(s, ev.toolUseId)) return;
     spoke(s, { id: t.instId, seq: ev._seq });
     t.applying = background(`a plan for ${s}`, () => locked(`surface:${s}`, async () => {
-      if (await applyBlocks(s, ev)) void remind(t); // for a plan that was missed, no turn end follows
+      if ((await catchUp(s, t.sid, ev)).refused) void remind(t); // for a plan that was missed, no turn end follows
     }));
   }
 
@@ -280,7 +282,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       if (!sid) throw refusal('SESSION', 'This surface has no conductor session.');
       return locked(sid, () => submit(s, sid, body));
     },
-    session, overBy, catchUp, approvable,
+    session, look, begin, catchUp,
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
     async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),
@@ -301,9 +303,10 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
       if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
       // What was asked or planned while the surface was finished belongs to other work, except what it holds itself.
-      const over = done || !session ? null : await overBy(session);
-      if (over) { const { askedBefore = [], context } = store.meta(s); store.save(s, { askedBefore: [...new Set([...askedBefore, ...over])].filter((id) => id !== context.$ask?.id) }); }
-      update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });
+      const now = done || !session ? null : await look(session);
+      if (now) { const { askedBefore = [], context } = store.meta(s); store.save(s, { askedBefore: [...new Set([...askedBefore, ...now.over])].filter((id) => id !== context.$ask?.id) }); }
+      // Opened again while the session is not running, it does not know what has come meanwhile.
+      update(s, (st) => { st.finishedFor = done ? session : null; if (!done) { st.openedAt = Date.now(); st.seen = now?.seen; } st.notice = null; });
       await refreshSoon(); await refreshSoon();
     },
     start() { link.start(); },

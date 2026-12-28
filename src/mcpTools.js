@@ -5,7 +5,7 @@ import { NO_ASK } from './ask.js';
 import { CHANGES } from './blocks.js';
 import { at as contextAt, fileLabel, lies, isObject, outline as outlineOf, stepsOf } from './context.js';
 import { unfilled } from './layout.js';
-import { formOf, idLists, isOwn } from './template.js';
+import { formOf, idLists, isOwn, keyedEntries } from './template.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
@@ -36,11 +36,11 @@ export function createTools({ store, surfaces, updates, library, pages }) {
   }
   /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. `example`: the data of a template
    *  that was just named: each of its names with nothing in the context, and that no file fills as a whole, is told once, with its form, where something shows it. */
-  function noData(s, example = {}) {
+  function noData(s, example = {}, layout = {}) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
     const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
-    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const lists = idLists(example);
-    const takes = (names) => ` takes "set": {${names.map((n) => `"${n}": ${formOf([example[n]], lists)}`).join(', ')}}`;
+    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const lists = idLists(example); const keyed = keyedEntries(layout, example, library.keyedOf);
+    const takes = (names) => ` takes "set": {${names.map((n) => `"${n}": ${formOf([example[n]], lists, false, keyed)}`).join(', ')}}`;
     // What waits for `$ask` or `$answer` alone is no data to set.
     const waits = made.flatMap(([, r]) => r.waits.filter(({ paths }) => !paths.every(isOwn)).map(({ at, kind, paths }) => {
       const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f));
@@ -72,7 +72,10 @@ export function createTools({ store, surfaces, updates, library, pages }) {
   const report = (s, notes = [], template = null, started = null, layout = {}) => {
     const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
     const outcomes = library.takeOutcomes(s);
-    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s, template ? { ...examplesOf(Object.fromEntries(Object.entries(layout).filter(([n, node]) => node && !Object.hasOwn(template.layout, n)))), ...template.context } : {}), unwritten: unwritten(s), library: outcomes, ...(template ? { template_items: putUp(started), guide: template.guide } : {}) };
+    // What the call laid out beside the template's items, and the template's.
+    const added = Object.fromEntries(Object.entries(layout).filter(([n, node]) => node && !Object.hasOwn(template?.layout ?? {}, n)));
+    const example = template ? { ...examplesOf(added), ...template.context } : {};
+    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s, example, { ...added, ...template?.layout }), unwritten: unwritten(s), library: outcomes, ...(template ? { template_items: putUp(started), guide: template.guide } : {}) };
   };
   const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...(r.template_items ? [`The template's items, in order: ${r.template_items}`] : []), ...r.problems.map((p) => `Problem: ${p}`), ...r.no_data.map((n) => `Without data yet: ${n}`),
     ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, for a field of ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`), ...(r.guide ? [`The template's guide:\n${r.guide}`] : [])].join('\n');
@@ -99,24 +102,24 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       const changes = [...CHANGES, 'components', 'template', 'project'].some((k) => a[k] !== undefined);
       if (exists && session === sid && !changes && !a.no_change && !a.finished) throw refusal('INVALID', 'This call changes nothing. Send what changed, or no_change: true.');
       const place = await surfaces.place(sid);
-      const askedBefore = exists && session === sid ? null : await surfaces.overBy(sid);
+      const now = exists && session === sid ? null : await surfaces.look(sid);
       return surfaces.locked(s, async () => {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
         let notes = []; let broken = []; let started;
-        if (exists && session === sid) await surfaces.catchUp(s, sid); // the call works on the surface with the plans in it
-        const could = changes && !a.finished && exists && session === sid ? await surfaces.approvable(s, sid) : [];
+        const mine = exists && session === sid ? await surfaces.catchUp(s, sid) : null; // the call works on the surface with the plans in it
+        const could = mine && changes && !a.finished ? mine.approvable() : [];
         try {
           if (changes) ({ notes, broken, started } = await updates.apply(s, a, template));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (could.length) {
-          const can = await surfaces.approvable(s, sid);
-          notes.push(...could.filter((ref) => !can.includes(ref)).map((at) => ({ at, message: 'This changed the plan that waits for the user\'s approval, so Approve is now off. Call ExitPlanMode again.' })));
+          const can = mine.approvable();
+          notes.push(...could.filter((ref) => !can.includes(ref)).map((at) => ({ at, message: 'This changed the plan that waits for the user\'s approval, so Approve is now off. Call ExitPlanMode again, with a ```surface block in the plan: a `set` of only what changed is enough.' })));
         }
         if (session !== sid) {
-          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK }, askedBefore }); // the question of the session before
+          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK }, askedBefore: now?.over }); // the question of the session before
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
-          await surfaces.catchUp(s, sid); // a plan that waits goes on top: this call made the surface it is for
+          if (now) await surfaces.begin(s, now); // a plan that waits goes on top: this call made the surface it is for
         }
         surfaces.tell(s, broken);
         surfaces.spoke(s, place);

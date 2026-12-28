@@ -235,3 +235,31 @@ test('the components of a template come along, all of them; one sent in the call
   assert.equal(await source(2), GAUGE());
   assert.equal((await elsewhere(r, { ...sent({ h: { kind: 'gauge', data: { value: 3 } } }) })).error, undefined);
 });
+
+test('the rows of a table whose columns come from the data are written with the ids of those columns, and fixed keys as they are', async (t) => {
+  const people = [{ id: 'ann', name: 'Ann', one: 'early' }];
+  const layout = { top: { kind: 'table', bind: { rows: 'people', columns: 'shifts' } }, fixed: { kind: 'table', bind: { rows: 'risks' }, settings: { columns: [{ id: 'name', label: 'Risk' }] } }, whole: { kind: 'table', bind: 'rota' } };
+  const context = { shifts: [{ id: 'name', label: 'Name' }, { id: 'one', label: 'Monday' }], people, risks: [{ id: 'a', name: 'Loss' }], rota: { columns: [{ id: 'mon', label: 'Monday' }], rows: [{ id: 'bo', who: 'Bo', mon: 2 }] } };
+  const r = await rig(t);
+  const format = async () => {
+    await r.put(undefined, { layout, set: context }); await r.tool('propose_save', { type: 'template', name: 'rota', description: 'Who works when.', guide: 'For a rota.', context });
+    const [p] = r.app.store.proposals('demo'); await r.post('save', { id: p.id, hash: p.hash });
+    return (await r.tool('search_library', { name: 'rota' })).matches.find((m) => m.type === 'template').format;
+  };
+  const lines = (await format()).split('\n');
+  assert.ok(lines.includes('people = [{id, <id in shifts>: text}]'), lines.join('\n'));
+  assert.ok(lines.includes('risks = [{id, name}]'), lines.join('\n'));
+  assert.ok(lines.includes('rota = {columns: [{id, label}], rows: [{id, who, <id in columns>: number}]}'), lines.join('\n'));
+  await r.put(undefined, { finished: true });
+  const v = await r.tool('update_surface', { surface: 'next', title: 'Next', template: 'rota' });
+  assert.ok(v.no_data.some((l) => l.includes('"people": [{id, <id in shifts>: text}]')), v.no_data.join('\n'));
+});
+
+test('a strip, a bar and an item for the question stand for the template\'s whatever else their nodes say, under its name too', () => {
+  const template = { layout: { top: { kind: 'top-strip' }, question: { kind: 'ask', bind: '$ask' }, bar: { kind: 'message-bar' } } };
+  const here = { top: { node: { kind: 'top-strip', title: 'Here' } }, mine: { node: { kind: 'ask', bind: '$ask', title: 'Your call' } }, talk: { node: { kind: 'message-bar', settings: { prompt: 'Say' } } } };
+  const up = startFrom(template, {}, here);
+  assert.deepEqual([up.nodes, up.problems, up.stands], [{}, [], { question: 'mine', bar: 'talk' }]);
+  const other = startFrom(template, {}, { mine: { node: { kind: 'ask', bind: 'other' } } });
+  assert.deepEqual([Object.keys(other.nodes), other.stands], [['top', 'question', 'bar'], {}]);
+});

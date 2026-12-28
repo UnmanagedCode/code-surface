@@ -20,7 +20,7 @@ import { ID_RE } from '../../../shared/names.js';
  *  `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
-/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. `untitled` is its title when `title` is none. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
+/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. `untitled` heads it when `title` is none. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
  *  An entry of `parts` has its title and comment button already: a `Card` with the same title or none draws only what it holds there. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it.

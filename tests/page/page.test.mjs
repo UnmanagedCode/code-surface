@@ -398,9 +398,10 @@ test('small things: the title of the list, a confirmation of Save, focus in a co
   await page.getByRole('button', { name: 'All surfaces' }).click(); await page.getByRole('heading', { name: 'Code Surface' }).waitFor(); assert.equal(await page.title(), 'Code Surface');
 });
 
-test('a choice without a title is headed "Question", and one with a title by it', async (t) => {
+test('a choice without a title is headed "Question" and keeps its name for comments; one with a title is headed by it', async (t) => {
   const r = await rig(t, { items: { bare: choice(), named: { ...choice(), title: 'Storage' } } });
   const page = await openPage(t, r);
   await page.locator('.item[data-ref=bare]').getByRole('heading', { name: 'Question' }).waitFor();
   await page.locator('.item[data-ref=named]').getByRole('heading', { name: 'Storage' }).waitFor();
+  await page.getByRole('button', { name: 'Comment on bare', exact: true }).waitFor();
 });

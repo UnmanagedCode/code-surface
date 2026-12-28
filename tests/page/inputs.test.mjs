@@ -237,12 +237,12 @@ export default ({ title }) => <Card title={title}><Tabs defaultValue="b"><TabsLi
     const r = await rig(t); assert.deepEqual((await r.put({ x: { kind: 'own', title: 'Who does it', needs_you: true } }, { components: { Own } })).problems, []); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
     await open(page); await field(page).fill('Ada'); await until('it to wait no more', async () => await waits(page) === 0); assert.equal(await page.getByText('Not sent yet').count(), 1);
     await close(page); await field(page).waitFor({ state: 'detached' }); assert.deepEqual([await waits(page), await page.getByText('Not sent yet').count()], [0, 0]); await page.getByRole('button', { name: '1 to send' }).waitFor();
-    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], '"Name" (x/name): Ada'); assert.deepEqual(r.view().needs, []);
+    await page.send(); await until('the message', () => r.cc.prompts().length); assert.equal(r.cc.prompts()[0], '"Name" (x/name): Ada'); await until('nothing to wait', () => !r.view().needs.length); // recorded once cc confirms
   });
   test('a comment made with Point on words', async (t) => {
     const r = await rig(t, { items: { x: { ...text('some words here'), needs_you: true } } }); const page = await openPage(t, r); await until('it to wait', async () => await waits(page) === 2);
     await page.getByRole('button', { name: 'Point' }).click(); await page.getByText('some words here').click(); await page.getByLabel('Your comment', { exact: true }).fill('why?'); await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await until('it to wait no more', async () => await waits(page) === 0); await page.send(); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.view().needs, []);
+    await until('it to wait no more', async () => await waits(page) === 0); await page.send(); await until('nothing to wait', () => r.cc.prompts().length && !r.view().needs.length);
   });
 });
 

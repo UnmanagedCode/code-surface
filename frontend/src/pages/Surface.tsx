@@ -15,6 +15,7 @@ import { loadAll, useSheet } from '@/state/assets';
 import * as drafts from '@/state/drafts';
 import { watchEscape } from '@/state/escape';
 import { calledOf, useEntry } from '@/state/entries';
+import { Aged } from '@/components/CommentBox';
 import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
 import { closeComment, watchTaps } from '@/state/point';
@@ -33,7 +34,7 @@ const typing = () => !!document.activeElement?.matches('textarea, input, select'
  *  screen counts as half, so the box stays on the screen and covers part of the row. */
 function PointedBox({ id }: { id: string }) {
   const box = useRef<HTMLTextAreaElement>(null);
-  const { value: c, set: setC } = useEntry('comments', id);
+  const { value: c, old, set: setC } = useEntry('comments', id);
   const point = useSurface((s) => s.point); const had = useSurface((s) => !!s.before);
   useEffect(() => { box.current?.focus(); }, []);
   useEffect(() => { if (!point && !typing()) box.current?.focus(); }, [point]); // pointing stopped: typing elsewhere stays there
@@ -46,6 +47,7 @@ function PointedBox({ id }: { id: string }) {
         <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg></Button>
     </div>
     <Textarea ref={box} rows={3} className="max-h-[30dvh]" aria-label="Your comment" value={c.text} onChange={(e) => setC({ ...c, text: e.target.value })} />
+    <Aged old={old} />
     <Button type="button" className="justify-self-end" disabled={!had && !words} onClick={() => closeComment()}>{!had ? 'Add' : words ? 'Update' : 'Remove'}</Button></div>;
 }
 

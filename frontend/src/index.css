@@ -117,6 +117,9 @@
   .pointing .canvas, .pointing .canvas * { cursor: crosshair !important; }
   .pointing .canvas [data-ui], .pointing .canvas [data-ui] * { cursor: auto !important; }
   .pointing .canvas iframe { pointer-events: none; } /* it would take the tap */
+  /* A switched-off control takes the tap, so that it can be named, also one that is styled to let it through. In free HTML the class is outside. */
+  .pointing .canvas :disabled { pointer-events: auto !important; }
+  :host-context(.pointing) :disabled { pointer-events: auto !important; }
   /* What a tap names, and the addressed element that the comment goes to (state/point.ts). A wrapper without a box shows it on what it holds. Not under
      `.canvas`: free HTML has this sheet too. `!important`, since a utility such as `outline-none` comes later; inward, since what clips would cut it off. */
   [data-aim=part], [data-aim=part] > .frame, :where(.contents[data-aim=part] > :not([data-ui], [data-ref])) { outline: 1px dashed var(--primary) !important; outline-offset: -1px !important; }

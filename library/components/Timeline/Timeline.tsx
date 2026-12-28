@@ -45,7 +45,7 @@ export default function Timeline({ data, title }) {
       return <Part key={e.id} as="li" id={e.id} label={e.title} className="border-l-2 pt-4 pb-3 pl-5">
         <span aria-hidden className={`pointer-events-none absolute top-5.5 -left-[7px] z-2 size-3 rounded-full border-2 ${state?.dot ?? 'border-border bg-border'}`} />
         <p className="text-sm text-muted-foreground tabular-nums"><When at={e.at} />{e.to !== undefined && <> to <When at={e.to} /></>}
-          {state && <span className={`ml-2 inline-block rounded-full border border-current px-2 text-xs font-semibold ${state.text}`}>{state.word}</span>}</p>
+          {state && <>{' '}<span className={`ml-1 inline-block rounded-full border border-current px-2 text-xs font-semibold ${state.text}`}>{state.word}</span></>}</p>
         <h3 className="font-semibold"><Inline text={e.title} /></h3>
         {e.text && <Md text={e.text} className="mt-1" />}
       </Part>;

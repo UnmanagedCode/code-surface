@@ -113,8 +113,8 @@ export default function Scores({ data, title }) {
         <thead className="block @4xl:table-header-group"><tr className="block @4xl:table-row @4xl:align-bottom">
           {/* A weight changes every total, so a narrow card lists them above the weights. */}
           <th className={`${STAYS} block @4xl:left-0`}><span className="block max-h-32 overflow-y-auto text-sm font-normal @4xl:hidden">
-            <span className="mr-3 text-muted-foreground">Totals out of {max}</span>
-            {options.map((o, i) => <span key={o.id} className="mr-3 inline-flex max-w-full gap-1 align-bottom"><span className="max-w-32 truncate"><Inline text={o.title} /></span><strong>{totals[i] ?? '–'}</strong></span>)}
+            <span className="mr-2 text-muted-foreground">Totals out of {max}</span>{' '}
+            {options.flatMap((o, i) => [<span key={o.id} className="mr-2 inline-flex max-w-full gap-1 align-bottom"><span className="max-w-32 truncate"><Inline text={o.title} /></span><strong>{totals[i] ?? '–'}</strong></span>, ' '])}
           </span></th>
           <th scope="col" className={`${CELL} hidden px-2 pb-3 whitespace-nowrap @4xl:sticky @4xl:z-2 @4xl:bg-card ${beside}`}>Total <span className="block text-xs font-normal text-muted-foreground">out of {max}</span></th>
           {criteria.map((c, i) => <th key={c.id} scope="col" className={`${CELL} block`}><Part id={c.id} label={c.label} className="px-2 pt-4 pb-2 @4xl:max-w-52 @4xl:min-w-48">

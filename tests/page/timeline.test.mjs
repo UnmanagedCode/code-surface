@@ -12,7 +12,7 @@ test('events stand in order of time, and a date is shown as written in any time 
   const page = await openPage(t, r, { init: async (p) => { const c = await p.context().newCDPSession(p); await c.send('Emulation.setTimezoneOverride', { timezoneId: 'Pacific/Kiritimati' }); } });
   const events = page.locator('main li'); await events.first().waitFor();
   assert.deepEqual(await events.locator('h3').allInnerTexts(), ['a', 'b', 'c', 'c2', 'd'].map((x) => `Event ${x}`));
-  assert.deepEqual(await events.locator('p').allInnerTexts(), ['2025', '2026-03', '2026-03-02 to 2026-03', '2026-03-02', '2026-03-09 07:00Planned']);
+  assert.deepEqual(await events.locator('p').allInnerTexts(), ['2025', '2026-03', '2026-03-02 to 2026-03', '2026-03-02', '2026-03-09 07:00 Planned']);
 });
 
 test('what it cannot place is refused, with the event and what to write instead', async (t) => {

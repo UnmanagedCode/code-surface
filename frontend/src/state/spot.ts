@@ -1,5 +1,5 @@
 // What an element is called in a comment: its words, and where they could be those of another one, what it is and what is around it.
-import { blockOf } from './block';
+import { blockOf, known } from './block';
 import { above, cut, fold, OURS, squash, words } from './words';
 
 /** Every element below, in the order of the document, also in free HTML. */
@@ -15,8 +15,9 @@ export function spotOf(at: Element, ref: string, data: unknown): { quote?: strin
   const quote = cut(words(at)); const same = fold(quote);
   const hosts = new Set<Element>(document.querySelectorAll(`.canvas [data-ref="${CSS.escape(ref)}"]`));
   const isLike = quote ? (e: Element) => fold(cut(words(e))) === same : (e: Element) => e.localName === at.localName && lookOf(e) === lookOf(at) && !words(e);
+  const so = known();
   const around = (e: Element) => { const out: Element[] = []; for (let a = above(e); a && !hosts.has(a); a = above(a)) out.push(a); return out; };
-  const like = new Set([...new Set([...hosts].flatMap(below))].filter((e) => e === at || (!hosts.has(e) && e.checkVisibility() && isLike(e) && blockOf(e) === e)));
+  const like = new Set([...new Set([...hosts].flatMap(below))].filter((e) => e === at || (!hosts.has(e) && e.checkVisibility() && isLike(e) && blockOf(e, so) === e)));
   // Of those in each other, such as a button and the text in it, the outermost counts.
   const alike = [...like].filter((e) => !around(e).some((a) => like.has(a)));
   if (quote && alike.length < 2) {

@@ -178,7 +178,7 @@ describe('what each kind names', { concurrency: 4 }, () => {
       ['a label under the axis', it('l').locator('[data-label-x]:visible').first(), 'On "Mon" in Lines (l)'], ['a value in the list', it('l').locator('li span.font-semibold'), 'On "Median 9 ms" in Tue (l/r2)'],
       ['the label of a field', it('f').getByText('Size', { exact: true }), 'On "Size" (f/size)'], ['its control', it('f').locator('input'), 'On "Size" (f/size)'], ['its unit', it('f').getByText('MB'), 'On "Size" (f/size)'], ['its hint', it('f').getByText('from 1'), 'On "Size" (f/size)'],
       ['a total', it('s').getByText('Highest'), 'On "JSON files 2 out of 5 Highest" in Scores (s)'], ['a score cell', spot(page, it('s').locator('tbody td').nth(1), 3, 3), 'On "Speed" in Scores (s)'],
-      ['the date of an event', it('m').locator('time'), 'On "2026-03-02Done" in Go live (m/go)'], ['its title', it('m').getByText('Go live'), 'On "Go live" (m/go)'], ['its text', it('m').getByText('All of it.'), 'On "All of it." in Go live (m/go)'],
+      ['the date of an event', it('m').locator('time'), 'On "2026-03-02 Done" in Go live (m/go)'], ['its title', it('m').getByText('Go live'), 'On "Go live" (m/go)'], ['its text', it('m').getByText('All of it.'), 'On "All of it." in Go live (m/go)'],
       ['its dot', spot(page, it('m').locator('li > span[aria-hidden]')), 'On "Go live" (m/go)']]);
   });
 
@@ -207,4 +207,94 @@ test('a long option on a phone', async (t) => {
     return { style: s.outlineStyle, height: b.height, left: b.left - out, right: b.right + out, sideways: [document.documentElement, main].some((x) => x.scrollWidth > x.clientWidth) };
   });
   assert.ok(seen.style === 'solid' && seen.height > 844 && seen.left >= 0 && seen.right <= 390 && !seen.sideways, JSON.stringify(seen));
+});
+
+const phone = async (t) => { const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close()); return { context }; };
+const SIZES = [['desktop', async () => ({ width: 1280, height: 900 })], ['phone', phone]];
+/** Every box for a comment: Point's and those of the elements. */
+const boxes = (page) => page.locator('main textarea, .pointed textarea');
+const focused = (page) => until('the focus on the box of Point', () => field(page).evaluate((e) => e === document.activeElement));
+
+// Pins: while Point's box is open on a comment it is the only one for it; after Add the element's own box has it.
+for (const [size, open] of SIZES) test(`one box for one comment (${size})`, async (t) => {
+  const r = await rig(t);
+  const data = (words) => ({ c: { kind: 'code-diff', title: 'The change', data: { name: 'a.js', old: 'a\n', new: 'b\n' } },
+    k: { kind: 'compare', title: 'Stores', data: { criteria: [], options: [{ id: 'sqlite', title: 'SQLite', summary: words }] } },
+    n: { kind: 'text', title: 'Notes', data: { text: words } },
+    w: { kind: 'table', title: 'Risks', data: { columns: [{ id: 'name', label: 'Risk' }], rows: [{ id: 'lock', name: 'Lock-in' }] } },
+    z: { kind: 'text', title: 'Room', data: { text: 'x\n\n'.repeat(30) } } });
+  await r.put(data('One file.')); const page = await openPage(t, r, await open(t)); const main = page.locator('main'); await main.locator('[data-line]').first().waitFor();
+  // At the top of the screen, clear of the box of Point at its foot.
+  const press = async (l) => { await l.evaluate((e) => e.scrollIntoView({ block: 'center' })); await l.evaluate((e) => e.closest('main').scrollBy(0, 200)); await (size === 'phone' ? l.tap() : l.click()); };
+  const number = main.getByRole('button', { name: 'Comment on a.js, line 1: b', exact: true });
+  for (const [what, at, icon, own] of [
+    ['a part', main.locator('[data-ref="k/sqlite"] h3'), main.getByRole('button', { name: 'Comment on SQLite' }), main.getByLabel('Your comment on SQLite', { exact: true })],
+    ['a card', main.getByRole('heading', { name: 'Notes' }), main.getByRole('button', { name: 'Comment on Notes' }), main.getByLabel('Your comment on Notes', { exact: true })],
+    ['a row', main.getByRole('cell', { name: 'Lock-in', exact: true }), main.getByRole('button', { name: 'Comment on Lock-in' }), main.getByLabel('Your comment on Lock-in', { exact: true })],
+    ['a line of code', main.getByText('b', { exact: true }), number, main.getByLabel('Your comment on a.js, line 1: b', { exact: true })],
+  ]) {
+    await point(page); await press(at); await field(page).waitFor(); assert.equal(await boxes(page).count(), 1, what);
+    await press(icon); await focused(page); assert.equal((await comments(page)).length, 1, `${what}: the empty comment stays`); assert.equal(await boxes(page).count(), 1, what);
+    await field(page).fill(what); await press(icon); await focused(page); assert.equal(await boxes(page).count(), 1, what);
+    await page.getByRole('button', { name: 'Add', exact: true }).click(); await own.waitFor(); assert.deepEqual([await own.inputValue(), await boxes(page).count()], [what, 1], what);
+    await own.fill(''); await press(icon); await own.waitFor({ state: 'detached' });
+  }
+  // What the element's own box says of a change, Point's box says while it is the one.
+  await point(page); await press(main.getByRole('heading', { name: 'Notes' })); await field(page).fill('why');
+  await r.put({ n: data('Two files.').n }); await page.locator('.pointed').getByText('This changed since you wrote about it.').waitFor();
+});
+
+const TITLE = 'Fix `login` **now**';
+// Pins: a title with markdown names its step or section, beside a tag too.
+test('a title is known as it is drawn', async (t) => {
+  const { r, page, it } = await open(t, {
+    p: { kind: 'plan', title: 'Move', data: { items: [{ id: 'one', title: TITLE, verified: true }] } },
+    i: { kind: 'idea', title: 'Mail', data: { pitch: 'One mail.', sections: [{ id: 'who', title: TITLE, text: 'People.', status: 'open' }] } },
+    k: { kind: 'compare', title: 'Stores', data: { criteria: [], options: [{ id: 'sqlite', title: TITLE, recommended: true }] } },
+    m: { kind: 'timeline', title: 'When', data: { events: [{ id: 'go', title: TITLE, at: '2026-03-02' }] } },
+    s: { kind: 'scores', title: 'Scores', data: { max: 5, criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'files', title: TITLE, scores: { speed: 2 } }] } } });
+  const title = (name) => it(name).locator('[data-ref] code').first();
+  await it('s').locator('th[scope=row] code').waitFor();
+  for (const [what, at, ref] of [['a step', title('p'), 'p/one'], ['its tag', it('p').getByText('Verified', { exact: true }), 'p/one'], ['a section', title('i'), 'i/who'], ['its tag', it('i').getByText('Open', { exact: true }), 'i/who'],
+    ['an option', title('k'), 'k/sqlite'], ['an event', title('m'), 'm/go'], ['an option of scores', it('s').locator('th[scope=row] code'), 's/files']]) {
+    const { draft } = await tap(page, at); assert.deepEqual([draft.ref, draft.quote], [ref, undefined], what);
+  }
+});
+
+// Pins: only an address that the page gave counts, and where there is none around a mark, a tap names nothing.
+test('a comment goes only to an address of the page', async (t) => {
+  const Away = `import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Card } from '@surface/kit';
+export default function Away() {
+  const [there, setThere] = useState(false); useEffect(() => setThere(true), []);
+  return <><p>Here</p>{there && createPortal(<div data-whole className="fixed top-24 left-4 z-50 w-64 bg-card"><Card title="Out"><p>Far away</p></Card></div>, document.querySelector('.canvas'))}</>;
+}`;
+  const r = await rig(t); const html = '<div data-ref="other" data-label="Other"><p>made up</p><p data-ref="x/y" data-label="Y">own too</p></div><div data-whole data-ref="z"><p>marked</p></div>';
+  await r.put({ x: { kind: 'html', title: 'Sketch', data: { html } }, a: { kind: 'away' } }, { components: { Away } });
+  const page = await openPage(t, r, { width: 1280, height: 900 }); const main = page.locator('main'); await main.getByText('marked').waitFor();
+  const thrown = []; page.on('pageerror', (e) => thrown.push(e.message));
+  for (const [at, quote] of [['made up', 'made up'], ['own too', 'own too'], ['marked', 'marked']]) { const { draft } = await tap(page, main.getByText(at)); assert.deepEqual([draft.ref, draft.quote], ['x', quote], at); }
+  await point(page); await page.getByText('Far away').hover(); await page.getByText('Far away').click(); assert.deepEqual([await field(page).count(), await solid(page), await comments(page)], [0, null, []]);
+  assert.deepEqual(thrown, []);
+});
+
+// Pins: a switched-off control can be named, also one that is styled to let the pointer through, in free HTML too.
+for (const [size, open] of SIZES) test(`a switched-off button is named (${size})`, async (t) => {
+  const r = await rig(t);
+  await r.put({ p: { kind: 'plan', title: 'Move', data: { items: [{ id: 'one', title: 'Add the schema' }] } }, x: { kind: 'html', title: 'Sketch', data: { html: '<div class="p-4"><button disabled class="disabled:pointer-events-none">Not yet</button></div>' } } });
+  const page = await openPage(t, r, await open(t)); const main = page.locator('main'); await main.getByRole('button', { name: 'Not yet' }).waitFor();
+  for (const [name, ref] of [['Approve', 'p'], ['Not yet', 'x']]) {
+    const button = main.getByRole('button', { name }); assert.equal(await button.isDisabled(), true);
+    await point(page); await button.scrollIntoViewIfNeeded(); const b = await button.boundingBox(); const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    if (size === 'phone') await page.touchscreen.tap(x, y); else await page.mouse.click(x, y);
+    await field(page).waitFor(); const [draft] = await comments(page); assert.deepEqual([draft.ref, draft.quote], [ref, name], name); await cross(page).click();
+  }
+});
+
+// Pins: `data-whole={false}` marks nothing.
+test('a mark that is false is none', async (t) => {
+  const Own = `export default function Own() { return <div data-whole={false}><p>first</p><p data-whole={false}>second <b>one</b></p></div>; }`;
+  const r = await rig(t); await r.put({ o: { kind: 'own', title: 'Own' } }, { components: { Own } }); const page = await openPage(t, r);
+  const { draft } = await tap(page, page.locator('main b')); assert.equal(draft.quote, 'second one');
 });

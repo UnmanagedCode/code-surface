@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { Card, Mark, useAddress, useAttention, useDraft, useFresh, useKept, usePositions, useSurface } from '@surface/kit';
+import { Card, Mark, useAddress, useAttention, useDraft, useFresh, useKept, usePointed, usePositions, useSurface } from '@surface/kit';
 import { Button, Textarea } from '@surface/ui';
 
 // Every field the data may have: an item with another one is refused, so that nothing you send goes missing unseen.
@@ -111,19 +111,19 @@ const LOOK = { '+': 'bg-success/12', '-': 'bg-destructive/12', ' ': '' };
 const RING = 'outline-none focus-visible:ring-[3px] focus-visible:ring-ring';
 
 const Line = memo(function Line({ row, id, at, draftKey, label, digits, fresh, waits, stop, onStop, onEnter, closed }) {
-  const [draft, setDraft] = useDraft('comments', draftKey); const set = (v) => { onEnter(id); setDraft(v && { ...v, ref: at, label }); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null);
+  const [draft, setDraft] = useDraft('comments', draftKey); const set = (v) => { onEnter(id); setDraft(v && { ...v, ref: at, label }); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null); const pointed = usePointed(draftKey);
   useEffect(() => { goTo.current?.current?.focus(); goTo.current = null; }, [!draft]);
-  const open = () => { if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { text: '' }); };
+  const open = () => { if (pointed) return pointed(); if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { text: '' }); };
   return <div className={`${fresh ? 'fresh' : ''} ${waits ? 'relative rounded-xs inset-ring-2 inset-ring-warning' : ''}`} data-ref={at} data-label={label} data-whole>
     <div className={`flex ${LOOK[row.sign]}`}>
-      <button ref={button} type="button" data-ui data-line disabled={closed} tabIndex={stop ? 0 : -1} onFocus={() => onStop(row.id)} onClick={open} aria-label={`Comment on ${label}`} aria-expanded={!!draft}
+      <button ref={button} type="button" data-ui data-line disabled={closed} tabIndex={stop ? 0 : -1} onFocus={() => onStop(row.id)} onClick={open} aria-label={`Comment on ${label}`} aria-expanded={!!draft && !pointed}
         className={`flex flex-none items-start gap-1.5 rounded-sm px-1 text-right tabular-nums select-none enabled:cursor-pointer ${draft ? 'bg-primary text-primary-foreground' : 'text-muted-foreground enabled:hover:bg-accent'} ${RING}`}>
         {[row.old, row.new].map((n, i) => <span key={i} style={{ width: `${digits}ch` }}>{n}</span>)}</button>
       <span className="w-5 flex-none text-center select-none">{row.sign === '-' ? '−' : row.sign}</span>
       {/* A line end of Windows shows on a changed line, where it can be the whole change. */}
       <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere] [tab-size:4]">{row.sign === ' ' ? row.text : row.text.replace(/\r$/, '␍')}{row.bare && <i className="text-muted-foreground select-none"> (no newline at end of file)</i>}</span>
     </div>
-    {draft && <div data-ui className="p-2 font-sans">
+    {draft && !pointed && <div data-ui className="p-2 font-sans">
       <Textarea ref={box} rows={2} disabled={closed} aria-label={`Your comment on ${label}`} placeholder="Comment on this line" value={draft.text} onChange={(e) => set({ ...draft, text: e.target.value })} />
       {!closed && <Button type="button" variant="link" size="sm" className="px-0" onClick={() => { goTo.current = button; set(null); }}>Remove</Button>}</div>}
     {/* Last, so that nothing above it moves when it goes. */}

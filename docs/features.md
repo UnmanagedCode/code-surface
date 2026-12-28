@@ -29,7 +29,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 ## The conductor's question
 
-When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place.
+When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place. The ready-made `ask` shows every question with its options, descriptions and previews, and nothing until something is asked. Its **Send answer** takes an answer for each question, and sends everything else that is queued along with it, saying how much that is.
 
 - **Answer it there**: pick, or write your own words, or a note beside a pick, and send. It goes out as the answer to that question, as from cc's card in chat. A question left without an answer goes out as "no answer".
 - **One question in several places** has one draft, and closes in all of them together. The count at the top holds it once.

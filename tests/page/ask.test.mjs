@@ -104,3 +104,56 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     assert.equal(await at('one').getByRole('button', { name: 'SQLite' }).isDisabled(), true);
   });
 });
+
+const FULL = [{ header: 'Store', question: 'Which store?', options: [{ label: 'SQLite', description: 'One **file**.', preview: 'data/\n  app.db' }, { label: 'Files' }] }, TAGS];
+
+/** A page with the ready-made component where the question is to stand, before anything was asked. */
+async function ready(t, items = {}) {
+  const r = await rig(t, { items });
+  await r.put(undefined, { layout: { q: { kind: 'ask', bind: '$ask' } } });
+  r.cc.echo('go');
+  const page = await openPage(t, r);
+  return { r, page, q: page.locator('.item[data-ref=q]'), button: page.getByRole('button', { name: /^Send answer/ }) };
+}
+
+describe('the ready-made component', { concurrency: 4 }, () => {
+  test('shows nothing until cc asks, then the whole question, and sends the answer once each has one', async (t) => {
+    const { r, page, q, button } = await ready(t);
+    await page.box.waitFor(); assert.equal(await q.innerText(), '');
+    r.cc.ask(FULL);
+    for (const words of ['Store', 'Which store?', 'One file.', 'app.db', 'Which tags?']) await q.getByText(words, { exact: false }).first().waitFor();
+    assert.equal(await button.isDisabled(), true);
+    await q.getByRole('radio', { name: /^SQLite/ }).click();
+    await q.getByLabel('Your own words on Which store?').fill('for now');
+    assert.equal(await button.isDisabled(), true, 'one question is left');
+    await q.getByRole('checkbox', { name: 'B', exact: true }).click();
+    assert.equal(await button.innerText(), 'Send answer');
+    await button.click();
+    await until('the message', () => r.cc.prompts().length);
+    assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": "SQLite" (note: "for now")\n2. "Which tags?": "B"');
+    await q.getByText('You answered: "SQLite" (note: "for now")').waitFor(); await q.getByText('You answered: "B"').waitFor();
+    assert.deepEqual([await button.count(), await q.getByRole('textbox').count(), await q.getByRole('radio', { name: 'Files' }).isDisabled()], [0, 0, true]);
+  });
+
+  test('its button says that it takes along what else is queued, and does', async (t) => {
+    const { r, page, q, button } = await ready(t);
+    r.cc.ask([STORE]);
+    await q.getByLabel('Your own words on Which store?').fill('Redis');
+    await q.getByRole('button', { name: 'Comment on Files' }).click(); await page.keyboard.type('too many');
+    await until('the label', async () => await button.innerText() === 'Send answer with 1 note');
+    await page.box.fill('and this');
+    await until('the label', async () => await button.innerText() === 'Send answer with 2 notes');
+    await button.click(); await until('the message', () => r.cc.prompts().length);
+    assert.match(r.cc.prompts()[0], /^Answer to "Which store\?": \(own answer\) "Redis"\n\nand this\n\nOn "Files" \(q\/[0-9a-f]{12}-1\/2\): too many$/);
+  });
+
+  test('says that a question which closed without an answer is not waited for, or on a finished surface not answered here', async (t) => {
+    const { r, q, button } = await ready(t);
+    r.cc.ask([STORE]); await q.getByText('Which store?').waitFor();
+    r.cc.echo('never mind');
+    await q.getByText('Not answered. The conductor no longer waits for this.').waitFor();
+    assert.equal(await button.count(), 0);
+    await r.post('finish');
+    await q.getByText('Not answered here.').waitFor();
+  });
+});

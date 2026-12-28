@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken, waitsAt } from '../shared/names.js';
+import { ownPieces } from './ask.js';
 import { background } from './background.js';
 import { at as contextAt, change as changeContext, fileLabel, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf } from './context.js';
 import { componentsIn, eachPart, formProblems, hash, NAMED, plansOf, strangersIn } from './items.js';
@@ -118,7 +119,8 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
         const { failed } = store.record(s, name) ?? {}; // a page may have told it while this was tried out
         return [name, { ...record, components: drawn.get(name) ?? record.components, ...(failed ? { failed } : {}) }];
       }));
-      store.save(s, { ...patch, components, layout, context: next.context, sources: next.sources, written: next.written });
+      const now = store.meta(s); // a question may have come in while this was drawn
+      store.save(s, { ...patch, ...(patch.at ? { at: Math.max(patch.at, now.at) } : {}), components, layout, context: { ...next.context, ...ownPieces(now.context) }, sources: next.sources, written: { ...next.written, ...ownPieces(now.written) } });
       void background(`clearing old components of ${s}`, () => store.dropUnused(s)); // the update holds without it
     } };
   }

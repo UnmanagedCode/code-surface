@@ -20,7 +20,7 @@ import { ID_RE } from '../../../shared/names.js';
  *  `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
-/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
+/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. `untitled` heads it when `title` is none. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
  *  An entry of `parts` has its title and comment button already: a `Card` with the same title or none draws only what it holds there. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it.
@@ -43,7 +43,7 @@ export const useSurface = <T,>(read: (s: PageState) => T): T => readSurface(read
 /** What the user entered and has not sent: `{ text, setText, entries, gone }`. `text` is the message they are writing; it is also an entry, with the section "text".
  *  An entry is `{ section, key, ref, label, says, old, held, waits, edit(words), remove() }`: `label` names what it is about and `says` what was entered;
  *  `gone` lists what is not sent; list it where you list `entries`. A pick whose field is no longer there leaves with the next `send()`. One with `waits` stays: what it is about waits for its data.
- *  `old`: that has changed since; `held`: it is why a send was refused. On a finished surface both are empty; after Reopen all of it is there again. */
+ *  `old`: that has changed since; `held`: it is why a send was refused; `asked`: it answers your AskUserQuestion. On a finished surface both are empty; after Reopen all of it is there again. */
 export function useQueue(): { text: string; setText: (words: string) => void; entries: Entry[]; gone: Entry[] } {
   const { text } = usePending(); const entries = useQueued(); const gone = useGone(); const finished = readSurface((s) => s.finished);
   return { text: finished ? '' : text, setText: (words) => { if (!getState().finished) drafts.setText(words); }, entries: finished ? [] : entries, gone: finished ? [] : gone };
@@ -72,7 +72,7 @@ export const useAddress = () => useContext(Address);
  *  On a finished surface you get no draft, except of "ui": it shows how things ended. After Reopen it is there again.
  *  Once sent it is gone: to stay on the page, a value must come back in the data, or be entered with `useValues`. */
 export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>, id: string, fallback: T | null = null): [T, (v: T | null) => void, () => Promise<boolean>] {
-  if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, or put up a "choice".`);
+  if (!['comments', 'ticks', 'fields', 'ui'].includes(section)) throw new Error(`useDraft has no section "${section}". Use "fields" for what the user enters, "ticks" for rows that are ticked, "useAsk" to answer your AskUserQuestion, or put up a "choice".`);
   const { value, set } = useEntry(section, id);
   return [(value ?? fallback) as T, set, () => sendQueued((e) => e.section === section && e.key === id)];
 }
@@ -84,6 +84,12 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
  *  Where the options stand beside the field in your data and not in it, as entries of their own, name the one picked: `enter(id, label, value, start, address)`.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you write that entry again, or `start` is another, such as through a file: write the new value into the context. */
 export { useValues } from '@/state/values';
+/** `{ id, questions, open, answerOf, pick, write }`, to draw your latest AskUserQuestion yourself: bind to `$ask`, whose questions and options have ids.
+ *  `id` and `questions` are those of your latest ask; data with another `id` is not what you wait on. `open`: you still wait on it.
+ *  `answerOf(questionId)` gives `{ picked, words, answered }`: the ids of the chosen options and the own words or note, while it is open as they are entered and after that as the user answered; `answered` once they did.
+ *  `pick(questionId, optionId)` picks or takes back, one or several as the question allows; `write(questionId, words)` holds own words or a note. Both do nothing once it is no longer open.
+ *  An answer waits for a send of what is queued, such as `send()`. */
+export { useAsk } from '@/state/ask';
 /** `{ commented, keyOf }`, for comments on what has only a position, such as a line by its number, so that they follow it when others come or go above.
  *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` a list of texts that each tell the thing there from all others by exact comparison: with one in common it is the same thing. Leave `holds` out where two are alike.
  *  `keyOf(ref)` is the key for `useDraft('comments', …)` at an address, and `commented` lists those with a comment. One whose thing changed, went or has a double shows nowhere, and goes out as about the element around it. */

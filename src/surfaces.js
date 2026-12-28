@@ -1,7 +1,9 @@
 // The core: follows each open surface's session, applies its plan blocks, and holds what submits, reminders and the page's state share.
 import { EventEmitter } from 'node:events';
+import { answersIn, askOf, NO_ASK, written } from './ask.js';
 import { background } from './background.js';
 import { readBlocks } from './blocks.js';
+import { stamp } from './context.js';
 import { createOpen, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
 import { createReminders } from './reminders.js';
@@ -9,9 +11,22 @@ import { createSubmit } from './submit.js';
 import { createView } from './view.js';
 
 const isTurnEnd = (ev) => ev.kind === 'turn_end' && !ev.parentToolUseId;
+/** A message that cc pairs with a question. */
+const isAnswer = (ev) => ev.kind === 'user_echo' && !!ev.questionAnswer && !ev.parentToolUseId;
+/** What of an event never changes once it has its place in cc's events: a slot of streamed text grows. */
+const identity = (ev) => JSON.stringify([ev.kind, ev.subtype, ev.msgId, ev.blockIdx, ev.toolUseId, ev.parentToolUseId, ev.kind === 'user_echo' && ev.text, ev.endedAt]);
+/** Whether `events`, read just now, join on to `last`, the last one seen: they hold it where it was, and nothing from there
+ *  on says that some are missing or that cc replayed its history. */
+function joins(events, last) {
+  if (!last) return true;
+  const from = events.findIndex((e) => e._seq === last._seq);
+  return from >= 0 && identity(events[from]) === identity(last) && !events.slice(from + 1).some((e) => e.kind === 'history_gap' || e.subtype === 'history_replayed');
+}
 export function createSurfaces({ store, updates, files, link, cc, cacheDir, graceMs }) {
   const bus = new EventEmitter();
-  /** Surface name → `{name, sid, row, instId, live, lastSeq, ask, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question. */
+  /** Surface name → `{name, sid, row, instId, live, lastSeq, last, whole, ask, question, stamp, closed, had, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question,
+   *  `question` its latest question, `stamp` `{toolUseId, text}` of its latest message that answers one, `closed` the id of a question that is known to be over.
+   *  `whole`: what was read of the history goes back to its start. `had`: the question that it held when cc last rewound it. */
   const tracked = new Map();
   const locks = new Map();
   let rows = [];
@@ -41,10 +56,57 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
 
   // ── Which surfaces to follow ──
   /** Another process, or a history that cc numbers from 0 again. */
-  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, ask: null, lastEnd: null, interrupted: -1, reminded: false });
+  const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, last: null, whole: false, ask: null, question: null, stamp: null, closed: null, lastEnd: null, interrupted: -1, reminded: false });
   /** Where the conductor spoke says nothing in events that are numbered anew. */
   const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
+  /**
+   * What was kept of the session's asks (`ask`, `question`, `stamp`) counts only while every event since is known. Once
+   * events were missed, or cc rewound unheard, it is forgotten: a question that cannot be found then reads as over, and none
+   * is guessed.
+   */
+  const forget = (t) => Object.assign(t, { had: t.question?.toolUseId ?? t.had, lastSeq: -1, last: null, whole: false, ask: null, question: null, stamp: null, lastEnd: null, interrupted: -1 });
+  /** The latest events of the running session `row`, as many as cc hands out, and what was kept that counts beside them. */
+  async function read(t, row) {
+    const same = t.instId === row.id; const last = same ? t.last : null; // before the read: what is heard during it may be newer
+    const events = await cc.events(row.id, 500);
+    if (same && !joins(events, last)) { forget(t); refreshSoon(); }
+    return { events, kept: same ? t : null };
+  }
+  /**
+   * What cc says of the session's latest question goes into the context. It takes no lock: an update holds that of the surface while it waits for a refresh.
+   * `before`: `t.question` before the rows were read. One that came in while they were has a refresh of its own, and these rows may be older than it.
+   */
+  function take(t, before) {
+    if ((t.row && !t.live) || t.question !== before) return;
+    const s = t.name; const meta = store.meta(s); const was = meta.context.$ask; const asked = askOf(t.question);
+    const ask = asked ?? was ?? NO_ASK.$ask; const stamped = !!asked && t.stamp?.toolUseId === ask.id;
+    // cc says that it waits just before it sends the next question, so `closed` keeps one that is over from opening again.
+    const waits = !!asked && !stamped && t.closed !== ask.id && pending(t.row, t.ask) === t.question;
+    if (asked && (stamped || (t.row && !waits))) t.closed = ask.id;
+    // An answer follows its question: what was read with the question holds it too. A question that is not in what was read
+    // may only be older than that; a rewind took it away when all that is left was read.
+    const rewound = !asked && t.whole && !!t.had && t.had === was?.id;
+    if (asked) t.had = null;
+    const kept = was?.id === ask.id && !rewound ? meta.context.$answer?.said ?? {} : {};
+    // What was sent from the surface is kept as it was there: of two options with one label the message cannot tell which.
+    const sent = stamped && written(ask.questions, kept);
+    const said = waits ? {} : stamped ? (sent && `${t.stamp.text}\n\n`.startsWith(`${sent}\n\n`) ? kept : answersIn(ask.questions, t.stamp.text)) : asked ? {} : kept;
+    const answer = { waits, said };
+    if (JSON.stringify([was, meta.context.$answer]) === JSON.stringify([ask, answer])) return;
+    const isNew = ask.id !== (was?.id ?? ''); const at = Math.max(Date.now(), meta.at + 1);
+    store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
+    if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
+  }
+  /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
+  function closeAsk(s, id, message, said) {
+    const t = tracked.get(s); const { context } = store.meta(s);
+    if (t) { t.closed = id; t.stamp = { toolUseId: id, text: message }; } // cc's echo may still be on its way
+    if (context.$ask.id !== id) return; // a newer one has come meanwhile
+    store.save(s, { context: { ...context, $answer: { waits: false, said } } });
+    changed(s);
+  }
   async function refresh() {
+    const before = new Map([...tracked.values()].map((t) => [t, t.question]));
     rows = await cc.sessions();
     const bySession = new Map();
     for (const s of store.list()) {
@@ -65,6 +127,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
         link.post({ t: 'subscribe', id: row.id });
       }
       if (!row) t.instId = null;
+      take(t, before.get(t) ?? null);
       changed(name);
     }
   }
@@ -84,20 +147,24 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     const t = [...tracked.values()].find((x) => x.instId === f.id && f.id);
     if (!t) return;
     if (f.t === 'status' && t.row) t.row = { ...t.row, status: f.status, mode: f.mode };
-    else if (f.t === 'reset_snapshot') renumbered(t, true); // a rewind; the subscription stands
+    else if (f.t === 'reset_snapshot') { t.had = t.question?.toolUseId ?? t.had; renumbered(t, true); } // a rewind; the subscription stands
     else if (f.t === 'event' && f.ev?.kind === 'system' && f.ev.subtype === 'history_replayed') {
       // cc sends replayed events to nobody. This mark says that they are there to be read, with a new subscription.
       renumbered(t, false); t.resubscribe = true; refreshSoon();
     } else if (f.t === 'snapshot') {
+      if (!joins(f.events ?? [], t.last)) forget(t); // on reconnecting
       for (const ev of f.events ?? []) note(t, ev);
+      t.whole = (f.tailStartSeq ?? f.events?.[0]?._seq ?? 0) === 0;
       t.live = true;
       const plan = pending(t.row, t.ask);
       if (plan && isPlan(plan)) applyPlan(t, plan); // missed, and still waiting
+      refreshSoon();
     } else if (f.t === 'event' && t.live) {
       const before = t.lastEnd;
       if (!note(t, f.ev)) return;
       if (isPlan(f.ev) && t.ask === f.ev) applyPlan(t, f.ev);
       if (t.lastEnd === f.ev) turnEnded(t, before);
+      if (t.question === f.ev || isAnswer(f.ev)) refreshSoon();
       if (!isAsk(f.ev)) return;
     } else return;
     changed(t.name);
@@ -105,8 +172,11 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   /** Keeps what counts of an event. False when it was seen before. */
   function note(t, ev) {
     if (typeof ev?._seq !== 'number' || ev._seq <= t.lastSeq) return false;
-    t.lastSeq = ev._seq;
+    t.lastSeq = ev._seq; t.last = ev;
+    if (ev._seq === 0) t.whole = true; // of a history that was rewound to nothing, cc sends no replay
     if (isAsk(ev)) t.ask = ev;
+    if (askOf(ev)) t.question = ev;
+    if (isAnswer(ev)) t.stamp = { toolUseId: ev.questionAnswer.toolUseId, text: ev.text };
     if (isTurnEnd(ev)) t.lastEnd = ev;
     if (ev.kind === 'system' && ev.subtype === 'soft_interrupted') t.interrupted = ev._seq;
     return true;
@@ -143,7 +213,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   /** The row of a live session, read afresh. */
   const session = async (sid) => { rows = await cc.sessions(); return rowOf(sid); };
   const { remind, turnEnded, failed, noted } = createReminders({ store, link, cc, cacheDir, graceMs, tracked, update, tell, locked, open, session });
-  const submit = createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh: refreshSoon });
+  const submit = createSubmit({ store, link, tracked, finished, update, open, session, read, closeAsk, refresh: refreshSoon });
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {

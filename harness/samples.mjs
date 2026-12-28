@@ -3,10 +3,19 @@ import fs from 'node:fs';
 import { sent } from '../tests/sent.mjs';
 
 export const plan = (title = 'Add the schema') => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps, no downtime.', items: [{ id: 'one', title, text: 'One table, with an index on `day`.', verified: true, basis: 'Ran it on a copy' }, { id: 'two', title: 'Switch the reader', text: 'Behind a flag, so it can be turned back.' }] } });
+/** What the conductor asks on the surface `asks`, once it is sent START there, and again for AGAIN. */
+export const QUESTIONS = [
+  { question: 'Which store should the new reader use?', header: 'Store', multiSelect: false, options: [
+    { label: 'SQLite', description: 'One file, with **transactions**.', preview: 'CREATE TABLE day (id INTEGER PRIMARY KEY, at TEXT NOT NULL);\nCREATE INDEX day_at ON day (at);' },
+    { label: 'JSON files', description: 'One file per day, readable by hand.', preview: 'data/2026/day-reader-export-with-a-very-long-name-that-has-no-place-to-break.json' }] },
+  { question: 'What goes into the first release?', header: 'Scope', multiSelect: true, options: [
+    { label: 'Import', description: 'Reads the old files once.' }, { label: 'Export', description: 'Writes them back.' }] },
+];
 export const block = (v) => `\`\`\`surface\n${JSON.stringify(v)}\n\`\`\``;
 export const PLAN_TEXT = `# Move to SQLite\n\nThe whole reasoning, as the conductor wrote it.\n\n${block(sent({ plan: plan() }))}`;
 /** The strip and the bar, which a surface has only when it is sent them. */
 export const bars = { top: { kind: 'top-strip' }, bar: { kind: 'message-bar' } };
+export const asking = sent({ ...bars, question: { kind: 'ask', title: 'Before I go on', bind: '$ask' }, notes: { kind: 'text', title: 'Notes', data: { text: 'The benchmarks are done.' } } });
 export const items = {
   ...bars,
   now: { kind: 'text', title: 'Where we are now', data: { text: 'The benchmarks are **done**. SQLite wins on speed; files are easier to read by hand.\n\n- 10 000 rows: 4 ms against 210 ms\n- Both survive a crash' } },

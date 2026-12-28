@@ -16,6 +16,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `server.js` | Routes, the content policy, starting it all |
 | `src/mcpTools.js` | The tools and who may call them |
 | `src/context.js` | The tree of data and its paths: changing one piece, who writes it, when it was written |
+| `src/ask.js` | What cc says of an AskUserQuestion, as the context pieces `$ask` and `$answer` |
 | `src/layout.js` | The form of a layout, and `resolve`: the item that it makes of the context |
 | `src/updates.js` | Applying a change, of the conductor or of files: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
@@ -34,7 +35,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `escape.ts` says what Escape closes |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `ask.ts` keeps the answers to the AskUserQuestion, one draft per question; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `escape.ts` says what Escape closes |
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
@@ -66,7 +67,7 @@ The page draws the items and nothing of its own (`pages/Surface.tsx`). What a su
 A surface has a layout, which component stands where and what it is bound to, and a context, one tree of data. Their form: [protocol.md](protocol.md#layout). `resolve` (`src/layout.js`) makes of a node and the context an item, `{kind, title, data}`. Content keys, questions, plans, drafts, marks and components work on items and their addresses alone, and cannot tell who wrote the data. The store works items out once per write (`made`, `src/store.js`).
 
 - **Two rules of the tree** (`src/context.js`): no object stands in it twice, since `put` copies whatever enters; and no change touches the tree it was given. So `pathsIn` can tell the path of an entry by its identity, also when one file fills two paths.
-- **Who writes a piece**: the conductor, or the file of its source. `filledBy` alone says so, and gives the reason of a refusal.
+- **Who writes a piece**: Code Surface for a name at the top that starts with `$` ([the question](#the-question)), else the conductor, or the file of its source. `filledBy` alone says which of the last two, and gives the reason of a refusal.
 - **Places** (`places`, of `resolve`): address of an item or part → the paths it shows. Refusals name path and component by it, and times go by it.
 - **What the layout shows elsewhere is left out** of a node's own data (`takenBy`), since a kind refuses a field that it does not know.
 - **Data with more than a kind takes** is refused with the `bind` that leaves the rest out (`wayOut`), to be sent as it stands. What is wrong with several entries, or with several parts of one `each`, is said once.
@@ -129,11 +130,49 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - A plan can be approved only while cc reports it as pending and the item has the content that came in that plan's own block. cc checks neither, so the server reads cc afresh right before sending. If the send fails, it restores plan mode.
 - A block is applied when its plan arrives, or later while cc still waits on that plan.
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
-- An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
+- An answer to cc's AskUserQuestion carries the question id it was made on, and goes out in cc's own format only while cc waits on that very ask ([below](#the-question), [what is checked](protocol.md#submit)). A pick on a `choice` always goes out in plain words that name its question, however cc's own questions are worded.
+- After cc confirms such an answer the question is closed at once (`closeAsk`); after `UNSURE` the echo tells.
+
+### The question
+The latest AskUserQuestion of the session is data: `$ask` holds the question and `$answer` whether cc still waits on it and what was answered ([shapes](protocol.md#context)). They are two pieces so that answering does not change what is bound to the question. One ask is one `toolUseId` of cc; its question ids are made of it, so the same wording asked again has other addresses, content keys and React keys.
+
+`take` (`src/surfaces.js`) writes both, from the events of the followed session and its row, whenever it refreshes. It saves directly, not through `bring`: a component that cannot draw the question does not keep it out. It takes no lock, since an update holds the surface's lock while it waits for a refresh, and `save` of `bring` takes the `$` pieces as they are by then.
+
+An ask is open exactly while cc waits on it:
+
+| When | `$ask`, `$answer` |
+|---|---|
+| Asked | the questions; `waits` |
+| Answered, on the surface or on cc's card in chat (the `questionAnswer` stamp of the `user_echo`) | `said` by question id; over |
+| Any other message of the user, also a comment sent from the surface | over, nothing said |
+| Interrupt, worker's wake-up, message of a plugin | unchanged: cc goes on waiting |
+| Newer ask; plan | the new questions; over |
+| Session not running | not waiting, until it is resumed |
+| Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
+| Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
+| Another session takes the surface over | both empty |
+
+Two orders that need a rule:
+
+- **cc says that it waits before it sends the next question** (its flag follows the CLI's `assistant` envelope, the event the end of the block). So one that was seen to be over stays over (`closed`), though cc waits. Only a new replay of the history forgets that.
+- **A question can arrive while the rows are read.** `take` then leaves the surface alone: that event has asked for another refresh, whose rows are newer.
+
+A new ask that cc waits on and the surface shows counts as an update of the conductor.
+
+**What the plugin kept about an ask (`ask`, `question`, `stamp`) counts only while it knows every event since.** A snapshot on reconnecting, and the events read for a send, must still hold the last event it noted, where it was, with no gap or replay mark after it (`joins`, `src/surfaces.js`); else it forgets what it kept and goes by what it can see. So an open question stays answerable after any number of events over an unbroken connection, and after a drop or a rewind no pick goes by a question that may be over. A send judges the latest ask and stamp among the events read and what is kept (`createSubmit`).
+
+A draft that is on its way, or may have arrived (`tried`, `state/drafts.ts`), is not listed as not sent, and leaves once cc reports an answer to its question.
+
+On the page a draft of an answer is `answers:<question id>` (`state/ask.ts`), whichever place it was made in, with no content key: it counts while its question is open, and is listed as not sent after that (`now`, `state/entries.ts`), leaving with the next full send. Marks stand on every place that shows its question; the count holds the ask once. It is shown where an innermost item or part would show `$ask/questions/<id>` (`askAt`, `src/open.js`); that decides too whether the [reminder](#reminders) comes, and what waits on the user.
+
+Accepted: a new ask that arrives between the last check of a send and its delivery. The text names its question, so the conductor can tell.
+
+`tests/server/ask.test.mjs` pins the table and the two orders, `tests/page/ask.test.mjs` the drafts and what the page shows.
 
 ### What waits and what changed
 - **What waits is decided by the server** (`needs`, `src/open.js`), so it is the same on every device: open questions, plans that can be decided, and what the conductor marked with `needs_you` (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun after the conductor last sent what is at its address, and after it asked (`askedAt`), or be on the same content; what a file changed since makes no difference to words (`createSubmit`, `src/submit.js`). `replied` in the state holds the `askedAt` that was replied to, so a mark that is set again waits again, and writing data leaves marks as they are. A mark ends too when its entry is taken out. `needs_you` is in no content key: it makes no pick outdated. A new mark on an id that is certainly not in the item is refused (`strangersIn`); in an own component, in what waits, or where a file can bring that very entry (`canCome`, `src/updates.js`), it is taken. By the same rule a mark stays when its entry goes: a file that fills something else in the item, or another entry, does not hold it.
 - **What changed is decided by the page** (`state/marks.ts`), against what was last seen in this browser. An item and each entry with an `id` in its data has a hash (`printOf`); white space and the order of keys make no difference. The version of the component that draws an item is part of its hash. **Not sent yet** stands where something unsent shows (`isShown`, `state/entries.ts`): its input is drawn, and a decision still holds. Whoever reads a draft for show says so while it is on the page (`draws`): `useEntry`, `useValues` and the kind `html`. An entry of an own component counts as long as it is in the data, drawn or not: a chart shows one point at a time, and marks the others by this. A comment that Point made on words, or on what has no comment box, is only in the queue: it has no label, but ends the waiting of what it is about. Where something waits that no draft answers, drawn or not, **Waiting on you** goes before it, except at the very entry of a value of `useValues`; the count at the top holds that one too (`isAsked`).
+- **A question that stops waiting**, or gets its answer, counts as seen where it is shown, unless its item changed in the same state (`seeAnswered`): its arrival was in front of the user as waiting, so only a new question counts as a change. Where the item holds something else that was not seen, only the question's own addresses are taken as seen: the print of an item keeps them (`asked`), with a hash of the item without them (`rest`).
 - **Three snapshots.** `now` is what the surface holds, `seen` what was looked at, `base` what the marks compare with. A mark is `now` against `base`, a count `now` against `seen`. `settle` sets `base` to `seen`: for one item when its content changes, for all at a send and when the page is hidden. `seen` is one entry in `localStorage`, shared by the tabs. Where there is none, this is the first visit and nothing is marked; a surface that was seen empty has one.
 - **Seen** is an item when each changed place in it was on screen and uncovered for `LOOK_MS`, and the user has moved, scrolled, tapped or typed since it changed (`look`). What a closed fold or tab holds is seen with its item. A place that the user pressed or typed in was seen at once.
 - **A count holds what the conductor sent** (`sentAt`): an item whose content changed without that has the label only. An item that waits, or in which something does, is not in the count of changes; one whose answers are only not sent yet is, since they may rest on what changed.
@@ -149,7 +188,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 
 | When | It says |
 |---|---|
-| cc waits on a plan or AskUserQuestion that the surface does not show | present it again |
+| cc waits on a plan or AskUserQuestion that the surface does not show | a plan: present it again. An AskUserQuestion: bind an item to `$ask`, without asking again |
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
@@ -183,7 +222,7 @@ Entries of the library that come with the plugin: one directory each in `library
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
 - **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
 - **`check`** names the entry and what to send instead. It judges what a file fills too, where stray `fields` are ignored.
-- **Values that the user changes** go through `useValues`, on native inputs that are disabled when the surface is finished. A control that only chooses what to look at stays usable then. `Form` is the example with input, `Timeline` the one without.
+- **Values that the user changes** go through `useValues`, on native inputs that are disabled when the surface is finished. A control that only chooses what to look at stays usable then. `Form` is the example with input, `Timeline` the one without. `Ask` answers cc's AskUserQuestion with `useAsk` in place of `useValues`, and draws nothing while there are no questions.
 - **Tests:** `tests/page/shipped.test.mjs` and the example test in `tests/page/guide.test.mjs` run over every directory; what only one component does has a file of its own, such as `tests/page/form.test.mjs`. `npm run try` puts all examples on the surface `components`, and takes a picture of each.
 
 ## Files
@@ -268,7 +307,12 @@ An update is one atomic write of `surface.json`; the sources of its components a
 Those that a user should know before starting are in the [README](../README.md#known-limitations).
 
 Questions and turns:
-- A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
+- After a restart of the plugin, or a dropped connection to cc that missed more than a snapshot holds (cc's last 500 events), an AskUserQuestion that the snapshot does not hold reads as over, though cc may still wait on it.
+- After a context renewal and then a restart of cc, the replayed history begins at the renewal: an AskUserQuestion asked before it reads as over, though cc may still wait on it. Guessing which question cc waits on could put an answer on the wrong one.
+- A rewind to before an AskUserQuestion that happens while the plugin is not following the session leaves the question's answer on the surface. So does one during a dropped connection, when cc's snapshot does not hold the whole replayed history.
+- A rewind while the connection to cc is down can leave a question closed that waits again: what was seen to be over stays over (`closed`). It can still be answered in chat.
+- After a context renewal the history begins at the renewal, so rewinding a later message empties the answer of a question asked before it, which then reads as not answered.
+- A `choice` answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
@@ -284,7 +328,7 @@ Input and components:
 - A very busy machine can get a component refused for taking too long; sending it again helps.
 - An import name that does not exist is reported without its line.
 - An index in a path (`cards/0`) adds an entry with that id: an id may be a number, so it cannot be told from one that is meant.
-- One piece shown in two places has a draft in each, and an answer in one leaves the other open.
+- One piece shown in two places has a draft in each, and an answer in one leaves the other open. Answers to the AskUserQuestion are not so.
 - Of two files that fill one item and do not fit together, neither newer content is shown until they do.
 - When a part of an item is bound in another way or taken out, values sent in its other parts show as the data has them, and leave `unwritten`.
 - When a whole list of parts (`each`) is taken away, its parts count as gone: an answer given on one does not come back with the list.

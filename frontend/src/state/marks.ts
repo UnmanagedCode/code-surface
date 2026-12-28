@@ -6,13 +6,15 @@
 import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
 import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
+import { placesOf as askedAtPlaces } from './ask';
 import * as drafts from './drafts';
 import { isForNow, isShown, pending, watchDrawn, type Draft } from './entries';
 import { watchOffered } from './offered';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
-/** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
-type Print = { at: number; of: Record<string, string>; lines: string[] };
+/** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent.
+ *  Of the AskUserQuestion in the item: `asked`, the addresses that hold it; `rest`, the hash of the item without it; `alone`, whether it is all of the data. */
+type Print = { at: number; of: Record<string, string>; lines: string[]; asked: string[]; rest: string; alone: boolean };
 type Snapshot = Record<string, Print>;
 export type News = 'new' | 'changed';
 export type Mark = 'waiting' | 'unsent' | News;
@@ -45,7 +47,7 @@ function hash(s: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 /** White space and the order of keys make no difference. */
-function printOf(name: string, { kind, title, data, components }: ItemState, at: number): Print {
+function printOf(name: string, { kind, title, data, components }: ItemState, at: number, ask: ServerState['ask']): Print {
   const of: Print['of'] = {}; const lines = new Set<string>();
   const textOf = (v: any): string => {
     if (typeof v === 'string') { for (const l of v.split('\n')) if (tidy(l)) lines.add(hash(tidy(l))); return JSON.stringify(tidy(v)); }
@@ -53,9 +55,19 @@ function printOf(name: string, { kind, title, data, components }: ItemState, at:
     if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${textOf(v[k])}`).join()}}`;
     return String(v);
   };
-  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + textOf(data));
-  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) of[ref] = hash((of[ref] ?? '') + textOf(entry));
-  return { at, of, lines: lines.size > MOST_LINES ? [] : [...lines] };
+  const head = JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]);
+  of[name] = hash(head + textOf(data));
+  const questions = new Set(ask.questions.map((q) => q.id));
+  const isAsk = (v: any) => v?.id === ask.id && Array.isArray(v.questions);
+  const isAsked = (e: any) => questions.has(e?.id) || isAsk(e?.data); // a question, or a part that draws the ask
+  const without = (v: any): any => (isAsk(v) ? null : Array.isArray(v) ? v.filter((e) => !isAsked(e)).map(without) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, without(x)])) : v);
+  const asked: string[] = [];
+  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) {
+    of[ref] = hash((of[ref] ?? '') + textOf(entry));
+    if (isAsked(entry) || asked.some((a) => ref.startsWith(`${a}/`))) asked.push(ref);
+  }
+  const all = lines.size > MOST_LINES ? [] : [...lines];
+  return { at, of, lines: all, asked, rest: hash(head + textOf(without(data))), alone: isAsk(data) };
 }
 const hashOf = (s: Snapshot | null, name: string) => s?.[name]?.of[name];
 const unseen = () => Object.keys(now).filter((n) => hashOf(now, n) !== hashOf(seen, n));
@@ -84,7 +96,7 @@ export function take(next: ServerState) {
     if (isBare(item.kind)) continue;
     const at = next.sentAt[name]; const key = item.keys[name]; const had = old[name];
     if (item.waiting) { if (had) now[name] = had; continue; }
-    now[name] = had && keyed.get(name) === key ? { ...had, at } : printOf(name, item, at);
+    now[name] = had && keyed.get(name) === key ? { ...had, at } : printOf(name, item, at, next.ask);
     keyed.set(name, key);
     if (hashOf(now, name) !== had?.of[name]) { arrived.set(name, t); settle(name); }
   }
@@ -102,7 +114,21 @@ export function take(next: ServerState) {
     if (gone.length || same.length) keep((s) => { for (const n of gone) delete s[n]; for (const n of same) s[n] = now[n]; });
   }
   sent = next.sent?.at;
+  seeAnswered(getState().ask, next.ask, old);
   notify(); follow();
+}
+
+/** A question of the conductor that stops waiting, or gets its answer, was before the user as what waits on them. Its arrival is not counted as a change after that:
+ *  where it is shown, and as it was before this state, it counts as seen. What else is new around it does not. */
+function seeAnswered(was: ServerState['ask'], is: ServerState['ask'], old: Snapshot) {
+  const answered = !Object.keys(was.said).length && Object.keys(is.said).length > 0;
+  if (was.id !== is.id || !(answered || (was.waits && !is.waits))) return;
+  const names = [...new Set(Object.keys(is.at).map(itemOf))].filter((n) => now[n] && hashOf(now, n) === hashOf(old, n));
+  if (!names.length) return;
+  const whole = new Set(names.filter((n) => { const had = read()?.[n] ?? seen?.[n]; return had ? had.rest === now[n].rest : now[n].alone; }));
+  const taken = (had: Print, n: string): Print => ({ ...had, of: { ...had.of, ...Object.fromEntries(now[n].asked.map((ref) => [ref, now[n].of[ref]])) } });
+  keep((s) => { for (const n of names) { if (whole.has(n)) s[n] = now[n]; else if (s[n]) s[n] = taken(s[n], n); } });
+  for (const n of names) { if (whole.has(n)) settle(n); else if (base[n]) base[n] = taken(base[n], n); }
 }
 
 // ── What is marked ──
@@ -116,11 +142,20 @@ function newsOf(ref: string): News | null {
 }
 /** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
 function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
-  const all = pending(); const { kept } = all;
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
+  const all = pending(); const { kept } = all; const { ask } = getState();
+  // An answer to the AskUserQuestion is on every address that shows its question.
+  const isIn = (d: any) => [d.ref, ...(d.question === undefined ? [] : askedAtPlaces(ask, d.question))].some((a) => `${a}/`.startsWith(`${ref}/`));
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => isIn(d) && test(section, d as any)));
 }
 /** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
-const isAsked = (ref: string) => { const { needs, plans, askedAt } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, (section, d) => isForNow(section, d, askedAt[ref]))); };
+const isAsked = (ref: string) => {
+  const { needs, plans, askedAt, ask } = getState();
+  if (!needs.includes(ref)) return false;
+  if (plans[ref]) return true;
+  const here = ask.waits ? ask.at[ref] : undefined; // questions of the AskUserQuestion: each of them needs its answer
+  if (here && here.every((id) => pending().answers.some((a) => a.question === id))) return false;
+  return !hasDraft(ref, (section, d) => (!here || d.question === undefined) && isForNow(section, d, askedAt[ref]));
+};
 /** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
 const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {
@@ -130,7 +165,10 @@ function markOf(ref: string): Mark | null {
 }
 /** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState(); const waiting = needs.filter(isAsked); const waits = new Set(waiting.map(itemOf));
+  const { needs, order, ask, plans, askedAt } = getState(); const all = needs.filter(isAsked); const waits = new Set(all.map(itemOf));
+  // An AskUserQuestion that is shown in several places is one thing to do: it counts at its first place.
+  const places = all.filter((ref) => ask.waits && ask.at[ref] && !plans[ref] && !askedAt[ref]).sort((a, b) => order.indexOf(itemOf(a)) - order.indexOf(itemOf(b)));
+  const waiting = all.filter((ref) => !places.slice(1).includes(ref));
   return { waiting, changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 

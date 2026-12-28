@@ -29,6 +29,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
   | `sentAt` | Address → when the conductor last sent what is there: for each item, part and entry. Any other address has the time of the nearest around it (`keyAt`, `shared/names.js`) |
   | `askedAt` | Address of a mark of the conductor → when it was asked for |
 - **An item that waits** for its data has `waiting`: `file` or `content`. A part that waits is one of the kind `waiting`.
+- **`ask`** is the latest AskUserQuestion: `{id, questions, waits, said}` as in [`$ask` and `$answer`](#context), with `waits` false on a finished surface and on one that no session is followed for, and `at`: address of an item or part that shows it → the question ids there.
 - **`build`** in the state is the id of the built page. A page with another id reloads.
 - **A page** is known by an id it makes itself, in `page` of every request. It says goodbye when it leaves, and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
@@ -53,7 +54,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | Field | Holds |
 |---|---|
 | `text`, `textRev` | The message, and the id of its last edit |
-| `answers` | Drafts with `picks`: the ids of the chosen options |
+| `answers` | Drafts with `picks`: the ids of the chosen options. One with `question`, a question id of [`$ask`](#context), answers cc's AskUserQuestion, and can have own words or a note in `words`; any other is a pick on a `choice` |
 | `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
 | `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, the tools list it in `unwritten` |
@@ -74,6 +75,7 @@ Every draft has:
 | `key` | Its key in the queue of the page |
 
 - **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` what was left out: picks whose field is gone, and answers, ticks and values whose item or part waits for its data, or `{ok: true, repeated: true}` when all of it had gone out before.
+- **An answer to the AskUserQuestion** is accepted only if, by cc read afresh: its latest ask is that question, it waits on it, and no message is stamped with it; `$ask` is that ask and `$answer.waits`; `question` is one of its ids, `picks` are ids of that question's options, and no more than one unless it is `multiSelect`. The labels in the message are those of the question. Else the whole send is `STALE`.
 - **`STALE`** for picks, ticks and `fields` with `given` has `details.held: [{section, key}]`: the drafts that no longer hold, also when nothing else was sent than picks whose field is gone.
 
 ### Refusals
@@ -146,7 +148,7 @@ A link to a surface in an answer has the form `http://cc.internal/#plugin/code-s
 | `instances`, `status` | Which sessions run, and whether one is in a turn or waits on the user |
 | `snapshot`, `reset_snapshot`, `event` | The events of a session, ordered by `_seq` |
 
-Events that count: `plan_request`, `user_question`, `turn_end`, and `system` with the subtype `soft_interrupted` or `history_replayed`. One with a `parentToolUseId` comes from a subagent and is left out.
+Events that count: `plan_request`, `user_question`, `turn_end`, `user_echo` with `questionAnswer` (the message that cc paired with a question), and `system` with the subtype `soft_interrupted` or `history_replayed`. One with a `parentToolUseId` comes from a subagent and is left out.
 
 ## Formats
 
@@ -210,6 +212,14 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 - Every step but the last must exist. There are no indexes: a list whose entries have no ids is set whole.
 - A name at the top has the form `ID_RE` (`shared/names.js`). An id is unique in its list.
 - A key with `/` in it may stand in the data, and cannot be named: set what is around it.
+- A name at the top that starts with `$` is written by Code Surface: `set`, `remove`, `list_order` and `sources` refuse it, a layout may bind to it. Inside a node whose one path is its scope, write it from the root: `/$ask`.
+
+| Piece | Holds |
+|---|---|
+| `$ask` | The latest AskUserQuestion of the session: `{id, questions}`. `id` is cc's `toolUseId`, `''` before the first. Each question is `{id, header?, question, multiSelect, options}`, each option `{id, label, description?, preview?}`. A question's `id` is made of the ask's and its position, an option's is its position |
+| `$answer` | `{waits, said}`: whether cc waits on it, and question id → `{picks, words}` for those that have an answer: the ids of the chosen options, and the own words or note. Of an answer sent from the surface both are what was entered; of one given in chat they are read from cc's format, where a quoted label that is exactly an option's is that option and all else is words |
+
+Both exist on every surface, empty before the first ask. [When they change](architecture.md#the-question).
 
 ### Source
 
@@ -223,9 +233,17 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 
 One text, made in `src/message.js`. Its parts, separated by an empty line, in this order; those without content are left out:
 
-1. The decision on a plan, or the answer to a question that cc waits on, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
+1. The decision on a plan, or the answers to the AskUserQuestion, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
 2. What was written in the message box.
-3. The other answers, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
+3. The picks on a `choice`, in plain words naming the question, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
+4. When the message ends an AskUserQuestion that cc waits on and holds no answer to any of its questions: `Your question "…" was not answered and no longer waits: ask again if you still need it.`, or for several one line, `Your questions "…" and "…" were not answered and no longer wait: ask again if you still need them.`
+
+A comment on a question of the AskUserQuestion, or on one of its options, names them in words and has no address:
+
+```
+On your question "What about bad rows?": why now?
+On the option "Skip" of your question "What about bad rows?": not that
+```
 
 A comment on something inside an element names that first, then in square brackets its `spot`, if it has one:
 

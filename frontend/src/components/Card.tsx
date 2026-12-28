@@ -22,19 +22,19 @@ function Sources({ list }: { list: NonNullable<ItemState['sources']> }) {
 
 type Props = { title?: string; mark?: boolean; className?: string; children?: ReactNode };
 /** Who frames an element does so once: in `parts` the part has done it, and a `Card` without a title of its own would only repeat that. */
-export function Card({ mark: asked, ...rest }: Props) {
+export function Card({ mark: asked, untitled, ...rest }: Props & { untitled?: string }) {
   const ref = useContext(Address); const around = useContext(Marked); const mark = asked ?? around ?? true;
   const part = useContext(Framed);
-  return part?.ref === ref && (!rest.title || rest.title === part.title) ? <Marked.Provider value={mark}>{rest.children}</Marked.Provider> : <Frame {...rest} mark={mark} />;
+  return part?.ref === ref && (!rest.title || rest.title === part.title) ? <Marked.Provider value={mark}>{rest.children}</Marked.Provider> : <Frame {...rest} untitled={untitled} mark={mark} />;
 }
-function Frame({ title, mark, className, children }: Props) {
+function Frame({ title, untitled, mark, className, children }: Props & { untitled?: string }) {
   const ref = useContext(Address);
   const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources } : null; });
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
   const waits = useMarkAt(ref) === 'waiting' && mark;
   return <Marked.Provider value={mark}><section className={cn(CARD, 'part-card', waits && 'waits', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark className="-top-px -left-px" />}
-    {title && <h2 className="mb-2.5 text-lg font-semibold">{title}</h2>}{children}
+    {(title || untitled) && <h2 className="mb-2.5 text-lg font-semibold">{title || untitled}</h2>}{children}
     {item?.sources && <Sources list={item.sources} />}
     {box && <div className="clear-both mt-2" data-ui>{box}</div>}</section></Marked.Provider>;
 }

@@ -5,11 +5,22 @@ import { describe, test } from 'node:test';
 import { block, choice, plan, rig, sent, settle, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
+/** What a message adds that ends the question without an answer. */
+const ENDED = 'Your question "Which store?" was not answered and no longer waits: ask again if you still need it.';
 const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
 const words = (value, ref = 'q', label = 'Which store?') => ({ ref, value, label });
 const TABLE = (name = 'Lock-in') => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
 const tick = (id, label) => ({ ref: `tbl/${id}`, label });
 const MARKED = ' [written about an earlier version of it]';
+const TAGS = { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] };
+/** A draft that answers question `n` of the ask in the context, as the page makes it, with options by their position. */
+const reply = (r, n, picks, words = '', more = {}) => { const q = r.view().ask.questions[n]; return { question: q.id, key: q.id, ref: 'a', label: q.question, picks, words, ...more }; };
+/** A rig with one ask that the surface knows and that cc waits on. */
+async function waiting(t, questions = [QUESTION], items = { a: text('x') }) {
+  const r = await rig(t, { items }); r.cc.echo('go'); const id = r.cc.ask(questions);
+  await until('the question', () => r.view().ask.waits);
+  return { r, id };
+}
 
 test('a message goes out as typed, and is marked sent until the conductor updates or says "no change"; a file does neither', async (t) => {
   const r = await rig(t);
@@ -48,25 +59,132 @@ test('while code-conductor cannot be reached, a send and a tool call say so', as
   const read = await r.tool('read_surface'); assert.equal(read.code, 'OFFLINE'); assert.match(read.error, /code-conductor could not be reached/);
 });
 
-// Rule: a choice is open until it is answered here, or the conductor changes or removes it.
-describe('an answer', { concurrency: 8 }, () => {
-  test("to cc's pending question goes out in cc's own format, whatever else goes with it", async (t) => {
-    const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice(), tests: choice('Which tests?', ['Unit', 'E2E']) }), () => r.cc.ask([QUESTION])); await settle();
-    await r.submit({ text: 'Thanks', answers: [pick(['sqlite']), pick(['unit'], 'tests')], fields: [words('for now')] });
-    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (tests): Unit');
+// Rule: an answer to cc's question belongs to one ask, and goes out only while cc waits on that very one.
+describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
+  test("goes out in cc's own format, first, whatever else goes with it, and closes the question at once", async (t) => {
+    const { r } = await waiting(t, [QUESTION], { q: choice('Which tests?', ['Unit', 'E2E']) });
+    await r.submit({ text: 'Thanks', answers: [reply(r, 0, ['1'], 'for now'), pick(['unit'], 'q', { label: 'Which tests?' })] });
+    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (q): Unit');
     assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
+    assert.deepEqual([r.view().ask.waits, Object.values(r.view().ask.said)], [false, [{ picks: ['1'], words: 'for now' }]]);
+    assert.equal((await r.submit({ answers: [reply(r, 0, ['2'])] })).code, 'STALE'); assert.equal(r.cc.prompts().length, 1);
   });
-  test('to several pending questions goes out together, and names the one without an answer', async (t) => {
-    const r = await rig(t);
-    await r.cc.turn(() => r.put({ q1: choice(), q2: choice('Which tags?', ['A', 'B'], { multi: true }) }),
-      () => r.cc.ask([QUESTION, { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }, { question: 'Other?', options: [] }])); await settle();
-    await r.submit({ answers: [pick(['a', 'b'], 'q2')], fields: [words('Redis', 'q1')] });
+  test('to several questions goes out together, and names the one without an answer', async (t) => {
+    const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
+    await r.submit({ answers: [reply(r, 1, ['2', '1']), reply(r, 0, [], 'Redis')] });
     assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)');
+    assert.equal(Object.keys(r.view().ask.said).length, 2);
+  });
+  for (const [why, end] of Object.entries({
+    'replaced by a newer one': (r) => { r.cc.ask([TAGS]); },
+    'asked again in the same words': (r) => { r.cc.ask([QUESTION]); },
+    'closed by free text in chat': (r) => { r.cc.echo('never mind'); },
+    "answered on cc's card": (r) => { r.cc.echo('Answer to "Which store?": "Files"'); },
+    'followed by one that no page has seen': (r) => { r.cc.events.push({ kind: 'user_question', toolUseId: 'unseen', questions: [QUESTION], _seq: r.cc.events.length }); },
+  })) test(`is refused, and nothing is sent, when the question was ${why}`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    end(r);
+    const v = await r.submit({ text: 'and this', answers: [draft] });
+    assert.equal(v.code, 'STALE'); assert.match(v.error, /“Which store\?” changed/); assert.deepEqual(v.details.held, [{ section: 'answers', key: draft.question }]);
+    assert.deepEqual(r.cc.prompts(), []);
+  });
+  // cc gives the latest 200 events at once, and a new subscription the latest 500.
+  for (const after of [220, 600]) test(`reaches its question though ${after} events have followed it`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    for (let i = 0; i < after; i++) r.cc.say('working');
+    await until('the events to have arrived', () => r.app.surfaces.tracked.get('demo').lastSeq === r.cc.events.length - 1);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+    assert.ok(r.cc.events.at(-1).questionAnswer);
+  });
+  for (const [why, end] of Object.entries({
+    'a newer question': (r) => { r.cc.ask([TAGS]); },
+    'an answer': (r) => { r.cc.echo('Answer to "Which store?": "Files"'); r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); },
+  })) test(`is refused when ${why} followed the question and then more events than cc returns`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    end(r); for (let i = 0; i < 220; i++) r.cc.say('working');
+    assert.equal((await r.submit({ answers: [draft] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
+  });
+  /** A snapshot holds cc's latest 500 events. */
+  const dropped = async (t) => { const { r } = await waiting(t); r.cc.ring = 500; const draft = reply(r, 0, ['1']); await r.cc.drop(); return { r, draft }; };
+  const caughtUp = async (r) => { await until('what was missed', () => r.app.surfaces.tracked.get('demo').lastSeq === r.cc.events.length - 1); await settle(); };
+  const work = (r, n) => { for (let i = 0; i < n; i++) r.cc.say('working'); };
+  for (const [why, miss] of Object.entries({
+    'the question was answered, the same wording asked again, and more followed than a snapshot holds': (r) => { r.cc.echo('Answer to "Which store?": "Files"'); r.cc.ask([QUESTION]); work(r, 600); },
+    'cc rewound it away and asked again, and more followed than cc returns': (r) => { r.cc.rewind(1); r.cc.ask([QUESTION]); work(r, 600); },
+  })) for (const when of ['while it is down', 'once it is back']) test(`is refused ${when}, when the connection dropped, ${why}`, async (t) => {
+    const { r, draft } = await dropped(t);
+    miss(r);
+    if (when === 'once it is back') { await r.cc.up(); await caughtUp(r); }
+    assert.equal((await r.submit({ answers: [draft] })).code, 'STALE');
+    assert.deepEqual(r.cc.prompts(), []);
+    await until('the question to read as over', () => !r.view().ask.waits);
+    if (when === 'while it is down') { await r.cc.up(); await caughtUp(r); assert.equal(r.view().ask.waits, false); }
+  });
+  for (const [what, n] of [['nothing', 0], ['a few events', 3]]) test(`stays open over a dropped connection that missed ${what}, and reaches its question`, async (t) => {
+    const { r, draft } = await dropped(t);
+    work(r, n); await r.cc.up(); await caughtUp(r);
+    assert.equal(r.view().ask.waits, true);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+    assert.ok(r.cc.events.at(-1).questionAnswer);
+  });
+  test('is not sent while the connection is down, and goes once it is back', async (t) => {
+    const { r, draft } = await dropped(t);
+    const v = await r.submit({ answers: [draft] });
+    assert.match(v.error, /^Nothing was sent: not connected/); assert.deepEqual([r.cc.prompts(), r.view().ask.waits], [[], true]);
+    await r.cc.up(); await caughtUp(r);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+  });
+  test('takes its labels from the question, and holds only options that it has, one where one is asked for', async (t) => {
+    const { r } = await waiting(t);
+    for (const picks of [['9'], ['SQLite'], ['1', '2']]) assert.equal((await r.submit({ answers: [reply(r, 0, picks)] })).code, 'STALE', String(picks));
+    assert.deepEqual(r.cc.prompts(), []);
+    await r.submit({ answers: [reply(r, 0, ['2'], '', { labels: ['Delete all'], label: 'x' })] });
+    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"');
+  });
+  test('keeps which option was chosen, also of two with one label, over a restart of the plugin', async (t) => {
+    const { r } = await waiting(t, [{ question: 'Which?', options: [{ label: 'Same' }, { label: 'Same' }] }]);
+    await r.submit({ answers: [reply(r, 0, ['2'])] });
+    await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
+    await r.stop(); await r.boot(); await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
+  });
+  test('that is not given is said to the conductor, whose question the message ends: one line, also for several', async (t) => {
+    const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
+    await r.submit({ text: 'later' });
+    assert.equal(r.cc.prompts()[0], 'later\n\nYour questions "Which store?", "Which tags?" and "Other?" were not answered and no longer wait: ask again if you still need them.');
+    await until('it to be closed', () => !r.view().ask.waits);
+    await r.submit({ text: 'and' }); assert.equal(r.cc.prompts()[1], 'and', 'nothing waits now');
+  });
+  test('a comment on the question, on one of its options, or on words in it says which', async (t) => {
+    const { r } = await waiting(t, [QUESTION], { a: text('x') });
+    await r.put(undefined, { layout: { a: { kind: 'own', bind: '$ask' } }, ...OWN });
+    const q = r.view().ask.questions[0].id;
+    await r.submit({ answers: [reply(r, 0, ['1'])], comments: [{ ref: `a/${q}`, label: 'x', text: 'why?' }, { ref: `a/${q}/2`, label: 'x', text: 'no' }, { ref: `a/${q}/2`, label: 'x', quote: 'Fi', text: 'eh' }, { ref: 'a', label: 'All', text: 'ok' }] });
+    assert.equal(r.cc.prompts()[0].split('\n\n')[1], 'On your question "Which store?": why?\nOn the option "Files" of your question "Which store?": no\nOn "Fi" in the option "Files" of your question "Which store?": eh\nOn "All" (a): ok');
+  });
+  test('that may not have arrived leaves the question to what cc says of it', async (t) => {
+    const { r } = await waiting(t); r.cc.hooks.prompt = () => 'vanish';
+    assert.equal((await r.submit({ answers: [reply(r, 0, ['1'])] })).code, 'UNSURE');
+    await settle(); assert.equal(r.view().ask.waits, true);
+  });
+  test('settles the mark around the place where it was given', async (t) => {
+    const { r } = await waiting(t, [QUESTION], { a: { ...text('x'), needs_you: true } });
+    assert.deepEqual(r.view().needs, ['a']);
+    await r.submit({ answers: [reply(r, 0, ['1'])] }); assert.deepEqual(r.view().needs, []);
+  });
+});
+
+// Rule: a choice is open until it is answered here, or the conductor changes or removes it.
+describe('an answer to a choice', { concurrency: 8 }, () => {
+  test("goes out in plain words, also when cc waits on a question worded like it", async (t) => {
+    const r = await rig(t);
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
+    await r.submit({ answers: [pick(['sqlite'])], fields: [words('for now')] });
+    assert.equal(r.cc.prompts()[0], `My answer to "Which store?" (q): SQLite. Note: for now\n\n${ENDED}`);
+    assert.equal(r.cc.events.at(-1).questionAnswer, undefined);
   });
   test('to any other question is plain text naming it, whatever was said in chat; it counts once, until the question changes', async (t) => {
     const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     r.cc.echo('Answer to "Which store?": "SQLite"'); await r.quiet(); r.cc.end(); await settle();
     await r.submit({ answers: [pick(['files'])] });
     assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): Files'); assert.equal(r.said('q'), 'Files');
@@ -75,11 +193,11 @@ describe('an answer', { concurrency: 8 }, () => {
     await r.put({ q: choice() }); assert.equal(r.said('q'), 'Files', 'the same question sent again');
     await r.put({ q: choice('Which queue?') }); assert.equal(r.said('q'), null);
   });
-  test('that was not given leaves the question open', async (t) => {
+  test('that was not given leaves the choice open, though the message ends the AskUserQuestion', async (t) => {
     const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     await r.submit({ text: 'What is the difference?' });
-    assert.equal(r.cc.prompts()[0], 'What is the difference?'); assert.equal(r.said('q'), null);
+    assert.equal(r.cc.prompts()[0], `What is the difference?\n\n${ENDED}`); assert.equal(r.said('q'), null);
     assert.equal((await r.submit({ answers: [pick(['files'])] })).ok, true);
   });
 });

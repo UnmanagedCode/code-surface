@@ -32,7 +32,8 @@ export async function startCc() {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others]));
     if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
-    if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events.slice(-500), hasMore: false, nextBefore: 0 }));
+    // cc pages: the latest 200 events, or `limit` of them, 500 at most.
+    if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events.slice(-Math.min(Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 200, 500)), hasMore: false, nextBefore: 0 }));
     if (cc.others.some((o) => req.url.startsWith(`/api/instances/${o.id}/events`))) return res.end(JSON.stringify({ events: [], hasMore: false, nextBefore: 0 }));
     if (req.method === 'POST' && req.url === '/mcp/tools/send_prompt') {
       const { sessionId, text, plugin } = await json(req);
@@ -43,7 +44,7 @@ export async function startCc() {
     }
     res.statusCode = 404; return res.end('{}');
   });
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', verifyClient: () => !cc.down });
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
@@ -81,9 +82,13 @@ export async function startCc() {
     cc.events = []; all({ t: 'reset_snapshot', id: row.id, events: [] });
     cc.events = replayed(old); if (cc.events.length) mark();
   };
+  /** Drops the app's connection and refuses new ones until `up`. What happens meanwhile reaches nobody. */
+  cc.drop = async () => { cc.down = true; for (const s of cc.sockets) s.terminate(); await until('the connection to drop', () => !cc.sockets.size); };
+  cc.up = async () => { cc.down = false; await until('the app to subscribe again', () => [...cc.sockets].some((s) => s.answered)); };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
-  cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.emit({ kind: 'user_question', toolUseId: id, questions }); cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); return id; };
+  // cc says that it waits before it sends the question.
+  cc.ask = (questions) => { const id = `ask${++cc.n}`; cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); cc.emit({ kind: 'user_question', toolUseId: id, questions }); return id; };
   cc.end = (extra = {}) => {
     // As cc's awaitingUser.ts: the last text of the turn as it stands, no-change line included, and never over a pending ask.
     const from = cc.events.findLastIndex((e) => e.kind === 'turn_end');

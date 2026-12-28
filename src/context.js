@@ -119,6 +119,7 @@ export function change(context, sources, asked, contentOf = () => null) {
       const steps = stepsOf(given); const path = steps?.join('/'); const other = nested ? undefined : all.find((o) => steps && (lies(o.path, path) || lies(path, o.path)));
       if (!steps) bad(typeof given === 'string' ? given : JSON.stringify(given), 'This is not a path: write keys and ids with "/" between them, such as "board/cards/c12".');
       else if (!steps.length) bad(given, 'This is the whole context: name a piece of it.');
+      else if (steps[0].startsWith('$')) bad(given, 'Names that start with "$" are written by Code Surface. "$ask" holds your latest AskUserQuestion: bind an item to it.');
       else if (!ID_RE.test(steps[0])) bad(given, 'A name at the top of the context starts with a letter, digit or _ and holds only letters, digits and . _ : -');
       else if (other) bad(given, `"${other.path}" and "${path}" lie in one another: send one of them.`);
       else all.push({ given, path, steps });

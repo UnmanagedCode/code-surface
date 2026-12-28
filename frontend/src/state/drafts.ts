@@ -52,6 +52,13 @@ const isNewer = (rev: string, than: string) => parseInt(rev, 36) > parseInt(than
 export const stored = (section: Section, id: string): Entry | undefined => data[section][id];
 /** Puts an entry back as it was stored, `rev` and all: it is no new edit. */
 export function restore(section: Section, id: string, was: Entry) { if (data[section][id]?.rev !== was.rev) write(section, id, was); }
+/** Says of an answer in the version `rev` that it went out and may have arrived, or with false that it did not. It is no new edit. */
+export function tried(id: string, rev: string, is: boolean) {
+  const e = data.answers[id];
+  if (e?.rev !== rev || !!e.v.tried === is) return;
+  const { tried: _, ...v } = e.v;
+  write('answers', id, { ...e, v: is ? { ...v, tried: true } : v });
+}
 function write(section: Section, id: string, next: Entry | null) {
   data[section] = { ...data[section] };
   if (next) data[section][id] = next; else delete data[section][id];
@@ -71,7 +78,7 @@ export function pending(): Pending {
     text: data.text['']?.v ?? '',
     textRev: data.text['']?.rev,
     comments: list('comments', (c) => filled(c.text)),
-    answers: list('answers', (a) => a.picks?.length > 0),
+    answers: list('answers', (a) => a.picks?.length > 0 || filled(a.words)),
     ticks: list('ticks', () => true),
     fields: list('fields', (f) => filled(f.value)),
   };

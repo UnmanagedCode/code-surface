@@ -42,7 +42,7 @@ export function createReminders({ store, link, cc, cacheDir, graceMs = 800, trac
       const lines = what ? [
         `Your last turn ended on a ${what} that the surface "${s}" does not show, so the user cannot see it. This message is NOT the user's answer${what === 'plan' ? ' or approval' : ''}.`, ...faults,
         what === 'plan' ? 'Present the plan again: call ExitPlanMode with a ```surface block holding a "plan" item inside the plan text.'
-          : 'Present the question again on the surface as a "choice" with the same question text, then end your turn and wait.',
+          : 'Bind an item to it with update_surface: "layout": {"question": {"kind": "ask", "bind": "$ask"}}, and give it its place in "order". Do not ask again: the question still waits.',
       ] : broken.length ? [...faults, 'Correct it with update_surface now.']
         : [`Your last turn ended without updating the surface "${s}", which is where the user is looking.`, 'Call update_surface now with what changed, or with no_change: true.'];
       t.reminded = true;

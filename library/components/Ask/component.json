@@ -1,0 +1,16 @@
+{
+  "description": "Your latest AskUserQuestion, whole: every question with its options, descriptions and previews, room for own words, and a button that sends the answer. Bind it to `$ask`.",
+  "example": {
+    "id": "toolu_example",
+    "questions": [
+      { "id": "q-1", "header": "Store", "question": "Which store should the service use?", "multiSelect": false, "options": [
+        { "id": "1", "label": "SQLite", "description": "One file beside the app.", "preview": "data/\n  app.db" },
+        { "id": "2", "label": "Plain files", "description": "One JSON file per record." }
+      ] },
+      { "id": "q-2", "header": "Tests", "question": "Which tests come first?", "multiSelect": true, "options": [
+        { "id": "1", "label": "Unit", "description": "Fast, close to the code." },
+        { "id": "2", "label": "End to end", "description": "Slow, close to the user." }
+      ] }
+    ]
+  }
+}

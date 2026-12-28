@@ -6,45 +6,53 @@ const q = (s) => JSON.stringify(s);
 /** What came from outside, as words. */
 export const str = (v) => (v === undefined || v === null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)).trim();
 
-/** Which of an AskUserQuestion's questions `prompt` is, or -1. */
-export const questionIndex = (questions, prompt) => questions.findIndex((x) => squash(x?.question) === squash(prompt));
-
 const withNotes = (n, some, none) => (n ? some(n) : none);
 export const approveText = (notes) => withNotes(notes, (n) => `I approve the plan. Additional notes: ${n}\n\nPlease proceed with the implementation.`, 'I approve the plan. Please proceed with the implementation.');
 export const rejectText = (notes) => withNotes(notes, (n) => `I'd like to revise the plan. Refinement notes:\n${n}`, "I'd like to revise the plan. Please refine it.");
 
-function ccBody(ccQuestion, a) {
+/** `{labels, words}` as cc words it: the labels with the words as their note, or the words as an answer of their own. */
+function ccBody(a) {
   if (!a) return '(no answer)';
-  const offered = new Set((ccQuestion.options ?? []).map((o) => o?.label));
-  const known = a.labels.filter((l) => offered.has(l)); const own = a.labels.filter((l) => !offered.has(l));
-  if (known.length && (ccQuestion.multiSelect || (known.length === 1 && !own.length))) {
-    const note = [...own.map((o) => `also: ${o}`), ...(a.words ? [a.words] : [])].join('; ');
-    return known.map(q).join(', ') + (note ? ` (note: ${q(note)})` : '');
-  }
-  return `(own answer) ${q(said(a))}`;
+  if (!a.labels.length) return `(own answer) ${q(a.words)}`;
+  return a.labels.map(q).join(', ') + (a.words ? ` (note: ${q(a.words)})` : '');
 }
 /** An answer, `{prompt, labels, words}`, in one line. */
 export const said = ({ labels, words }) => labels.join(', ') + (words && labels.length ? ` (${words})` : words);
 
-/** The answers in code-conductor's format, and in `left` those that match none of its questions. `text` is null when none does. */
+/** What code-conductor's answer text puts before the answer to question `i` of `total`: the message itself for one, its line for several. */
+export const ccPrefix = (question, i, total) => `${total === 1 ? 'Answer to ' : `${i + 1}. `}${q(squash(question?.question, total === 1 ? 'Question' : `Question ${i + 1}`))}: `;
+
+/** The answers to an AskUserQuestion in code-conductor's format, one `{labels, words}` or undefined per question in its order; null when there is none. */
 export function ccAnswer(questions, answers) {
-  const picked = questions.map((_, n) => answers.find((a) => questionIndex(questions, a.prompt) === n));
-  if (!picked.some(Boolean)) return { text: null, left: answers };
-  const line = (x, i) => `${q(squash(x?.question, `Question ${i + 1}`))}: ${ccBody(x ?? {}, picked[i])}`;
-  return { text: questions.length === 1 ? `Answer to ${line(questions[0], 0)}` : `My answers:\n${questions.map((x, i) => `${i + 1}. ${line(x, i)}`).join('\n')}`, left: answers.filter((a) => !picked.includes(a)) };
+  if (!answers.some(Boolean)) return null;
+  const lines = questions.map((x, i) => `${ccPrefix(x, i, questions.length)}${ccBody(answers[i])}`);
+  return questions.length === 1 ? lines[0] : `My answers:\n${lines.join('\n')}`;
 }
 
 const name = (d) => squash(d.label, d.ref);
 const mark = (d) => (d.changed ? ' [written about an earlier version of it]' : '');
 /** What a comment is on: an element, or something in it, by its words and, where these are not enough, which one it is. */
 const on = (c) => (c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${name(c)}` : `"${name(c)}"`);
+/** What a comment on a question of the AskUserQuestion, or on one of its options, is on: its address is made of ids, which say nothing. Null for any other. */
+function onAsked(c, questions) {
+  const steps = c.ref.split('/'); const at = steps.findIndex((step) => questions.some((x) => x.id === step));
+  if (at < 0) return null;
+  const question = questions.find((x) => x.id === steps[at]); const option = question.options.find((o) => o.id === steps[at + 1]);
+  const what = `${option ? `the option "${squash(option.label)}" of ` : ''}your question "${squash(question.question)}"`;
+  return c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${what}` : what;
+}
+/** What the conductor is told when a message ends its AskUserQuestion without an answer to any of it. */
+export function unanswered(questions) {
+  const names = questions.map((x) => q(squash(x.question))); const many = names.length > 1;
+  return `Your question${many ? 's' : ''} ${many ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} ${many ? 'were' : 'was'} not answered and no longer wait${many ? '' : 's'}: ask again if you still need ${many ? 'them' : 'it'}.`;
+}
 /** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`, with `of` the title around it. */
-export function plainParts({ text, answers, comments, ticks, fields }) {
+export function plainParts({ text, answers, comments, ticks, fields }, questions = []) {
   const tables = Map.groupBy(ticks, (t) => t.ref.slice(0, t.ref.lastIndexOf('/')));
   return [
     text,
     answers.map((a) => `My answer to "${squash(a.prompt)}" (${a.ref}): ${a.labels.length ? a.labels.map((l) => squash(l)).join(', ') + (a.words ? `. Note: ${a.words}` : '') : `(own answer) ${a.words}`}`).join('\n'),
-    comments.map((c) => `On ${on(c)} (${c.ref})${mark(c)}: ${c.text}`).join('\n'),
+    comments.map((c) => { const asked = onAsked(c, questions); return `On ${asked ?? `${on(c)} (${c.ref})`}${mark(c)}: ${c.text}`; }).join('\n'),
     [...tables].map(([ref, rows]) => `Ticked in "${squash(rows[0].of, ref)}" (${ref}): ${rows.map(name).join(', ')}`).join('\n'),
     fields.map((f) => `"${name(f)}" (${f.ref})${mark(f)}: ${f.value}`).join('\n'),
   ].filter(Boolean).join('\n\n');

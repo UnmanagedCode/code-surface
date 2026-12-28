@@ -3,6 +3,7 @@
 import { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Address, OnScreen } from '@/runtime/host';
 import { isJudged, isOutdated, itemOf, keyAt, namedBy, pickIs, waitsAt } from '../../../shared/names.js';
+import { openQuestion, placesOf } from './ask';
 import * as drafts from './drafts';
 import type { Pending, Section } from './drafts';
 import { isAmong, offeredVersion, optionsAt, positionsAt, positionsOf, tellPositions, watchOffered, type Position, type Positions } from './offered';
@@ -34,17 +35,18 @@ function placeOf(d: Draft, key: string | undefined, now: Positions | undefined):
   return null;
 }
 type Judged = Pick<Pending, 'answers' | 'ticks' | 'fields'>;
-/** Not sent: `gone`, picks whose field, or what was picked, is no longer there; `kept`, what is judged by data that waits. */
-type Now = Pending & { gone: Pending['fields']; kept: Judged };
+/** Not sent: `gone`, picks whose field, or what was picked, is no longer there, and answers to a question that is no longer open; `kept`, what is judged by data that waits. */
+type Now = Pending & { gone: Pick<Pending, 'answers' | 'fields'>; kept: Judged };
 function now(all: Pending): Now {
-  const { items } = getState(); const gone: Now['gone'] = [];
-  const split = (waits: boolean): Judged => { const of = (section: keyof Judged) => all[section].filter((d) => (isJudged(section, d) && waitsAt(items, (d as any).ref)) === waits); return { answers: of('answers'), ticks: of('ticks'), fields: of('fields') }; };
+  const { items } = getState(); const gone: Now['gone'] = { answers: [], fields: [] };
+  // An answer to the AskUserQuestion goes by its question alone.
+  const split = (waits: boolean): Judged => { const of = (section: keyof Judged) => all[section].filter((d: any) => (d.question === undefined && isJudged(section, d) && waitsAt(items, d.ref)) === waits); return { answers: of('answers'), ticks: of('ticks'), fields: of('fields') }; };
   const p = { ...all, ...split(false) }; const kept = split(true);
   // A pick whose option is gone is no value: it stays a draft, and counts again when the option is back. Where the options are not known, as in a closed tab, its field tells.
   const fields = p.fields.flatMap((f) => {
     if (!f.option) return f;
     const { entries } = shownNow(f as any); const list = optionsAt(f.key, keyNow(f as any));
-    if (list ? !list.length : list === undefined && pickIs(f.about, entries) === 'gone') { gone.push(f); return []; }
+    if (list ? !list.length : list === undefined && pickIs(f.about, entries) === 'gone') { gone.fields.push(f); return []; }
     if (!isAmong(list, f.value)) return [];
     const still = Object.fromEntries(Object.keys(f.about ?? {}).filter((at) => Object.hasOwn(entries, at)).map((at) => [at, entries[at]]));
     return { ...f, given: list === undefined ? f.about : { ...namedBy(entries, f.ref), ...still } };
@@ -54,12 +56,14 @@ function now(all: Pending): Now {
     const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key));
     return { ...c, place: at && { ref: at.ref, label: at.label, key } };
   });
-  return { ...p, comments, fields, gone, kept };
+  // One that may have arrived is not said to be not sent.
+  const answers = p.answers.filter((a) => a.question === undefined || !!openQuestion(a.question) || !!a.tried || (gone.answers.push(a), false));
+  return { ...p, answers, comments, fields, gone, kept };
 }
 let last: { of: unknown[]; is: Now } | null = null;
 /** `place` and `given` say what the page knows in the version it shows: where a comment stands, and that an option is there. The server compares. */
 export function pending(): Now {
-  const p = drafts.pending(); const of = [p, getState().items, offeredVersion()]; // all that it depends on
+  const p = drafts.pending(); const { items, ask, finished } = getState(); const of = [p, items, ask, finished, offeredVersion()]; // all that it depends on
   if (!last || last.of.some((x, i) => x !== of[i])) last = { of, is: now(p) };
   return last.is;
 }
@@ -82,6 +86,7 @@ export function draws(spots: Set<string>): () => void {
 /** Whether it shows on the page: its input is drawn, and a decision still holds. An entry of an own component counts as long as it is there, since
  *  the component may draw one at a time, as a chart does with its points, and mark the others by this. */
 export const isShown = (section: Section, d: Draft): boolean => {
+  if (d.question !== undefined) return !!openQuestion(d.question) && placesOf(getState().ask, d.question).length > 0;
   const now = shownNow(d); const isOwn = Object.hasOwn(now.entries, d.key) && !Object.hasOwn(now.keys, d.key);
   return (isOwn || [...drawn].some((spots) => spots.has(spot(section, d.key)))) && !(isDecision(section) && isOld(section, d, now));
 };

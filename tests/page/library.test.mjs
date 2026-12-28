@@ -52,15 +52,16 @@ test('the card of a template shows its guide, which Save stores with it', async 
   const r = await rig(t, { offers: true }); const page = await openPage(t, r);
   await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask **what** to measure.', layout: { a: { kind: 'text', bind: 'a' } }, context: { a: { text: 'example' } } });
   await page.locator('.proposal').getByText('Ask what to measure.').waitFor();
+  assert.equal(await page.locator('.proposal').getByText('a place for your conductor').count(), 0);
 });
 
 test('the card of a template shows its example, the words that stay the same, the components it brings and its guide, and nothing of the surface\'s data', async (t) => {
-  const r = await rig(t, { offers: true, items: { a: { kind: 'text', title: 'Every time', data: { text: 'secret of this job' } } } });
+  const r = await rig(t, { offers: true, items: { a: { kind: 'text', title: 'Every time', data: { text: 'secret of this job' } }, q: { kind: 'ask', bind: '$ask' } } });
   await r.put({ g: { kind: 'gauge', data: { word: 'secret number' } } }, { components: { Gauge: STAMP().replace('Stamp', 'Gauge') } });
   const page = await openPage(t, r);
   await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask first.', context: { a: { text: 'made-up words' }, g: { word: 'made-up number' } } });
   const card = page.locator('.proposal');
-  for (const s of ['made-up words', 'made-up number', 'The same for every job, so none of it should be about this one: “Every time”.', 'It brings its own components: Gauge.', 'Ask first.']) await card.getByText(s).first().waitFor();
+  for (const s of ['made-up words', 'made-up number', 'The same for every job, so none of it should be about this one: “Every time”.', 'It has a place for your conductor’s questions.', 'It brings its own components: Ask, Gauge.', 'Ask first.']) await card.getByText(s).first().waitFor();
   assert.doesNotMatch(await card.innerText(), /secret/);
 });
 

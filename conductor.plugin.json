@@ -163,6 +163,10 @@
                 "type": "string"
               }
             },
+            "template_items": {
+              "type": "string",
+              "description": "Of the template that this call named: the names its items went up under, in order, and which item stands for one of them."
+            },
             "guide": {
               "type": "string",
               "description": "Of the template that this call named."
@@ -569,7 +573,7 @@
             "guide": {
               "type": "string",
               "minLength": 1,
-              "description": "Template only: what to ask first, what the names in the context do not say about what goes there, how to update it, when it is finished."
+              "description": "Template only: what to ask first, what the names in the context do not say about what goes there, how to update it, when it is done."
             },
             "project": {
               "type": "string",

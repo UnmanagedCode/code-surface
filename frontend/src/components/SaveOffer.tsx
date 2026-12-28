@@ -29,6 +29,7 @@ function Offer({ p, saved }: { p: Proposal; saved: (words: string) => void }) {
     {/* A docked bar is drawn in the example, not in the rows of the page. It clips what sticks out. Its address is outside of this item: an error in it is not one of the item. */}
     {p.drawn && <div inert className="overflow-hidden rounded-lg border border-dashed p-3 opacity-90 [&_.comment-btn]:hidden"><Rows.Provider value={null}><Address.Provider value={id}><Part id="example" label="Example" className="p-0"><ItemView name={`proposal:${p.id}`} item={p.drawn} css={css} onDrawn={() => setDrawn(true)} /></Part></Address.Provider></Rows.Provider></div>}
     {!!p.fixed?.length && <p className="mt-3 text-sm">The same for every job, so none of it should be about this one: {p.fixed.map((t) => `“${t}”`).join(', ')}.</p>}
+    {p.asks && <p className="mt-3 text-sm">It has a place for your conductor’s questions.</p>}
     {p.type === 'template' && !!brought.length && <p className="mt-3 text-sm">It brings its own components: {brought.join(', ')}.</p>}
     {p.guide && <><p className="mt-3 mb-1 text-sm text-muted-foreground">Its guide, which is saved with it:</p><Md text={p.guide} className="rounded-lg border border-dashed p-3 text-sm" /></>}
     <div className="mt-3 flex gap-2"><Button type="button" disabled={busy || (!!p.drawn && !drawn)} onClick={() => act('save')}>Save</Button><Button type="button" variant="outline" disabled={busy} onClick={() => act('dismiss')}>Not now</Button></div>

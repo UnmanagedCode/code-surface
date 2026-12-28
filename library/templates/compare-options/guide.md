@@ -1,4 +1,4 @@
 - Ask first which criteria count.
-- `values` of an option holds, by the id of each criterion, what is true of that option. Say there what is not verified.
+- Say in `values` what is not verified.
 - Ask for the choice with AskUserQuestion, with the titles of the options as labels.
-- Finished when the choice is made and recorded in `deciding`.
+- Done when the choice is made and recorded in `deciding`.

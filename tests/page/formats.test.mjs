@@ -34,7 +34,7 @@ test('its library entries are found and draw on another surface', async (t) => {
   r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' });
   const call = (a) => r.tool('update_surface', { surface: 'new', ...a }, { sessionId: 'sess2' });
   const up = await call({ title: 'New', template: 'measure' });
-  assert.deepEqual([up.error, up.no_data], [undefined, ['m (meter): m = {value: number, marks: []}']]);
+  assert.deepEqual([up.error, up.no_data], [undefined, ['m (meter) takes "set": {"m": {value: number, marks: []}}']]);
   const v = await call({ set: { m: { value: 1, marks: [] } } });
   assert.deepEqual([v.error, v.problems, v.no_data], [undefined, [], []]);
   assert.equal((await r.tool('search_library', { name: 'measure' })).matches[0].guide, 'Ask what to measure.');

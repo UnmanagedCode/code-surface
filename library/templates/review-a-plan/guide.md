@@ -1,5 +1,5 @@
 - Ask nothing first: show the plan.
 - Take out `flow` or `risks`, with null in `layout`, where a diagram or a table of risks does not help.
 - `set` `plan` in a surface block inside the plan itself, which needs no `layout` then, and the rest with `update_surface`.
-- After each send-back, set only the steps that changed, and say in `changed` what did.
-- Finished when the plan is approved or dropped.
+- `changed` says "First version." at first. After each send-back, set only the steps that changed, and say there what did.
+- Done when the plan is approved or dropped.

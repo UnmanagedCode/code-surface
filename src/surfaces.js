@@ -78,7 +78,8 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
    */
   function take(t, before) {
     if ((t.row && !t.live) || t.question !== before) return;
-    const s = t.name; const meta = store.meta(s); const was = meta.context.$ask; const asked = askOf(t.question);
+    const s = t.name; const meta = store.meta(s); const was = meta.context.$ask;
+    const asked = meta.askedBefore?.includes(t.question?.toolUseId) ? null : askOf(t.question);
     const ask = asked ?? was ?? NO_ASK.$ask; const stamped = !!asked && t.stamp?.toolUseId === ask.id;
     // cc says that it waits just before it sends the next question, so `closed` keeps one that is over from opening again.
     const waits = !!asked && !stamped && t.closed !== ask.id && pending(t.row, t.ask) === t.question;
@@ -96,6 +97,17 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     const isNew = ask.id !== (was?.id ?? ''); const at = Math.max(Date.now(), meta.at + 1);
     store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
     if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
+  }
+  /**
+   * The ids of the session's questions that are over by now, as far as cc still hands out events. A surface that gets the session
+   * now never shows them: only the one that cc still waits on, and what is asked from here on. null when the session is not running.
+   */
+  async function overBy(sid) {
+    const row = await session(sid);
+    if (!row) return null;
+    const events = await cc.events(row.id, 500);
+    const waits = pending(row, events.findLast(isAsk)); const stamped = events.some((e) => isAnswer(e) && e.questionAnswer.toolUseId === waits?.toolUseId);
+    return events.flatMap((e) => (askOf(e) && (e !== waits || stamped) ? [e.toolUseId] : []));
   }
   /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
   function closeAsk(s, id, message, said) {
@@ -224,7 +236,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       if (!sid) throw refusal('SESSION', 'This surface has no conductor session.');
       return locked(sid, () => submit(s, sid, body));
     },
-    session,
+    session, overBy,
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
     async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),
@@ -244,6 +256,9 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       const { session } = store.meta(s);
       const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
       if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
+      // What was asked while the surface was finished belongs to other work, except what it holds itself.
+      const over = done || !session ? null : await overBy(session);
+      if (over) { const { askedBefore = [], context } = store.meta(s); store.save(s, { askedBefore: [...new Set([...askedBefore, ...over])].filter((id) => id !== context.$ask?.id) }); }
       update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });
       await refreshSoon(); await refreshSoon();
     },

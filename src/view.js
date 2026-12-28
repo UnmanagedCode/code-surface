@@ -48,7 +48,8 @@ export function createView({ store, updates, files, link, tracked, finished, ope
   function proposalView(p) {
     const partOf = (n) => { const { item, waiting } = resolve(n, p.layout[n], { context: { ...p.context, ...NO_ASK }, sources: {} }); return { id: n, ...item, ...(waiting ? { kind: 'waiting', data: { for: waiting } } : {}) }; };
     const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: Object.keys(p.layout).map(partOf).filter((x) => x.kind !== 'ask') } };
-    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, ...(p.type === 'template' ? { fixed: fixedTexts(p.layout) } : {}), scope: p.project ? `the project ${p.project}` : 'all projects',
+    const asks = (node) => node.kind === 'ask' || (node.parts ?? []).some(asks);
+    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, ...(p.type === 'template' ? { fixed: fixedTexts(p.layout), asks: Object.values(p.layout).some(asks) } : {}), scope: p.project ? `the project ${p.project}` : 'all projects',
       parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, entries: {}, components: p.components } };
   }
   return view;

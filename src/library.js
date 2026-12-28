@@ -7,7 +7,7 @@ import { change, isObject } from './context.js';
 import { componentsIn, hash } from './items.js';
 import { refusal } from './refusals.js';
 import { readJson, writeAtomic } from './store.js';
-import { exampleProblems, formOf, toSave } from './template.js';
+import { exampleProblems, formOf, idLists, toSave } from './template.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
 
@@ -60,7 +60,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
     if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
     if (e.type !== 'template') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
     const lines = (v, line) => Object.entries(v).map(line).join('\n');
-    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: lines(e.context, ([n, x]) => `${n} = ${formOf([x])}`), guide: e.guide, source: lines(e.layout, ([n, node]) => `${n}: ${JSON.stringify(node)}`) };
+    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: lines(e.context, ([n, x]) => `${n} = ${formOf([x], idLists(e.context))}`), guide: e.guide, source: lines(e.layout, ([n, node]) => `${n}: ${JSON.stringify(node)}`) };
   }
   /** What a match says in full, after its first line. */
   function body(h) {
@@ -109,7 +109,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
         else take(name);
       } else {
         if (!NAME_RE.test(name)) bad('name', 'A template name is lower-case letters, digits and dashes.');
-        if (!a.guide?.trim()) bad('guide', 'A template needs a guide: when it fits, what to ask first, how to update it, when it is finished.');
+        if (!a.guide?.trim()) bad('guide', 'A template needs a guide: when it fits, what to ask first, how to update it, when it is done.');
         if (a.layout !== undefined && !isObject(a.layout)) bad('layout', '"layout" must be an object: item name → what is to differ from the surface\'s, or null to leave the item out.');
         layout = toSave(meta.layout, store.read(s).order, isObject(a.layout) ? a.layout : {});
         if (!Object.keys(layout).length) bad('layout', 'A template needs a layout, and there is no item to save.');

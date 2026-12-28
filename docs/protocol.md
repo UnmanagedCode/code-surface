@@ -222,7 +222,7 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 | `$ask` | The latest AskUserQuestion of the session: `{id, questions}`. `id` is cc's `toolUseId`, `''` before the first. Each question is `{id, header?, question, multiSelect, options}`, each option `{id, label, description?, preview?}`. A question's `id` is made of the ask's and its position, an option's is its position |
 | `$answer` | `{waits, said}`: whether cc waits on it, and question id → `{picks, words}` for those that have an answer: the ids of the chosen options, and the own words or note. Of an answer sent from the surface both are what was entered; of one given in chat they are read from cc's format, where a quoted label that is exactly an option's is that option and all else is words |
 
-Both exist on every surface, empty before the first ask. [When they change](architecture.md#the-question).
+Both exist on every surface, empty before the first ask. A surface never shows a question that was over when its session got it. [When they change](architecture.md#the-question).
 
 ### Source
 
@@ -250,10 +250,12 @@ A library entry that `update_surface` starts a surface from and `propose_save` m
 |---|---|
 | An item of the template that the call's `layout` names | The call's node; `null` leaves the item out |
 | An item of that name on the surface with the same node | Left as it is, and not counted as sent |
-| An item of the template that takes no data of the conductor (no `parts`, and no `bind` or one to a `$` name), such as a bar or the one that shows `$ask`, whose node an item has under any name, on the surface or in the call, and the call's `layout` does not name it | Left out: that item stands for it |
+| A `top-strip`, `message-bar` or `ask` of the template whose node, compared by content, an item of another name has, on the surface or in the call, and the call's `layout` does not name it | Left out: that item stands for it. One that the call adds goes up in its place in the order |
 | An item of that name on the surface with another node, and neither of the above | A refusal |
 | An item of the surface that the template does not name | Left as it is, before those the template adds |
 | A component of the template | Comes along; one of that name that the call sends, or the surface has, wins |
+
+The answer of a call that names one has `template_items`, the names its items went up under and which item stands for one of them, and `guide`. An item with a built-in kind that the same call adds is told in `no_data` with the form from its kind's example.
 
 The surface keeps the name in `template`, which `read_surface` shows, and copies of the rest.
 
@@ -264,6 +266,7 @@ The surface keeps the name in `template`, which `read_surface` shows, and copies
 | `text` (left out after a key), `number`, `true\|false`, `null` | A value of that type |
 | `[<form>]` | A list, with the form of all its entries together; `[]` if the example's is empty |
 | `{key, key?: <form>}` | An object; `?` is not in every entry |
+| `{<id in list>: <form>}` | An object under a key, whose keys are all ids of the entries of that list of the example |
 | `kind: "<word>"\|"<word>"` | Under a key `kind`, the words that the example has there |
 | `<form>\|<form>` | Either |
 

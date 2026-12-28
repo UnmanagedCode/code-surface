@@ -1,6 +1,7 @@
 // A template is a layout, example data for it and a guide. It is the bottom layer of an update. What that takes of one, and what saving a
 // surface's layout as one takes, is worked out here, without the surface or the library.
-import { NAME_RE } from '../shared/names.js';
+import { isDeepStrictEqual } from 'node:util';
+import { isEntry, NAME_RE } from '../shared/names.js';
 import { NO_ASK } from './ask.js';
 import { isObject } from './context.js';
 import { formProblems } from './items.js';
@@ -11,41 +12,61 @@ const TYPES = [
   [(v) => typeof v === 'string', () => 'text'],
   [(v) => typeof v === 'number', () => 'number'],
   [(v) => typeof v === 'boolean', () => 'true|false'],
-  [isObject, (all) => `{${[...new Set(all.flatMap(Object.keys))].map((k) => {
-    const have = all.filter((o) => Object.hasOwn(o, k)); const values = have.map((o) => o[k]);
-    // A kind is a word to choose: its form is the words themselves.
-    const form = k === 'kind' && values.every((v) => typeof v === 'string') ? [...new Set(values)].map((v) => JSON.stringify(v)).join('|') : formOf(values);
-    return `${k}${have.length < all.length ? '?' : ''}${form === 'text' ? '' : `: ${form}`}`;
-  }).join(', ')}}`],
-  [Array.isArray, (all) => `[${formOf(all.flat(1))}]`],
+  [isObject, (all, lists, nested) => {
+    const keys = [...new Set(all.flatMap(Object.keys))];
+    // Under a key, an object whose keys are all ids of one list holds something for each of its entries: those keys are no names.
+    const [list] = (nested && keys.length && lists.find(([, ids]) => keys.every((k) => ids.has(k)))) || [];
+    if (list !== undefined) return `{<id in ${list}>: ${formOf(all.flatMap(Object.values), lists, true)}}`;
+    return `{${keys.map((k) => {
+      const have = all.filter((o) => Object.hasOwn(o, k)); const values = have.map((o) => o[k]);
+      // A kind is a word to choose: its form is the words themselves.
+      const form = k === 'kind' && values.every((v) => typeof v === 'string') ? [...new Set(values)].map((v) => JSON.stringify(v)).join('|') : formOf(values, lists, true);
+      return `${k}${have.length < all.length ? '?' : ''}${form === 'text' ? '' : `: ${form}`}`;
+    }).join(', ')}}`;
+  }],
+  [Array.isArray, (all, lists, nested) => `[${formOf(all.flat(1), lists, nested)}]`],
   [(v) => v === null, () => 'null'],
 ];
-/** The form of a list of sample values, as one text: `[{id, label, done?: true|false}]`. A key alone is a text, `?` is not in every one. */
-export function formOf(samples) {
-  return TYPES.map(([is, written]) => { const all = samples.filter(is); return all.length ? written(all) : null; }).filter(Boolean).join('|');
+/** The form of a list of sample values, as one text: `[{id, label, done?: true|false}]`. A key alone is a text, `?` is not in every one.
+ *  `lists`: those of the whole example, as `idLists` gives them; `nested`: the values stand under a key. */
+export function formOf(samples, lists = [], nested = false) {
+  return TYPES.map(([is, written]) => { const all = samples.filter(is); return all.length ? written(all, lists, nested) : null; }).filter(Boolean).join('|');
 }
+/** Every list of entries with ids in an example: `[[name, ids]]`, `name` the key it stands under. */
+export function idLists(v, name, out = []) {
+  if (Array.isArray(v)) { if (name !== undefined && v.length && v.every(isEntry)) out.push([name, new Set(v.map((e) => e.id))]); v.forEach((x) => idLists(x, undefined, out)); }
+  else if (isObject(v)) for (const [k, x] of Object.entries(v)) idLists(x, k, out);
+  return out;
+}
+
+/** The kinds of which one on the surface, under whatever name, is as good as the template's: a surface needs no second one. */
+const ONCE = ['top-strip', 'message-bar', 'ask'];
 
 /**
  * What a template's layout and the `layout` of the same call (`own`) say together, for a surface whose layout is `here` (name → `{node}`):
- * `{nodes, problems}`, `nodes` as the `layout` of an update. The call's lie on top. Of the template, what stands there as it is is left out: under
- * its name, and under any name when it takes no data of the conductor (`isFixture`).
+ * `{nodes, problems, items, stands}`, `nodes` as the `layout` of an update. The call's lie on top. Of the template, what stands there as it is
+ * is left out. `items`: the names under which the template's items go up, in its order; `stands`: name in the template → the name of the item,
+ * of the surface or the call, that stands for it, as one of a kind in `ONCE` with the same node does.
  */
 export function startFrom(template, own, here) {
-  const nodes = []; const problems = []; const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  /** Every node of the surface as the call leaves it, without the template's. */
-  const kept = Object.values({ ...Object.fromEntries(Object.entries(here).map(([name, record]) => [name, record.node])), ...own });
-  const stands = (node) => kept.some((k) => same(k, node));
+  const nodes = []; const problems = []; const items = []; const stands = {};
+  /** The surface as the call leaves it, without the template's names. */
+  const others = Object.entries({ ...Object.fromEntries(Object.entries(here).map(([name, record]) => [name, record.node])), ...own }).filter(([name]) => !Object.hasOwn(template.layout, name));
+  const goUp = (name, node, asNew) => { nodes.push([name, node]); if (asNew && node !== null) items.push(name); };
   for (const [name, node] of Object.entries(template.layout)) {
-    if (Object.hasOwn(own, name)) nodes.push([name, own[name]]);
-    else if (isFixture(node) && stands(node)) continue;
-    else if (!Object.hasOwn(here, name)) nodes.push([name, node]);
-    else if (!same(node, here[name].node)) problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });
+    if (Object.hasOwn(own, name)) goUp(name, own[name], !Object.hasOwn(here, name));
+    else if (Object.hasOwn(here, name) && isDeepStrictEqual(node, here[name].node)) continue;
+    else {
+      const other = ONCE.includes(node.kind) ? others.find(([n, k]) => !Object.values(stands).includes(n) && isDeepStrictEqual(k, node)) : undefined;
+      if (other) { stands[name] = other[0]; if (!Object.hasOwn(here, other[0])) goUp(...other, true); } // one that the call adds takes the template's place
+      else if (!Object.hasOwn(here, name)) goUp(name, node, true);
+      else problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: yours again to keep it, null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });
+    }
   }
-  return { nodes: Object.fromEntries([...nodes, ...Object.entries(own).filter(([name]) => !Object.hasOwn(template.layout, name))]), problems };
+  const up = new Set(nodes.map(([name]) => name));
+  return { nodes: Object.fromEntries([...nodes, ...Object.entries(own).filter(([name]) => !up.has(name))]), problems, items, stands };
 }
 
-/** Whether a node takes no data of the conductor, such as a bar, or the item that shows its AskUserQuestion. */
-const isFixture = ({ bind, parts }) => parts === undefined && (bind === undefined || (typeof bind === 'string' && isOwn(bind)));
 /** Whether a path is of a piece of the context that Code Surface writes itself. */
 export const isOwn = (path) => path.startsWith('$');
 

@@ -1,11 +1,11 @@
 // The tools a conductor session calls. Each answers `{structured, text}`; refusals carry a code.
 import fs from 'node:fs';
-import { NAME_RE } from '../shared/names.js';
+import { componentOf, isBuiltIn, NAME_RE } from '../shared/names.js';
 import { NO_ASK } from './ask.js';
 import { CHANGES } from './blocks.js';
-import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
+import { at as contextAt, fileLabel, lies, isObject, outline as outlineOf, stepsOf } from './context.js';
 import { unfilled } from './layout.js';
-import { formOf, isOwn } from './template.js';
+import { formOf, idLists, isOwn } from './template.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
@@ -39,27 +39,42 @@ export function createTools({ store, surfaces, updates, library, pages }) {
   function noData(s, example = {}) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
     const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
-    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const toSet = (names) => names.map((n) => `${n} = ${formOf([example[n]])}`).join(', ');
+    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const lists = idLists(example);
+    const takes = (names) => ` takes "set": {${names.map((n) => `"${n}": ${formOf([example[n]], lists)}`).join(', ')}}`;
     // What waits for `$ask` or `$answer` alone is no data to set.
     const waits = made.flatMap(([, r]) => r.waits.filter(({ paths }) => !paths.every(isOwn)).map(({ at, kind, paths }) => {
       const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f));
       const names = [...open].filter((n) => paths.some((p) => lies(p, n))); names.forEach((n) => open.delete(n));
-      return `${[called(at, kind), ...files.map(from)].join(', ')}${names.length ? `: ${toSet(names)}` : ''}`;
+      return `${[called(at, kind), ...files.map(from)].join(', ')}${names.length ? takes(names) : ''}`;
     }));
     // What is drawn without it: the innermost item or part that would show it.
     const without = (f, r) => { const all = [...r.places].filter(([, p]) => p.shows(f)); return all.filter(([ref]) => !all.some(([o]) => o !== ref && lies(o, ref))); };
-    const rest = [...open].flatMap((n) => made.flatMap(([, r]) => without(n, r)).slice(0, 1).map(([ref, { kind }]) => `${called(ref, kind)}: ${toSet([n])}`));
+    const rest = [...open].flatMap((n) => made.flatMap(([, r]) => without(n, r)).slice(0, 1).map(([ref, { kind }]) => `${called(ref, kind)}${takes([n])}`));
     return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.flatMap(([, r]) => without(f, r)).map(([ref, { kind }]) => `${called(ref, kind)}: ${f}, ${from(f)}`)), ...rest];
   }
   /** What the user sent and the conductor has not written, each with the path of the entry that it belongs to. */
   const unwritten = (s) => Object.entries(surfaces.unwritten(s)).map(([ref, { label, value, path }]) => ({ ref, label, value, path }));
-  /** `template`: the one that this call named. */
-  const report = (s, notes = [], template = null) => {
+  /** What the items with a built-in kind that a call adds take, by name in the context, from the examples of their kinds. */
+  function examplesOf(layout) {
+    const out = {}; const isName = (path) => typeof path === 'string' && stepsOf(path)?.length === 1;
+    for (const { kind, bind } of Object.values(layout)) {
+      const data = kind && isBuiltIn(componentOf(kind)) ? library.find('component', componentOf(kind), null)?.example : null;
+      if (!data) continue;
+      const { parts: _, ...own } = data;
+      if (isName(bind)) out[bind] = own;
+      else if (isObject(bind)) for (const [key, path] of Object.entries(bind)) if (isName(path) && Object.hasOwn(own, key)) out[path] = own[key];
+    }
+    return out;
+  }
+  /** `items` and `stands` of `startFrom`, in one line. */
+  const putUp = ({ items, stands }) => [items.join(', ') || 'none', ...Object.entries(stands).map(([of, by]) => `"${by}" stands for its "${of}"`)].join('; ');
+  /** `template`: the one that this call named; `started`: what `apply` says of it; `layout`: that of the call. */
+  const report = (s, notes = [], template = null, started = null, layout = {}) => {
     const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
     const outcomes = library.takeOutcomes(s);
-    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s, template?.context), unwritten: unwritten(s), library: outcomes, ...(template ? { guide: template.guide } : {}) };
+    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s, template ? { ...examplesOf(Object.fromEntries(Object.entries(layout).filter(([n, node]) => node && !Object.hasOwn(template.layout, n)))), ...template.context } : {}), unwritten: unwritten(s), library: outcomes, ...(template ? { template_items: putUp(started), guide: template.guide } : {}) };
   };
-  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...r.no_data.map((n) => `Without data yet: ${n}`),
+  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...(r.template_items ? [`The template's items, in order: ${r.template_items}`] : []), ...r.problems.map((p) => `Problem: ${p}`), ...r.no_data.map((n) => `Without data yet: ${n}`),
     ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, for a field of ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`), ...(r.guide ? [`The template's guide:\n${r.guide}`] : [])].join('\n');
 
   const tools = {
@@ -84,22 +99,23 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       const changes = [...CHANGES, 'components', 'template', 'project'].some((k) => a[k] !== undefined);
       if (exists && session === sid && !changes && !a.no_change && !a.finished) throw refusal('INVALID', 'This call changes nothing. Send what changed, or no_change: true.');
       const place = await surfaces.place(sid);
+      const askedBefore = exists && session === sid ? null : await surfaces.overBy(sid);
       return surfaces.locked(s, async () => {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
-        let notes = []; let broken = [];
+        let notes = []; let broken = []; let started;
         try {
-          if (changes) ({ notes, broken } = await updates.apply(s, a, template));
+          if (changes) ({ notes, broken, started } = await updates.apply(s, a, template));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
-          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK } }); // the question of the session before
+          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK }, askedBefore }); // the question of the session before
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
         }
         surfaces.tell(s, broken);
         surfaces.spoke(s, place);
         if (a.finished) await surfaces.setFinished(s, true);
         else if (session !== sid) await surfaces.refresh();
-        const r = report(s, notes, template);
+        const r = report(s, notes, template, started, a.layout);
         return { structured: r, text: text(r) };
       });
     },

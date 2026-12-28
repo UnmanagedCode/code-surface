@@ -39,7 +39,7 @@
             "label": "Risk"
           },
           {
-            "id": "days",
+            "id": "days_to_undo",
             "label": "Days to undo"
           }
         ]
@@ -76,7 +76,7 @@
       {
         "id": "loss",
         "name": "Data loss",
-        "days": 1
+        "days_to_undo": 1
       }
     ]
   }

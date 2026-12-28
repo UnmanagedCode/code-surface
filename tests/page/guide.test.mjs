@@ -61,7 +61,7 @@ test('the example that search_library gives of every kind draws as it is', async
 for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`the template ${name} is put up by its name, waits, and draws its example once that is set`, async (t) => {
   const r = await rig(t);
   const { layout, context } = JSON.parse(fs.readFileSync(new URL(`library/templates/${name}/template.json`, root), 'utf8'));
-  assert.ok((await r.put(undefined, { template: name })).guide.includes('Finished when'));
+  assert.ok((await r.put(undefined, { template: name })).guide.includes('Done when'));
   assert.deepEqual([r.view().order, Object.keys(r.app.store.meta('demo').components)], [Object.keys(layout), ['Ask']]);
   const page = await openPage(t, r);
   const bound = Object.entries(layout).filter(([, node]) => node.bind && node.kind !== 'ask');

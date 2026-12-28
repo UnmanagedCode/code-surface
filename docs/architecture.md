@@ -151,7 +151,10 @@ An ask is open exactly while cc waits on it:
 | Session not running | not waiting, until it is resumed |
 | Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
 | Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
-| Another session takes the surface over | both empty |
+| A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
+| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
+
+**A surface shows only what was asked since its session had it.** `overBy` (`src/surfaces.js`) reads which questions are over by then, when a surface gets a session and when one is opened again; `askedBefore` in `surface.json` keeps their ids, and `take` passes them by. Ids, since cc numbers its events anew after a restart.
 
 Two orders that need a rule:
 
@@ -297,7 +300,7 @@ In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
 
 ```
 store.json                          format of the store; one of any other format is refused and left untouched
-surfaces/<name>/surface.json        title, session, project, template, order, current component versions, `at`: the last update
+surfaces/<name>/surface.json        title, session, project, template, order, current component versions, `at`: the last update, `askedBefore`
                                     layout: item → its node, when it was sent, when it last showed other pieces, the component versions that draw it, the version that failed,
                                             its mark `needs_you` and since when
                                     context: the data, with the last content of its files
@@ -335,6 +338,8 @@ Input and components:
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
+- A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
+- A rewind to a question older than the events that cc handed out when the surface got the session shows it there.
 - A template's bar, strip or `ask` that differs from the surface's one under another name is added beside it: a surface whose bar has settings of its own then has two bars.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.

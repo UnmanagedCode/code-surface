@@ -3,4 +3,4 @@
 - `now` answers the user's questions first, then says where things stand.
 - Ask the decisions of a round, at most three, in one AskUserQuestion, each with a recommended option. Move each into `idea` once it is answered.
 - When nothing important is open, present a plan.
-- Finished when the user has approved the plan, or dropped the idea.
+- Done when the user has approved the plan, or dropped the idea.

@@ -131,7 +131,8 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   /**
    * An update of the conductor. `change`: what the tool or a plan block says, in the fields of `update_surface`; `template`: the library entry that the call names,
    * the bottom layer of the update.
-   * Resolves to `{plans, notes, broken}`: the addresses of the plans that it wrote, problems that did not stop it, and those of `prepare`.
+   * Resolves to `{plans, notes, broken, started}`: the addresses of the plans that it wrote, problems that did not stop it, those of `prepare`,
+   * and with a template `items` and `stands` of `startFrom`.
    */
   async function apply(s, change, template = null) {
     const problems = []; const notes = []; const meta = store.meta(s); const bad = (at, message) => { problems.push({ at, message }); };
@@ -143,19 +144,20 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const nodes = Object.entries(start?.nodes ?? ((isLayout && change.layout) || {})); const sent = new Map(nodes.filter(([, v]) => v !== null));
     for (const [name] of nodes) if (!NAME_RE.test(name)) bad(name, 'An item name is lower-case letters, digits and dashes.');
     for (const [name, v] of [...sent]) { const wrong = nodeProblems(name, v); if (wrong.length) { problems.push(...wrong); sent.delete(name); } }
+    const noItem = (n) => `There is no item "${n}"${start?.stands[n] ? `: "${start.stands[n]}" stands for the template's. Name that.` : '.'}`;
     const isNamed = (n) => Object.hasOwn(layout, n) || nodes.some(([name, v]) => name === n && v !== null);
     const layout = Object.fromEntries(Object.entries(meta.layout).filter(([name]) => !nodes.some(([n, v]) => n === name && v === null)));
     for (const [name, node] of sent) { const old = store.record(s, name); layout[name] = { ...layout[name], node, at, boundAt: old && !isRebound(old.node, node) ? old.boundAt : at }; }
     if (!isMarks) bad('needs_you', '"needs_you" must be an object: item name → true, false or a list of ids in the item.');
     const marks = Object.entries((isMarks && change.needs_you) || {});
     for (const [name, mark] of marks) {
-      if (!Object.hasOwn(layout, name)) { if (!isNamed(name)) bad('needs_you', `There is no item "${name}".`); continue; }
+      if (!Object.hasOwn(layout, name)) { if (!isNamed(name)) bad('needs_you', noItem(name)); continue; }
       const { needs_you: _, askedAt: __, ...rest } = layout[name];
       layout[name] = mark === false || mark.length === 0 ? rest : { ...rest, needs_you: mark, askedAt: at };
     }
     const late = []; const badOrder = (message) => { late.push({ at: 'order', message }); };
     if (change.order !== undefined && !(Array.isArray(change.order) && change.order.every((n) => typeof n === 'string'))) badOrder('"order" must be a list of item names.');
-    else for (const n of change.order ?? []) if (!isNamed(n)) badOrder(`There is no item "${n}".`);
+    else for (const n of change.order ?? []) if (!isNamed(n)) badOrder(noItem(n));
 
     // ── The context, with the files that are named now ──
     const contents = new Map();
@@ -184,7 +186,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const made = [...store.made(s).values()];
     for (const p of paths) if (!made.some((r) => r.shows(p))) notes.push({ at: p, message: 'Nothing on the surface shows this.' });
     const times = store.times(s); const { items } = store.read(s);
-    return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s) };
+    return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s), ...(start ? { started: { items: start.items, stands: start.stands } } : {}) };
   }
 
   /**

@@ -35,7 +35,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `escape.ts` says what Escape closes |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `ask.ts` keeps the answers to the AskUserQuestion, one draft per question; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `escape.ts` says what Escape closes |
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
@@ -156,7 +156,9 @@ Two orders that need a rule:
 - **cc says that it waits before it sends the next question** (its flag follows the CLI's `assistant` envelope, the event the end of the block). So one that was seen to be over stays over (`closed`), though cc waits. Only a new replay of the history forgets that.
 - **A question can arrive while the rows are read.** `take` then leaves the surface alone: that event has asked for another refresh, whose rows are newer.
 
-A new ask that cc waits on and the surface shows counts as an update of the conductor. It is shown where an innermost item or part would show `$ask/questions/<id>` (`askAt`, `src/open.js`); that decides too whether the [reminder](#reminders) comes, and what waits on the user.
+A new ask that cc waits on and the surface shows counts as an update of the conductor.
+
+On the page a draft of an answer is `answers:<question id>` (`state/ask.ts`), whichever place it was made in, with no content key: it counts while its question is open, and is listed as not sent after that (`now`, `state/entries.ts`), leaving with the next full send. Marks stand on every place that shows its question; the count holds the ask once. It is shown where an innermost item or part would show `$ask/questions/<id>` (`askAt`, `src/open.js`); that decides too whether the [reminder](#reminders) comes, and what waits on the user.
 
 Accepted: a new ask that arrives between the last check of a send and its delivery. The text names its question, so the conductor can tell.
 
@@ -314,7 +316,7 @@ Input and components:
 - A very busy machine can get a component refused for taking too long; sending it again helps.
 - An import name that does not exist is reported without its line.
 - An index in a path (`cards/0`) adds an entry with that id: an id may be a number, so it cannot be told from one that is meant.
-- One piece shown in two places has a draft in each, and an answer in one leaves the other open.
+- One piece shown in two places has a draft in each, and an answer in one leaves the other open. Answers to the AskUserQuestion are not so.
 - Of two files that fill one item and do not fit together, neither newer content is shown until they do.
 - When a part of an item is bound in another way or taken out, values sent in its other parts show as the data has them, and leave `unwritten`.
 - When a whole list of parts (`each`) is taken away, its parts count as gone: an answer given on one does not come back with the list.

@@ -20,6 +20,8 @@ export type Entry = At & {
   held: boolean;
   /** It is not sent now, since what it is about waits for its data. */
   waits: boolean;
+  /** It answers the conductor's AskUserQuestion. */
+  asked: boolean;
   /** Puts other words in a message, a comment or a field. */
   edit: (words: string) => void;
   remove: () => void;
@@ -33,7 +35,7 @@ export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string }
   const at = (d: any) => placed(d, items[itemOf(d.ref)]?.keys);
   const entry = (section: At['section'], d: any, label: string, says: string): Entry => ({
     section, key: d.key, rev: d.rev, ref: at(d).ref, label, says, old: isOld(section, d, items[itemOf(d.ref)] ?? { keys: {}, entries: {} }),
-    held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })), waits: isJudged(section, d) && waitsAt(items, d.ref),
+    held: refusals.some((r) => has(r.held, { section, key: d.key, rev: d.rev })), asked: d.question !== undefined, waits: d.question === undefined && isJudged(section, d) && waitsAt(items, d.ref),
     edit: (words) => {
       if (finished || section === 'answers' || section === 'ticks') return;
       if (section === 'text') drafts.setText(words); else drafts.set(section, d.key, { ...drafts.get(section, d.key), [section === 'comments' ? 'text' : 'value']: words });
@@ -42,15 +44,15 @@ export function queued(p: Omit<drafts.Pending, 'textRev'> & { textRev?: string }
   });
   return [
     ...(p.text.trim() ? [entry('text', { key: '', rev: p.textRev, ref: '' }, 'Message', p.text)] : []),
-    ...p.answers.map((a) => entry('answers', a, a.label ?? a.ref, (a.labels ?? a.picks).join(', '))),
+    ...p.answers.map((a) => entry('answers', a, a.label ?? a.ref, [...(a.labels ?? a.picks), ...(a.words ? [a.words] : [])].join(', '))),
     ...p.comments.map((c) => entry('comments', c, calledOf(c) ?? at(c).label, c.text)),
     ...p.ticks.map((t) => entry('ticks', t, t.label ?? t.ref, 'Ticked')),
     ...p.fields.map((f) => entry('fields', f, f.label ?? f.ref, String(f.value))),
   ];
 }
 
-/** What is not sent: picks whose field, or what was picked, is no longer there, and what waits with its item or part. */
-const goneNow = () => { const { gone, kept } = pending(); return queued({ text: '', comments: [], ...kept, fields: [...kept.fields, ...gone] }); };
+/** What is not sent: picks whose field, or what was picked, is no longer there, answers to a question that is no longer open, and what waits with its item or part. */
+const goneNow = () => { const { gone, kept } = pending(); return queued({ text: '', comments: [], ticks: kept.ticks, answers: [...kept.answers, ...gone.answers], fields: [...kept.fields, ...gone.fields] }); };
 export const useGone = (): Entry[] => { useQueued(); return goneNow(); };
 export const useQueued = (): Entry[] => { usePending(); useSurface((s) => [s.refusals, s.finished, Object.values(s.items).map((i) => i.keys)]); return queued(); };
 
@@ -61,7 +63,8 @@ export type Standing = { id: number; message: string; unsure: boolean; entries: 
 const missing = (d: Decision) => { const p = getState().plans[d.item]; return p?.toolUseId === d.toolUseId && p.key === d.key && !p.decided; };
 function standing(r: Refusal, all: Entry[]): Standing | null {
   if (getState().finished && (r.at.length || r.plan)) return null; // it names what was not sent; it is there again after Reopen
-  const entries = all.filter((e) => has(r.at, e)); const held = entries.filter((e) => e.held);
+  // One that the refusal was about may be listed as not sent by now: it is named all the same.
+  const entries = [...all, ...goneNow().filter((e) => e.held)].filter((e) => has(r.at, e)); const held = entries.filter((e) => e.held);
   const what = !r.plan ? 'Send' : r.plan.action === 'approve' ? 'Approve' : 'Send back';
   const decision = r.plan && !r.over && missing(r.plan) ? { label: what, says: getState().items[itemOf(r.plan.item)]?.title ?? r.plan.item } : undefined;
   // What names nothing, such as why a plan could not be decided, stands until it is dismissed or something else is sent.

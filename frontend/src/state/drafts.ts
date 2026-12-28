@@ -71,7 +71,7 @@ export function pending(): Pending {
     text: data.text['']?.v ?? '',
     textRev: data.text['']?.rev,
     comments: list('comments', (c) => filled(c.text)),
-    answers: list('answers', (a) => a.picks?.length > 0),
+    answers: list('answers', (a) => a.picks?.length > 0 || filled(a.words)),
     ticks: list('ticks', () => true),
     fields: list('fields', (f) => filled(f.value)),
   };

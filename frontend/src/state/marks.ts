@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { isBare } from '@/runtime/host';
 import { componentOf, entriesOf, itemOf } from '../../../shared/names.js';
+import { placesOf as askedAtPlaces } from './ask';
 import * as drafts from './drafts';
 import { isForNow, isShown, pending, watchDrawn, type Draft } from './entries';
 import { watchOffered } from './offered';
@@ -116,11 +117,20 @@ function newsOf(ref: string): News | null {
 }
 /** Whether something on this element or in it was entered, not sent, and is as `test` asks. */
 function hasDraft(ref: string, test: (section: 'comments' | 'answers' | 'ticks' | 'fields', d: Draft) => boolean): boolean {
-  const all = pending(); const { kept } = all;
-  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => `${d.ref}/`.startsWith(`${ref}/`) && test(section, d as any)));
+  const all = pending(); const { kept } = all; const { ask } = getState();
+  // An answer to the AskUserQuestion is on every address that shows its question.
+  const isIn = (d: any) => [d.ref, ...(d.question === undefined ? [] : askedAtPlaces(ask, d.question))].some((a) => `${a}/`.startsWith(`${ref}/`));
+  return (['comments', 'answers', 'ticks', 'fields'] as const).some((section) => [...all[section], ...(section === 'comments' ? [] : kept[section])].some((d) => isIn(d) && test(section, d as any)));
 }
 /** Whether this waits and nothing that was entered answers it, on the page or in a dialog that is closed: what lies there from before it was asked does not. A plan waits until it is decided, whatever was noted on it. */
-const isAsked = (ref: string) => { const { needs, plans, askedAt } = getState(); return needs.includes(ref) && (!!plans[ref] || !hasDraft(ref, (section, d) => isForNow(section, d, askedAt[ref]))); };
+const isAsked = (ref: string) => {
+  const { needs, plans, askedAt, ask } = getState();
+  if (!needs.includes(ref)) return false;
+  if (plans[ref]) return true;
+  const here = ask.waits ? ask.at[ref] : undefined; // questions of the AskUserQuestion: each of them needs its answer
+  if (here && here.every((id) => pending().answers.some((a) => a.question === id))) return false;
+  return !hasDraft(ref, (section, d) => (!here || d.question === undefined) && isForNow(section, d, askedAt[ref]));
+};
 /** A value of `useValues` that shows at this very entry: nothing else there says that it is the user's own. */
 const isValueAt = (ref: string) => hasDraft(ref, (section, d) => d.start !== undefined && !!d.about && Object.keys(d.about)[0] === ref && isShown(section, d));
 function markOf(ref: string): Mark | null {
@@ -130,7 +140,10 @@ function markOf(ref: string): Mark | null {
 }
 /** What waits, without what the user has dealt with but not sent; and the items that the conductor sent again with other content, unless something in them waits. */
 function attention() {
-  const { needs, order } = getState(); const waiting = needs.filter(isAsked); const waits = new Set(waiting.map(itemOf));
+  const { needs, order, ask, plans, askedAt } = getState(); const all = needs.filter(isAsked); const waits = new Set(all.map(itemOf));
+  // An AskUserQuestion that is shown in several places is one thing to do: it counts at its first place.
+  const places = all.filter((ref) => ask.waits && ask.at[ref] && !plans[ref] && !askedAt[ref]).sort((a, b) => order.indexOf(itemOf(a)) - order.indexOf(itemOf(b)));
+  const waiting = all.filter((ref) => !places.slice(1).includes(ref));
   return { waiting, changed: order.filter((n) => now[n] && hashOf(now, n) !== hashOf(seen, n) && now[n].at !== seen?.[n]?.at && !waits.has(n)) };
 }
 

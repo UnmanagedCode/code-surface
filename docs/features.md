@@ -27,6 +27,16 @@ A surface is empty until the conductor puts something on it, and shows only that
 - Escape closes one thing for each press, the first of these that is open: a diagram under **Enlarge**, the session, pointing, the comment box (while the focus is in it or nowhere), an item's own dialog, which closes only once no comment box is open.
 - A scoring table wider than its card keeps each total beside its name, has buttons to scroll it, and names an empty score that is out of view; pressing that goes there.
 
+## The conductor's question
+
+When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place.
+
+- **Answer it there**: pick, or write your own words, or a note beside a pick, and send. It goes out as the answer to that question, as from cc's card in chat. A question left without an answer goes out as "no answer".
+- **One question in several places** has one draft, and closes in all of them together. The count at the top holds it once.
+- **It stays open as long as the conductor waits.** An answer on cc's card closes it on the surface, with what you said. So does any other message of yours, from the chat or the surface, without an answer: the page then says that the conductor no longer waits.
+- **A comment on it** goes out as words, not as an answer. Sent alone it closes the question.
+- **A pick made for an earlier question is never sent as the answer to a new one**, also when the words are the same: it is listed as "no longer asked".
+
 ## What waits and what changed
 
 | Mark | Means | Ends |
@@ -55,7 +65,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 - A pick in a closed tab or dialog goes out if its field is as it was. If the field changed, the page asks you to open the item and look at the field again.
 - A comment on a line of code that you have not sent goes along with its line when others are added or removed above it. If the line changed, went, has other lines on both sides, or cannot be told apart from another one, the comment stands at no line: it is in **N to send**, and goes out with the text of its line.
 - What you typed goes out, unless it is a value or an answer in an item that waits for its data. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
-- A question stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
+- A `choice` stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
 - An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
 - The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.
 - Where data is still to come, "Waiting for content." or "Waiting for a file to be written." stands in its place, and gives way to it. On a finished surface it reads "This was never filled in."

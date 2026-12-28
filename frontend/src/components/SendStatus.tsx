@@ -23,7 +23,7 @@ function Refusal({ r }: { r: Standing }) {
       {r.decision && <li className="flex items-baseline gap-1.5"><span className="min-w-0 truncate"><b className="font-semibold">{r.decision.label}</b>: {r.decision.says}</span>
         <button type="button" className="ml-auto flex-none cursor-pointer px-1 text-muted-foreground underline" aria-label={`Dismiss what was not sent: ${r.decision.label}`} onClick={() => dismiss(r.id)}>Dismiss</button></li>}
       {r.entries.map((e) => <li key={e.section + e.key} className="flex items-baseline gap-1.5">
-      <span className="min-w-0 truncate"><b className="font-semibold">{e.label}</b>: {e.says}</span>{e.held && <em className="flex-none text-muted-foreground">(no longer the same)</em>}
+      <span className="min-w-0 truncate"><b className="font-semibold">{e.label}</b>: {e.says}</span>{e.held && <em className="flex-none text-muted-foreground">({e.asked ? 'no longer asked, so not sent' : 'no longer the same'})</em>}
       {!finished && <button type="button" className="ml-auto flex-none cursor-pointer px-1 text-muted-foreground underline" aria-label={`Remove what was not sent: ${e.label}`} onClick={e.remove}>Remove</button>}</li>)}</ul>}
     {r.label && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setBusy(true); void retry(r.id).finally(() => setBusy(false)); }}>{r.label}</Button>}
     {!r.decision && !r.entries.length && <Dismiss onClick={() => dismiss(r.id)} />}

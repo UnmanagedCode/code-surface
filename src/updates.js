@@ -9,6 +9,7 @@ import { componentsIn, eachPart, formProblems, hash, NAMED, plansOf, strangersIn
 import { isRebound, kindsIn, nodeProblems, resolve, unfilled, wayOut } from './layout.js';
 import { refusal } from './refusals.js';
 import { usesOf } from './workshop/compile.js';
+import { startFrom } from './template.js';
 import { toBuild } from './workshop/index.js';
 
 export function createUpdates({ store, workshop, cacheDir, files, library }) {
@@ -23,10 +24,10 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   }
   /**
    * Draws whatever is not as it was. `next`: `{layout, context, sources, written}` as they are to be stored; `sent`: the items whose layout is new; `marked`: those that
-   * the conductor marked in this update; `touched`: the paths that were written, taken out or put in order; `change`: the components, project and template of an update; `found`: what is already known to be wrong with it.
+   * the conductor marked in this update; `touched`: the paths that were written, taken out or put in order; `change`: the components and project of an update; `brings`: the components of the template it starts from; `found`: what is already known to be wrong with it.
    * Resolves to `{problems, save}`; `save(patch)` stores it all, and is there only without problems.
    */
-  async function bring(s, next, { sent = new Set(), marked = new Set(), touched = [], change = {}, found = [] }) {
+  async function bring(s, next, { sent = new Set(), marked = new Set(), touched = [], change = {}, brings = {}, found = [] }) {
     const problems = []; const meta = store.meta(s); const before = store.made(s);
 
     // ── Components: those sent, and those taken from the library because an item or another component asks for them ──
@@ -40,10 +41,12 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
       else if (taken(name, others)) problems.push({ at: `${name}.tsx`, message: `The name is taken by the ${isBuiltIn(taken(name, others)) ? 'built-in kind' : 'component'} ${taken(name, others)}. Choose another.` });
       else { sources.set(name, source); components[name] = hash(source); }
     }
+    // All that a template holds comes, since data can name a kind that its layout does not.
+    for (const [name, source] of Object.entries(brings)) if (!components[name] && change.components?.[name] !== null) { sources.set(name, source); components[name] = hash(source); }
     const sourceOf = (name) => sources.get(name) ?? (components[name] ? store.componentSource(s, name, components[name]) : null);
     const fetchFor = (name) => {
       if (components[name] || isBuiltIn(name) || change.components?.[name] === null) return;
-      const found = library.component(name, change.project ?? meta.project, change.template ?? meta.template);
+      const found = library.component(name, change.project ?? meta.project);
       if (!found) return;
       // What it uses comes along; a component the surface has of that name stays.
       const take = (n) => { if (components[n] || !found[n]) return; sources.set(n, found[n]); components[n] = hash(found[n]); usesOf(found[n]).forEach((m) => { take(m); fetchFor(m); }); };
@@ -126,30 +129,35 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   }
 
   /**
-   * An update of the conductor. `change`: what the tool or a plan block says, in the fields of `update_surface`, and `templateOrder`.
-   * Resolves to `{plans, notes, broken}`: the addresses of the plans that it wrote, problems that did not stop it, and those of `prepare`.
+   * An update of the conductor. `change`: what the tool or a plan block says, in the fields of `update_surface`; `template`: the library entry that the call names,
+   * the bottom layer of the update.
+   * Resolves to `{plans, notes, broken, started}`: the addresses of the plans that it wrote, problems that did not stop it, those of `prepare`,
+   * and with a template `items` and `stands` of `startFrom`.
    */
-  async function apply(s, change) {
+  async function apply(s, change, template = null) {
     const problems = []; const notes = []; const meta = store.meta(s); const bad = (at, message) => { problems.push({ at, message }); };
     const at = Math.max(Date.now(), meta.at + 1); // no two updates of a surface have the same time
     const isLayout = change.layout === undefined || isObject(change.layout); const isMarks = change.needs_you === undefined || (isObject(change.needs_you) && Object.values(change.needs_you).every(isMark));
     if (!isLayout) bad('layout', '"layout" must be an object: item name → what stands there, or null to remove the item.');
-    const nodes = Object.entries((isLayout && change.layout) || {}); const sent = new Map(nodes.filter(([, v]) => v !== null));
+    const start = template && isLayout ? startFrom(template, change.layout ?? {}, meta.layout) : null;
+    problems.push(...(start?.problems ?? []));
+    const nodes = Object.entries(start?.nodes ?? ((isLayout && change.layout) || {})); const sent = new Map(nodes.filter(([, v]) => v !== null));
     for (const [name] of nodes) if (!NAME_RE.test(name)) bad(name, 'An item name is lower-case letters, digits and dashes.');
     for (const [name, v] of [...sent]) { const wrong = nodeProblems(name, v); if (wrong.length) { problems.push(...wrong); sent.delete(name); } }
+    const noItem = (n) => `There is no item "${n}"${start?.stands[n] ? `: "${start.stands[n]}" stands for the template's. Name that.` : '.'}`;
     const isNamed = (n) => Object.hasOwn(layout, n) || nodes.some(([name, v]) => name === n && v !== null);
     const layout = Object.fromEntries(Object.entries(meta.layout).filter(([name]) => !nodes.some(([n, v]) => n === name && v === null)));
     for (const [name, node] of sent) { const old = store.record(s, name); layout[name] = { ...layout[name], node, at, boundAt: old && !isRebound(old.node, node) ? old.boundAt : at }; }
     if (!isMarks) bad('needs_you', '"needs_you" must be an object: item name → true, false or a list of ids in the item.');
     const marks = Object.entries((isMarks && change.needs_you) || {});
     for (const [name, mark] of marks) {
-      if (!Object.hasOwn(layout, name)) { if (!isNamed(name)) bad('needs_you', `There is no item "${name}".`); continue; }
+      if (!Object.hasOwn(layout, name)) { if (!isNamed(name)) bad('needs_you', noItem(name)); continue; }
       const { needs_you: _, askedAt: __, ...rest } = layout[name];
       layout[name] = mark === false || mark.length === 0 ? rest : { ...rest, needs_you: mark, askedAt: at };
     }
     const late = []; const badOrder = (message) => { late.push({ at: 'order', message }); };
     if (change.order !== undefined && !(Array.isArray(change.order) && change.order.every((n) => typeof n === 'string'))) badOrder('"order" must be a list of item names.');
-    else for (const n of change.order ?? []) if (!isNamed(n)) badOrder(`There is no item "${n}".`);
+    else for (const n of change.order ?? []) if (!isNamed(n)) badOrder(noItem(n));
 
     // ── The context, with the files that are named now ──
     const contents = new Map();
@@ -166,18 +174,19 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
 
     const next = { layout, context, sources, written: stamp(meta.written, touched, at) };
     const paths = touched.filter((x) => x.as === x.path && !x.path.endsWith('/') && (contextAt(context, x.path.split('/')) !== undefined || sources[x.path])).map((x) => x.path);
-    const { problems: refusals, save } = await bring(s, next, { sent, marked: new Set(marks.map(([n]) => n)), touched: touched.map((x) => x.path.replace(/\/$/, '')), change, found: problems });
+    const { problems: refusals, save } = await bring(s, next, { sent, marked: new Set(marks.map(([n]) => n)), touched: touched.map((x) => x.path.replace(/\/$/, '')), change, brings: template?.components, found: problems });
     if (refusals.length || late.length) throw refused([...refusals, ...late]);
-    // In the order sent: after the items that are there, and after the template's, which keep their places until they come.
+    // In the order sent, after the items that are there.
     const has = (n) => Object.hasOwn(layout, n); const old = store.read(s).order.filter(has);
-    const first = change.order ?? change.templateOrder ?? meta.order.filter((n) => !nodes.some(([name, v]) => name === n && v === null));
+    const first = change.order ?? meta.order.filter((n) => !nodes.some(([name, v]) => name === n && v === null));
     const patch = { at, order: [...new Set([...first, ...old, ...sent.keys()])] };
-    for (const k of ['title', 'template', 'project']) if (change[k] !== undefined) patch[k] = change[k];
+    for (const k of ['title', 'project']) if (change[k] !== undefined) patch[k] = change[k];
+    if (template) patch.template = template.name;
     save(patch);
     const made = [...store.made(s).values()];
     for (const p of paths) if (!made.some((r) => r.shows(p))) notes.push({ at: p, message: 'Nothing on the surface shows this.' });
     const times = store.times(s); const { items } = store.read(s);
-    return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s) };
+    return { plans: Object.entries(items).flatMap(([n, item]) => plansOf(n, item)).filter((ref) => keyAt(times, ref) === at), notes, broken: await prepare(s), ...(start ? { started: { items: start.items, stands: start.stands } } : {}) };
   }
 
   /**

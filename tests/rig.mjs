@@ -32,8 +32,12 @@ export async function startCc() {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others]));
     if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
-    // cc pages: the latest 200 events, or `limit` of them, 500 at most.
-    if (req.url.startsWith(`/api/instances/${row.id}/events`)) return res.end(JSON.stringify({ events: cc.events.slice(-Math.min(Number(new URL(req.url, 'http://x').searchParams.get('limit')) || 200, 500)), hasMore: false, nextBefore: 0 }));
+    // cc pages: the latest 200 events, or `limit` of them, 500 at most; with `before`, those older than that.
+    if (req.url.startsWith(`/api/instances/${row.id}/events`)) {
+      const q = new URL(req.url, 'http://x').searchParams; const older = q.has('before') ? cc.events.filter((e) => e._seq < Number(q.get('before'))) : cc.events;
+      const events = older.slice(-Math.min(Number(q.get('limit')) || 200, 500));
+      return res.end(JSON.stringify({ events, hasMore: events.length < older.length, nextBefore: events[0]?._seq ?? 0 }));
+    }
     if (cc.others.some((o) => req.url.startsWith(`/api/instances/${o.id}/events`))) return res.end(JSON.stringify({ events: [], hasMore: false, nextBefore: 0 }));
     if (req.method === 'POST' && req.url === '/mcp/tools/send_prompt') {
       const { sessionId, text, plugin } = await json(req);

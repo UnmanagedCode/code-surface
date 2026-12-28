@@ -1,29 +1,23 @@
 {
   "description": "Shape an idea: someone has a rough idea and wants to work it out before anything is built.",
-  "title": "Shape an idea",
-  "order": [
-    "top",
-    "now",
-    "for-whom",
-    "idea",
-    "bar"
-  ],
   "layout": {
     "top": {
       "kind": "top-strip"
     },
+    "question": {
+      "kind": "ask",
+      "bind": "$ask"
+    },
     "now": {
       "kind": "text",
       "title": "Where we are now",
-      "bind": "now"
-    },
-    "for-whom": {
-      "kind": "choice",
-      "bind": "for-whom"
+      "bind": {
+        "text": "now"
+      }
     },
     "idea": {
       "kind": "idea",
-      "title": "Weekly digest",
+      "title": "The idea",
       "bind": "idea",
       "parts": [
         {
@@ -40,25 +34,7 @@
     }
   },
   "context": {
-    "now": {
-      "text": "A weekly digest instead of daily mails. One thing to decide this round: who it is for."
-    },
-    "for-whom": {
-      "prompt": "Who is the digest for?",
-      "options": [
-        {
-          "id": "skippers",
-          "label": "People who skip the daily feed",
-          "description": "They miss changes today.",
-          "recommended": true
-        },
-        {
-          "id": "everyone",
-          "label": "Everyone",
-          "description": "Replaces the daily mails."
-        }
-      ]
-    },
+    "now": "A weekly digest instead of daily mails. One thing to decide this round: who it is for.",
     "idea": {
       "pitch": "One mail on Friday with what changed.",
       "sections": [
@@ -78,7 +54,7 @@
           "id": "for-whom",
           "title": "Who it is for",
           "status": "open",
-          "text": "The question above."
+          "text": "Not decided yet."
         }
       ]
     }

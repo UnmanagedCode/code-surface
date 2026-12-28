@@ -17,7 +17,7 @@ export type ItemState = {
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
 };
 export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; /** On this surface. */ decided: boolean; problem: string | null };
-export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
+export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; /** The words that a template's layout itself has. */ fixed?: string[]; /** A template's layout has a place for the conductor's question. */ asks?: boolean; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
 /** A question of the conductor's AskUserQuestion, as `$ask` holds it. */
 export type AskQuestion = { id: string; header?: string; question: string; multiSelect: boolean; options: { id: string; label: string; description?: string; preview?: string }[] };
 /** The latest AskUserQuestion. `waits`: cc waits on it; `said`: question id → the chosen option ids and own words of its answer; `at`: address that shows it → the question ids there. */

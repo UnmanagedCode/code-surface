@@ -1,9 +1,6 @@
-Layout: where we are now, the questions of this round, then the whole picture with every section marked `settled`, `open` or `assumption`.
-
 - Ask first what the idea is for, and for whom.
-- Start with the whole picture and mark what is open.
-- Ask at most three decisions per round, each a `choice` with a recommendation.
-- Answer the user's questions first, at the top.
-- Move every decision into the picture and remove its question.
+- Start with the whole picture in `idea`. The `status` of a section is `settled`, `open` or `assumption`.
+- `now` answers the user's questions first, then says where things stand.
+- Ask the decisions of a round, at most three, in one AskUserQuestion, each with a recommended option. Move each into `idea` once it is answered.
 - When nothing important is open, present a plan.
-- Finished when the user has approved the plan, or dropped the idea.
+- Done when the user has approved the plan, or dropped the idea.

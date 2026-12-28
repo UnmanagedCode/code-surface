@@ -189,3 +189,65 @@ for (const [where, shown] of [['shows it', true], ['does not show it', false]]) 
   const id = r.cc.ask([STORE]); await open(r, id); await settle();
   assert.equal(!r.view().sent, shown);
 });
+
+// Rule: a surface shows only what was asked since its session had it, and what is open.
+const QUIZ = (word) => [{ question: `${word}?`, options: [{ label: 'Yes' }] }];
+const another = (r, args = {}) => r.tool('update_surface', { surface: 'next', title: 'Next', layout: { ask: { kind: 'own', bind: '$ask' } }, ...OWN, ...args });
+const shown = (r, s) => r.app.store.meta(s).context.$ask.questions.map((q) => q.question);
+const follow = async (r, s) => { await r.post('open', { surface: s }); await until(`${s} to be followed`, () => r.app.surfaces.tracked.get(s)?.live); await settle(); };
+
+test('a new surface of the session shows no question from before it, also after a restart, and shows the next one', async (t) => {
+  const { r } = await asked(t, QUIZ('Old'));
+  r.cc.echo('Answer to "Old?": "Yes"'); await closed(r);
+  await r.put(undefined, { finished: true });
+  await another(r); await follow(r, 'next');
+  assert.deepEqual(shown(r, 'next'), []);
+  await r.stop(); await r.boot(); await follow(r, 'next');
+  assert.deepEqual(shown(r, 'next'), []);
+  r.cc.echo('go'); r.cc.ask(QUIZ('New'));
+  await until('the new question', () => shown(r, 'next')[0] === 'New?');
+});
+
+test('a question that waits when a surface is made is shown there, and takes its answer', async (t) => {
+  const { r, id } = await asked(t, QUIZ('Open'));
+  await r.put(undefined, { finished: true });
+  await another(r); await follow(r, 'next');
+  await until('it', () => shown(r, 'next')[0] === 'Open?');
+  assert.deepEqual([r.app.store.meta('next').context.$ask.id, r.app.store.meta('next').context.$answer.waits], [id, true]);
+});
+
+test('a surface that is opened again keeps its own question, not one that was asked and answered meanwhile', async (t) => {
+  const { r } = await asked(t, QUIZ('Own'));
+  r.cc.echo('Answer to "Own?": "Yes"'); await closed(r);
+  await r.post('finish');
+  r.cc.echo('go'); r.cc.ask(QUIZ('Other')); r.cc.echo('Answer to "Other?": "Yes"');
+  await r.post('reopen'); await settle();
+  assert.deepEqual(shown(r, 'demo'), ['Own?']);
+  assert.equal(said(r).length, 1);
+});
+
+test('a surface that another session continues shows none of that session\'s earlier questions', async (t) => {
+  const { r } = await asked(t, QUIZ('First'));
+  r.cc.echo('Answer to "First?": "Yes"'); await closed(r);
+  r.cc.row.sessionId = 'sess2'; r.cc.set({});
+  assert.equal((await r.tool('update_surface', { surface: 'demo', no_change: true }, { sessionId: 'sess2' })).error, undefined);
+  await settle();
+  assert.deepEqual(shown(r, 'demo'), []);
+});
+
+const work = (r, calls, words) => {
+  for (let i = 0; i < calls; i++) { r.cc.emit({ kind: 'tool_use', toolUseId: `w${i}`, name: 'Bash' }); r.cc.emit({ kind: 'tool_result', toolUseId: `w${i}` }); for (let n = 0; n < words; n++) r.cc.say('working'); }
+};
+
+test('a question from before the surface stays away after a resume, whose latest events reach further back; one that waits is shown', async (t) => {
+  for (const waits of [false, true]) {
+    const r = await rig(t, { open: false }); r.cc.ring = 500; await r.put(undefined, { finished: true });
+    r.cc.ask([{ question: 'Old?', options: [{ label: 'Yes' }] }]); if (!waits) r.cc.echo('Answer to "Old?": "Yes"');
+    work(r, 120, 5); r.cc.end(); if (waits) r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' });
+    await r.tool('update_surface', { surface: 'next', title: 'Next', layout: { q: { kind: 'ask', bind: '$ask' } } });
+    const questions = () => r.app.store.meta('next').context.$ask.questions.map((x) => x.question);
+    await r.post('open', { surface: 'next' }); await until('it to be followed', () => r.app.surfaces.tracked.get('next')?.live); await settle();
+    await r.cc.resume('before'); await settle(); if (waits) r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); await settle();
+    assert.deepEqual(questions(), waits ? ['Old?'] : []);
+  }
+});

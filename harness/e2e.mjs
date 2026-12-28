@@ -334,12 +334,13 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   const before = [['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]], ['user', 'START']];
   const turns = [slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.']), slow('My answer', ['Good.']), turn('✅', ['Back.']), slow(MARKER, ['Sorry.'])];
   const quiet = { 'I approve the plan': QUIET, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET };
-  const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
-    question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
+  // Each session gets ids of its own, as cc's are: a plan that one surface has had goes to no other.
+  const cases = { plan: { lines: (how) => [...before, ...use(`tu_p_${how}`, 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
+    question: { lines: (how) => [...before, ...use(`tu_q_${how}`, 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
   const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
   const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
   for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
-    const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines, turns), does: quiet });
+    const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines(how), turns), does: quiet });
     let f = await open(name); if (what === 'question') await update(sid, sent({ question: ASKS }));
     await until(`the ${what} to be open`, () => c.button(f).isEnabled());
     if (how === 'restarted') await cc.restart();
@@ -358,6 +359,29 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
     assert.ok(!inbox(from).some((x) => x.startsWith(MARKER)), 'no reminder'); console.log('   seen:', name, '→', inbox(from).at(-1));
     await idle(sid);
   }
+});
+
+step('a question answered before the surface was made stays away when a resume brings it back among the latest events', async () => {
+  const asks = turn('START', [{ ask: ASK }]);
+  const works = turn('Answer to', Array.from({ length: 120 }, () => ({ call: QUIET })));
+  const sid = await session(null, [asks, works]);
+  await chat(sid, 'START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the work', async () => (await rowOf(sid)).status === 'idle' && inbox().includes('Answer to "Which store?": "SQLite"'), 60000);
+  const latest = async () => (await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events?limit=500`)).events;
+  assert.ok(!(await latest()).some((e) => e.kind === 'user_question'), 'the question is further back than the latest events');
+  await update(sid, { surface: 'late-demo', title: 'Late', layout: { ...bars, question: ASKS } });
+  const f = await open('late-demo'); const q = f.locator('.item[data-ref=question]'); await q.waitFor({ state: 'attached' });
+  assert.equal(await q.innerText(), '');
+  const saved = (prompt, played) => [['user', prompt], ...played.emit.filter((e) => e.type === 'assistant' || e.type === 'user').map((e) => [e.type, e.message.content, e.message.id])];
+  const cli = cc.backingId(sid);
+  await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
+  await f.getByText('The conductor session of this surface is not running').waitFor();
+  cc.transcript(cli, [...saved('START', asks), ...saved('Answer to "Which store?": "SQLite"', works)]);
+  await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
+  await until('the session to be back', async () => (await rowOf(sid))?.status === 'idle', 30000);
+  assert.ok((await latest()).some((e) => e.kind === 'user_question'), 'the replay reaches back to it');
+  await until('the page to follow', async () => !(await f.getByText('The conductor session of this surface is not running').count())); await sleep(1500);
+  assert.equal(await q.innerText(), ''); await shot('question-after-resume');
 });
 
 step('a worker that calls a tool is refused, and the surface does not change', async () => {
@@ -496,6 +520,59 @@ step('a component is offered, saved by the user, and used on a surface of anothe
   assert.match(JSON.stringify(await update(sid, QUIET)), /user saved the component Gauge/);
   await session('reuse-demo', [], { first: { template: 'shape-an-idea', ...sent({ g: { kind: 'gauge', data: { value: 3, rows: [] } } }) } });
   await (await open('reuse-demo')).getByText('saved 3 for sure').waitFor();
+});
+
+step('a template is offered from a filled surface, saved by the user, and put up by another session in one call, which waits and is filled', async () => {
+  const sid = await session('tpl-source', [], { first: sent({ what: { kind: 'text', title: 'What is being decided', data: { text: 'Where this job keeps its data.' } }, offers: { kind: 'save-offer' } }) });
+  const f = await open('tpl-source');
+  await cc.tool(sid, 'propose_save', { type: 'template', name: 'decide', description: 'Decide one thing', guide: 'Ask what is to be decided.', context: { what: { text: 'A made-up decision.' } } });
+  await f.getByText('A template for all projects').waitFor(); await f.getByText('A made-up decision.').waitFor(); await f.getByText(/The same for every job/).waitFor(); await shot('proposal-template');
+  await f.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the library', () => fs.existsSync(path.join(cc.dataDir, 'library/all/templates/decide/1/entry.json')));
+  const other = await session('tpl-reuse', [], { bare: true, first: { template: 'decide' } });
+  const g = await open('tpl-reuse'); await g.getByText('Waiting for content.').waitFor(); await g.getByText('What is being decided').waitFor(); await shot('template-waiting');
+  await update(other, { set: { what: { text: 'This job decides where to keep its data.' } } });
+  await g.getByText('This job decides where to keep its data.').waitFor(); assert.equal(await g.getByText('Waiting for content.').count(), 0); await shot('template-filled');
+});
+
+step('review-a-plan is put up by its name, and a plan whose block has only set is approved on the surface', async () => {
+  await session('review-demo', [turn('START', [{ plan: block({ set: { plan: planItem('Add the schema').data } }) }]), slow('I approve the plan', ['Started.'])], { mode: 'plan', bare: true, first: { template: 'review-a-plan' }, does: { 'I approve the plan': QUIET } });
+  const f = await open('review-demo'); await f.getByText('Waiting for content.').first().waitFor();
+  await f.say('START'); await f.getByText('Add the schema').first().waitFor();
+  const from = mark(); await f.getByRole('button', { name: 'Approve', exact: true }).click(); await f.getByText('You approved this plan').waitFor();
+  await until('the approval to reach the CLI', () => inbox(from).length > 1);
+  assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
+});
+
+step('a change of the plan that waits is answered with what it did to Approve, and the page shows it off', async () => {
+  const sid = await session('changed-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }])], { mode: 'plan' });
+  await chat(sid, 'START'); await until('the plan to be pending', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
+  const { problems } = await update(sid, { set: { 'plan/items/one/title': 'Do it otherwise' } }); // no page was opened: the call applies the block first
+  assert.deepEqual(problems, ["plan: This changed the plan that waits for the user's approval, so Approve is now off. Call ExitPlanMode again, with a ```surface block in the plan: a `set` of only what changed is enough."]);
+  const f = await open('changed-demo'); await f.getByText('Do it otherwise').first().waitFor(); await f.getByText(/no longer the plan that the conductor submitted/).waitFor();
+  assert.ok(await f.getByRole('button', { name: 'Approve', exact: true }).isDisabled()); await shot('plan-changed');
+});
+
+step('a plan that was approved in chat while no page was opened is there for a later set, far back in the session', async () => {
+  const work = Array.from({ length: 600 }, (_, i) => `working ${i}`);
+  const sid = await session('unopened-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }]), turn('I approve the plan', work)], { mode: 'plan' });
+  await chat(sid, 'START'); await until('the plan to be pending', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
+  await chat(sid, 'I approve the plan.'); await until('the work', async () => (await rowOf(sid)).status === 'idle' && inbox().includes('I approve the plan.'), 60000);
+  const latest = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events?limit=500`);
+  assert.ok(latest.hasMore && !latest.events.some((e) => e.kind === 'plan_request'), 'the plan is further back than cc hands out at once');
+  assert.deepEqual((await update(sid, { set: { 'plan/items/two/title': 'Reader switched' } })).problems, []);
+  const f = await open('unopened-demo'); await f.getByText('Reader switched').first().waitFor(); await f.getByText('Do it').first().waitFor(); await shot('plan-unopened');
+});
+
+step('compare-options is put up by its name, and its AskUserQuestion is answered there', async () => {
+  const sid = await session('compare-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { bare: true, first: { template: 'compare-options' }, does: { 'Answer to': QUIET, START: QUIET } });
+  const f = await open('compare-demo'); await f.getByText('Waiting for content.').first().waitFor();
+  assert.equal(await f.locator('.item[data-ref=question]').innerText(), '');
+  await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  const q = f.locator('.item[data-ref=question]'); await q.getByRole('radio', { name: 'SQLite' }).click(); await shot('template-asked');
+  const from = mark(); await q.getByRole('button', { name: 'Send answer', exact: true }).click();
+  await f.getByText('You answered.', { exact: true }).waitFor(); await until('the answer', () => inbox(from).length);
+  assert.deepEqual(inbox(from), ['Answer to "Which store?": "SQLite"']);
 });
 
 step('a file on another System is shown with its source, and said to be unreachable when it is', async () => {

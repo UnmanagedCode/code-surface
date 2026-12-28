@@ -1,14 +1,5 @@
 {
   "description": "Review a plan: a plan needs the user's decision, and comments on its steps.",
-  "title": "Review a plan",
-  "order": [
-    "top",
-    "changed",
-    "plan",
-    "flow",
-    "risks",
-    "bar"
-  ],
   "layout": {
     "top": {
       "kind": "top-strip"
@@ -16,12 +7,18 @@
     "changed": {
       "kind": "text",
       "title": "What changed",
-      "bind": "changed"
+      "bind": {
+        "text": "changed"
+      }
     },
     "plan": {
       "kind": "plan",
-      "title": "Move to SQLite",
+      "title": "The plan",
       "bind": "plan"
+    },
+    "question": {
+      "kind": "ask",
+      "bind": "$ask"
     },
     "flow": {
       "kind": "diagram",
@@ -42,7 +39,7 @@
             "label": "Risk"
           },
           {
-            "id": "days",
+            "id": "days_to_undo",
             "label": "Days to undo"
           }
         ]
@@ -53,9 +50,7 @@
     }
   },
   "context": {
-    "changed": {
-      "text": "First version."
-    },
+    "changed": "First version.",
     "plan": {
       "summary": "Two steps, no downtime.",
       "items": [
@@ -81,7 +76,7 @@
       {
         "id": "loss",
         "name": "Data loss",
-        "days": 1
+        "days_to_undo": 1
       }
     ]
   }

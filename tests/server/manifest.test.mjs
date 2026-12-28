@@ -30,7 +30,7 @@ test('identity, and input schemas in the flat form that cc accepts', () => {
 test('every tool has a handler and the other way round, and answers in its schema', async (t) => {
   const r = await rig(t, { items: { q: choice(), a: text('a') } });
   assert.deepEqual(Object.keys(r.app.tools).sort(), tools.map((x) => x.name).sort());
-  const call = { update_surface: { no_change: true }, read_surface: { context: ['a'] }, search_library: {}, propose_save: { type: 'template', name: 'x', description: 'x', guide: 'x', layout: { a: { kind: 'text', bind: 'a' } }, context: { a: { text: 'a' } } } };
+  const call = { update_surface: { no_change: true }, read_surface: { context: ['a'] }, search_library: {}, propose_save: { type: 'template', name: 'x', description: 'x', guide: 'x', layout: { q: null }, context: { a: { text: 'a' } } } };
   for (const x of tools) assert.deepEqual(validate(x.outputSchema, await r.tool(x.name, call[x.name])), [], x.name);
   assert.deepEqual(validate(tools.find((x) => x.name === 'read_surface').outputSchema, await r.tool('read_surface')), []);
 });

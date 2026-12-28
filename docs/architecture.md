@@ -30,6 +30,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/files.js` | Files that fill a piece of the context, local and on other Systems |
 | `src/follower.js` | Following those files while a surface is in use: when changed content is shown, and when the conductor hears of it |
 | `src/library.js` | Lookup, proposals, saving |
+| `src/template.js` | What a template says under an update, the form of its example, and what saving a layout as one takes |
 | `src/store.js`, `src/items.js` | Storage; what can be read from an item, its content keys and times |
 | `src/background.js` | Work that nobody waits for: its errors go to the log |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
@@ -39,7 +40,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
-| `library/templates/<name>/` | Built-in templates: `template.json` (description, layout, context, order) and `guide.md` |
+| `library/templates/<name>/` | Built-in [templates](#templates): `template.json` (description, layout, context) and `guide.md` |
 
 `npm run build` makes two builds: `frontend/dist` for the browser and `frontend/dist-node` for the workshop. `scripts/after-build.mjs` adds the shipped stylesheet, the list of its classes, and `about.json` with a build id and each kind's description and example. The id names the cache directory and makes open pages reload after an update.
 
@@ -91,7 +92,7 @@ A surface has a layout, which component stands where and what it is bound to, an
 - Items are keyed by name and drawn again only when they change, so scroll, focus and typed text stay. A new version of a component replaces the old one at once, and `useDraft` and `useKept` values survive it. The page takes a new state only once the components in it are loaded (`onState`, `pages/Surface.tsx`), so nothing on screen gives way to "Loading".
 - One active surface per session. Another session can take a surface over only when its own has ended or the surface is finished. Workers are refused.
 - Data with a field that the component does not list in the `fields` it exports is refused, with the names it could have had. This holds for an agent's component too; one without `fields` takes any. An export of that name in another form than `Fields` (`runtime/fields.ts`) is refused itself, on the component (`badFields`). Where a file fills the whole data of an item or part, such a field is ignored, since its writer sees no refusal.
-- Items stand in the order they were sent, after those already there; with a template, after the template's. `order` overrides it.
+- Items stand in the order they were sent, after those already there. `order` overrides it.
 
 ### Input counts for what was on screen
 Three questions, each with a rule of its own (`state/entries.ts` on the page, `src/submit.js` on the server):
@@ -128,7 +129,14 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 
 ### Plans and answers
 - A plan can be approved only while cc reports it as pending and the item has the content that came in that plan's own block. cc checks neither, so the server reads cc afresh right before sending. If the send fails, it restores plan mode.
-- A block is applied when its plan arrives, or later while cc still waits on that plan.
+- A block is applied once. For a surface that is followed, `applyPlan` (`src/surfaces.js`) does it when the plan arrives, or later while cc still waits on that plan.
+- **What no event brought is applied first** (`catchUp`): by the conductor's next `update_surface`, `read_surface` or `propose_save`, and before a plan that an event brings. Each plan after what the surface has seen, in order, decided or not.
+- **What a surface has seen** is `seen` in `state.json`: ids of cc's latest events (`markOf`), which hold when cc numbers them anew. Reading goes back from the latest events as far as one of them. Where none is there (a rewind past all of them, a renewal) or nothing was noted (reopened while the session was not running), only a plan that cc waits on is applied.
+- A surface that gets a session, or is opened again, notes where the session stands (`look`): before what cc waits on, so that a waiting plan is not yet seen. A plan that cc waits on goes on a surface that a call creates or takes over (`begin`), on top of the call.
+- Every read is of cc's latest events (`back`). While cc waits on a plan that they do not hold, it goes on until it does.
+- **A plan is one surface's** (`isDone`): what one has had (`applied`, `had` in `state.json`), no other applies.
+- Every read of cc that a call makes comes before its first write.
+- `update_surface` compares what can be approved before and after its change, and says what is [no longer](protocol.md#tools).
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
 - An answer to cc's AskUserQuestion carries the question id it was made on, and goes out in cc's own format only while cc waits on that very ask ([below](#the-question), [what is checked](protocol.md#submit)). A pick on a `choice` always goes out in plain words that name its question, however cc's own questions are worded.
 - After cc confirms such an answer the question is closed at once (`closeAsk`); after `UNSURE` the echo tells.
@@ -150,7 +158,10 @@ An ask is open exactly while cc waits on it:
 | Session not running | not waiting, until it is resumed |
 | Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
 | Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
-| Another session takes the surface over | both empty |
+| A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
+| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
+
+**A surface shows a question only if cc waits on it, or it came after the surface got its session**; the one it holds is followed on. `since` in `state.json` is that point, set when a surface gets a session and when one is opened again: ids of the latest events up to it, which a replay keeps, though it numbers them anew and holds fewer a turn. A question that is such an event, or comes before one, is passed by (`passed`). Where the events that cc hands out hold none of them, every question in them counts as asked since.
 
 Two orders that need a rule:
 
@@ -198,6 +209,16 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.
 - Nothing is sent once a new turn has started, after finishing, or before the first open.
 - A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the surface instead.
+
+## Templates
+
+Their form: [protocol.md](protocol.md#template).
+
+- **The bottom layer of an update**: `startFrom` puts the call's `layout` on the template's, and `apply` (`src/updates.js`) goes on as with any layout. So all or nothing, order, times, waiting and unsent input need no rule of their own. A template never changes or removes an item, so what the user entered there stays.
+- **Copies only**: a surface gets the layout and the components, and keeps the name for a conductor that needs the guide again. A change of the library entry changes no surface.
+- **The example never enters a surface.** It gives `no_data` the forms, and draws the offer to save.
+- **Saving** (`toSave`, `exampleProblems`) takes the layout from the surface and the data from the call, so no data and no file path of a surface is saved. Every item is drawn once with the example, but not one that waits for something under `$ask` or `$answer`, which hold `NO_ASK` then.
+- **The offer shows** the drawn example (without an item of kind `ask`, which would be an empty slot), the words that the layout itself has (`fixedTexts`), the components it brings and the guide.
 
 ## Components
 
@@ -294,7 +315,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                                     written: path → when the conductor wrote it
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the plans applied, the latest events seen, where the session stood when the surface got it, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
@@ -316,13 +337,22 @@ Questions and turns:
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
-- A plan that was presented and decided while the plugin was down is never shown.
+- A plan that was presented and decided while the plugin was down is shown only from the conductor's next call on.
+- After a rewind far back or a context renewal, a plan that was submitted and then approved or sent back while nobody had the page open can be missing from the surface: its steps stand as before, and nothing says so. This happens when cc no longer has any of the last 200 events that the surface has seen. The call that finds this reads all that cc has, which can take a while.
+- After a surface is reopened while its session is not running, a plan submitted and decided before the conductor's next call can be missing in the same way. A later plan that changes only one step then stands beside outdated ones.
+- The read for a missed plan grows with what the session did since the surface last saw its events.
+- A plan of a followed surface whose events cannot be read is applied by the conductor's next call, not before.
 - cc has no "send only if idle" or "approve only if pending", so a turn that starts between the last check and the send can still receive a reminder or an approval.
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
 
 Input and components:
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
+- The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
+- A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
+- A rewind far back, to before the last 200 events that the session had when the surface got it, can show an old question there again.
+- Naming a template again brings back the items of it that were taken out.
+- A surface that has a component of a name that a template brings keeps its own.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.
 - A component that draws itself without end is stopped only by the limit of the whole job.
 - A very busy machine can get a component refused for taking too long; sending it again helps.

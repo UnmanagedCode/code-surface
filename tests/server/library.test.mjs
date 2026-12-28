@@ -102,7 +102,30 @@ test('an offer is refused when its example does not draw, or something it needs 
   assert.match(await why({ type: 'component', name: 'Gauge', description: ' ' }), /what it is for/);
   assert.match(await why({ type: 'template', name: 'x', ...example({ a: text('a') }) }), /needs a guide/);
   assert.match(await why({ type: 'template', name: 'x', guide: 'g', ...example({ a: { kind: 'nonsense' } }) }), /"nonsense"/);
-  assert.match(await why({ type: 'template', name: 'x', guide: 'g', ...example({ a: text('a') }), order: ['b'] }), /no item "b" in the layout/);
+  assert.deepEqual([r.view().proposals, files(r)], [[], []]);
+});
+
+test('a template saved from a surface has its layout in order, without the offer and with the call\'s changes on top, and none of its data or files', async (t) => {
+  const r = await rig(t);
+  const rows = r.file('secret-rows.json', [{ id: 'a', n: 'SECRET row' }]);
+  await r.put({ top: { kind: 'top-strip' }, offers: { kind: 'save-offer' }, what: { kind: 'text', title: 'About SECRET', data: { text: 'SECRET words' } }, gone: text('SECRET gone'), rows: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows } } });
+  const v = await r.tool('propose_save', { type: 'template', name: 'listed', description: 'A list', guide: 'Ask.', layout: { gone: null, what: { kind: 'text', title: 'What', bind: 'what' }, extra: { kind: 'text', bind: 'extra' } },
+    context: { what: { text: 'made up' }, rows: { columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'z', n: 'made up row' }] }, extra: { text: 'more' } } });
+  assert.ok(v.proposal, v.error);
+  await save(r, r.view().proposals[0]);
+  const entry = fs.readFileSync(path.join(r.data, 'library/all/templates/listed/1/entry.json'), 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(entry).layout), ['top', 'what', 'rows', 'extra']);
+  for (const s of ['SECRET', rows.file.path]) assert.ok(!entry.includes(s), s);
+});
+
+// Rule: a template is saved only with an example that has all that the layout shows, shows all of it, and draws.
+test('an example of a template that lacks something, has something over or does not draw is refused', async (t) => {
+  const r = await rig(t, { items: { a: text('the job') } });
+  const why = async (a) => (await r.tool('propose_save', { type: 'template', name: 'x', description: 'x', guide: 'g', ...a })).error;
+  assert.match(await why({}), /a: The example has nothing at "a"\. Give "context" some: what this surface holds is not saved\./);
+  assert.match(await why({ context: { a: { text: 'x' }, zz: 'x' } }), /zz: Nothing in the layout shows this\./);
+  assert.match(await why({ context: { a: { text: 5 } } }), /"text" must be/);
+  assert.match(await why({ layout: { a: null } }), /there is no item to save/);
   assert.deepEqual([r.view().proposals, files(r)], [[], []]);
 });
 
@@ -117,18 +140,13 @@ test('searching finds templates and kinds by what they are for, and in full by n
   assert.equal((await r.tool('search_library', { name: 'nope' })).code, 'INVALID');
 });
 
-test('following a template records its name and order, puts none of its example on the page, and brings its components', async (t) => {
+test('a surface keeps the name of the template that it was started from, and an unknown name is refused', async (t) => {
   const r = await rig(t);
-  await r.put(undefined, { components: { Gauge: GAUGE() } });
-  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask what to measure.', order: ['top', 'g'], ...example({ g: { kind: 'gauge', data: { value: 1 } }, top: text('What') }) });
-  await save(r, r.view().proposals[0]);
-  await elsewhere(r, { template: 'measure', ...sent({ g: { kind: 'gauge', data: { value: 9 } }, top: text('Heat'), z: choice() }) });
-  const meta = r.app.store.meta('other-2');
-  assert.deepEqual([meta.template, r.app.store.read('other-2').order], ['measure', ['top', 'g', 'z']]);
-  const v = await elsewhere(r, { template: 'shape-an-idea' }, 3);
-  assert.deepEqual([v.problems, r.app.store.read('other-3').order], [[], []]);
-  assert.equal((await elsewhere(r, { template: 'nope' }, 4)).code, 'INVALID');
-  await settle();
+  await elsewhere(r, { template: 'shape-an-idea' });
+  assert.equal((await r.tool('read_surface', {}, { sessionId: 'sess2' })).template, 'shape-an-idea');
+  const v = await elsewhere(r, { template: 'nope' }, 3);
+  assert.deepEqual([v.code, v.error], ['INVALID', 'There is no template "nope". search_library lists those there are.']);
+  assert.equal(r.app.store.exists('other-3'), false);
 });
 
 // Rule: what a component can import is found in the library, with its source: one entry per file of `@surface/ui`, and the kit.
@@ -157,9 +175,10 @@ test('the source of message-bar and top-strip is shown and imports only what a c
   }
   for (const name of ['text', 'save-offer', 'choice']) assert.equal((await find(name)).source, '', name);
   for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) {
-    const { order, layout } = JSON.parse((await find(name)).format);
-    assert.deepEqual([layout[order[0]], layout[order.at(-1)]], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
+    const nodes = (await find(name)).source.split('\n').map((l) => JSON.parse(l.slice(l.indexOf(': ') + 2)));
+    assert.deepEqual([nodes[0], nodes.at(-1)], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
   }
+  assert.match((await r.tool('search_library', { name: 'compare-options' }, { format: 'text' })).text, /^template compare-options \(built-in\): .*\nIts layout:\ntop: \{"kind":"top-strip"\}\n[^]*\nTo "set":\n[^]*\noptions = [^\n]*\n\n- Ask first/);
   for (const name of ['send', 'useQueue', 'usePoint', 'openSession', 'finish', 'useSurface', 'Card', 'SendStatus']) assert.ok((await r.tool('search_library', { name })).matches.some((m) => m.name === 'kit'), name);
 });
 

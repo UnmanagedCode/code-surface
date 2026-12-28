@@ -75,7 +75,7 @@
             "template": {
               "type": "string",
               "minLength": 1,
-              "description": "The library template you follow."
+              "description": "A library template to start from: its layout goes up after what is there, with the components it needs. `layout` in the same call lies on top of it, and null there leaves out one of its items. The answer holds its guide and, in `no_data`, what to `set` and in which form."
             },
             "project": {
               "type": "string",
@@ -162,6 +162,14 @@
               "items": {
                 "type": "string"
               }
+            },
+            "template_items": {
+              "type": "string",
+              "description": "Of the template that this call named: the names its items went up under, in order, and which item stands for one of them."
+            },
+            "guide": {
+              "type": "string",
+              "description": "Of the template that this call named."
             }
           },
           "required": [
@@ -292,7 +300,8 @@
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "description": "What it was started from. `search_library` with this `name` gives its guide."
             },
             "order": {
               "type": "array",
@@ -454,7 +463,7 @@
       },
       {
         "name": "search_library",
-        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one in full: its data format, or its source.",
+        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one in full: its layout and guide, its data format, or its source.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -527,7 +536,7 @@
       },
       {
         "name": "propose_save",
-        "description": "Offer the user a component or template for the library. An item of kind `save-offer` shows it; nothing is saved until they choose Save.",
+        "description": "Offer the user a component of this surface, or its layout as a template, for the library. An item of kind `save-offer` shows it; nothing is saved until they choose Save.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -555,23 +564,16 @@
             },
             "layout": {
               "type": "object",
-              "description": "Template only: its layout, as in update_surface."
+              "description": "Template only: what is to differ from this surface's layout, as in update_surface; null leaves an item out. Titles and `settings` are saved as they stand: replace those that are about this job."
             },
             "context": {
               "type": "object",
-              "description": "Template only: example data for that layout."
+              "description": "Template only: made-up content for everything that the layout shows, by its name in the context. The surface's own data is not saved, so put nothing of this job in it."
             },
             "guide": {
               "type": "string",
               "minLength": 1,
-              "description": "Template only: when it fits, what to ask first, how to update it, when it is finished."
-            },
-            "order": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              },
-              "description": "Template only: item names from top to bottom."
+              "description": "Template only: what to ask first, what the names in the context do not say about what goes there, how to update it, when it is done."
             },
             "project": {
               "type": "string",

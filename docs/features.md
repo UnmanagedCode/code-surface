@@ -17,7 +17,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Enlarge** under a diagram | Shows it over the whole page: all of it where that can be read, else larger, with zoom and **Fit**. In its card a wide diagram or table scrolls sideways | `diagram` |
 | **N to send**, a pill beside **Send**; **N not sent** when only what cannot be sent now is left | Lists the drafts, to edit or remove | `message-bar` |
 | **Approve** / **Send back** | Decides the pending plan. Unsent drafts go along as notes, and the button counts them | `plan` |
-| **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds, and a template's guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
+| **Save** / **Not now** on a proposal, which shows an example, or the names of the parts it holds; for a template also the words that are the same for every job, the components it brings and its guide | Saves the component or template for the project or for all projects, or not. Nothing else writes to the library | `save-offer` |
 | **Session** | Opens the session's own cc page beside the surface (over it on a phone) | `top-strip` |
 | Tap **N waiting on you** or **N changed** | Shows the next one, and after the last the first ([marks](#what-waits-and-what-changed)) | `top-strip` |
 | **Refresh** under an item with a file from another System | Reads its files now | any with a card |
@@ -32,6 +32,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place. The ready-made `ask` shows every question with its options, descriptions and previews, and nothing until something is asked; after the answer the chosen options stay marked, with your own words as you typed them. Its **Send answer** takes an answer for each question, and sends everything else that is queued along with it, saying how much that is.
 
 - **Answer it there**: pick, or write your own words, or a note beside a pick, and send. It goes out as the answer to that question, as from cc's card in chat. A question left without an answer goes out as "no answer".
+- **Only this job's questions**: a surface shows what was asked since its session had it, and what still waits then.
 - **One question in several places** has one draft, and closes in all of them together. The count at the top holds it once.
 - **It stays open as long as the conductor waits.** An answer on cc's card closes it on the surface, with what you chose and wrote. So does any other message of yours, from the chat or the surface, without an answer: the page then says that the conductor no longer waits.
 - **A comment on it** goes out as words, not as an answer, naming the question or option. Sent alone it closes the question, and the conductor is told that it was not answered.
@@ -80,7 +81,7 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 
 ## Library
 
-- **Templates** that come with it: the directories in [library/templates](../library/templates). A template is a layout with example data and a guide.
+- **Templates** that come with it: the directories in [library/templates](../library/templates). A template is a layout with example data and a guide. A surface started from one shows its cards at once, each saying that it is waiting, and never the example. Each of them also has a place for [the conductor's question](#the-conductors-question), which shows nothing until one is asked. What a conductor saves as one is the layout of its surface and made-up content, not the surface's data or files.
 - **Kinds** that come with it: the components in [frontend/src/components](../frontend/src/components); `search_library` shows each with an example.
 - **Ready-made components**: the directories in [library/components](../library/components). Each is a kind, or parts to import, written as an agent writes one; `search_library` shows its source too, and an agent's own version under the same name takes its place. How to add one: [docs/architecture.md](architecture.md#ready-made-components).
 - **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](../frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`, `message-bar` and `top-strip`.

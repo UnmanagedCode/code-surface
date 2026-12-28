@@ -10,6 +10,8 @@ import { useComment } from './CommentBox';
 import { Warn } from './Tag';
 export const about = {
   description: 'Rows the user can sort, comment on and, with `tick`, tick; ticked rows come with the next message.',
+  // An entry of `rows` has a key for each id in `columns`.
+  keyed: { rows: 'columns' },
   example: { tick: true, columns: [{ id: 'name', label: 'Risk' }, { id: 'days', label: 'Days' }], rows: [{ id: 'lock', name: 'Lock-in', days: 3 }, { id: 'loss', name: 'Data loss', days: 1 }] },
 };
 export const fields = { tick: 'flag', columns: [{ id: 'text', label: 'text' }], rows: 'any' };

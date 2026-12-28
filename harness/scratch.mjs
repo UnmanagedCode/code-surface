@@ -155,13 +155,25 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
     },
     /** Every user text line and control request the fake CLI has received, in order. */
     received: () => fs.readFileSync(stdin, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)),
+    /** The CLI's own id of a session that is running, which names its transcript; cc's public id is its first 8 characters. */
+    backingId(sid) {
+      for (const pid of descendants(child.pid)) {
+        let args; try { args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0'); } catch { continue; } // it has ended since
+        const id = args.find((a) => a.startsWith(`${sid}-`)); if (id) return id;
+      }
+      throw new Error(`no running CLI of the session ${sid}`);
+    },
+    /** Writes what the real CLI would have saved of a session, and the fake one does not: `[role, content, message id?]` lines, under the CLI's id. */
+    transcript(sid, lines) {
+      const folder = path.join(iso, 'claude-config/projects', path.join(iso, 'projects/.conduct').replace(/[^a-zA-Z0-9-]/g, '-'));
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, `${sid}.jsonl`), lines.map(([role, content, id], i) => `${JSON.stringify({ type: role, uuid: `u${i}`, parentUuid: i ? `u${i - 1}` : null, isSidechain: false, sessionId: sid, message: { role, content, ...(role === 'assistant' ? { id: id ?? `msg_r${i}`, model: 'claude-sonnet-4-6', stop_reason: 'end_turn' } : {}) } })}\n`).join(''));
+    },
     /** A conductor resumed from a transcript on disk, given as `[role, content]` lines; it then plays `turns`. */
     async resumed(lines, turns = []) {
       fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns }));
       const resume = randomUUID();
-      const folder = path.join(iso, 'claude-config/projects', path.join(iso, 'projects/.conduct').replace(/[^a-zA-Z0-9-]/g, '-'));
-      fs.mkdirSync(folder, { recursive: true });
-      fs.writeFileSync(path.join(folder, `${resume}.jsonl`), lines.map(([role, content], i) => `${JSON.stringify({ type: role, uuid: `u${i}`, parentUuid: i ? `u${i - 1}` : null, isSidechain: false, sessionId: resume, message: { role, content, ...(role === 'assistant' ? { id: `msg_r${i}`, model: 'claude-sonnet-4-6', stop_reason: 'end_turn' } : {}) } })}\n`).join(''));
+      this.transcript(resume, lines);
       return api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume });
     },
     /** A conductor session whose fake CLI plays `turns`; `on.text` picks a turn by the prompt's text. */

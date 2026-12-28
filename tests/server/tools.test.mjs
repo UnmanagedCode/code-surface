@@ -182,7 +182,7 @@ test('a field that the kind does not know is refused, with what it takes', async
   ]) assert.match(await why(kind, data), at, kind);
 });
 
-// Rule: items appear in the order in which they were sent; what is new comes after what is there and after the template's.
+// Rule: items appear in the order in which they were sent, after those that are there; a template's in the order of its layout.
 test('without "order", items keep the order sent, and new ones go last', async (t) => {
   const r = await rig(t, { items: { zeta: text('1'), alpha: text('2'), mid: text('3') } });
   assert.deepEqual(r.view().order, ['zeta', 'alpha', 'mid']);
@@ -198,7 +198,7 @@ test('without "order", items keep the order sent, and new ones go last', async (
   const second = (items, more) => r.tool('update_surface', { surface: 'other', title: 'T', ...sent(items), ...more }, { sessionId: 'sess2' });
   await second({ aside: text('mine'), risks: text('r') }, { template: 'review-a-plan' });
   await second({ changed: text('c'), zz: text('z') });
-  assert.deepEqual(r.app.store.read('other').order, ['changed', 'risks', 'aside', 'zz']);
+  assert.deepEqual(r.app.store.read('other').order, ['top', 'changed', 'plan', 'question', 'flow', 'risks', 'bar', 'aside', 'zz']);
 });
 
 // Rule: an id is part of an address, and an address stands on one line of a message: ids have the form of names.

@@ -118,7 +118,11 @@ What `update_surface` answers beside a refusal:
 | A path that nothing on the surface shows | The update holds, and `problems` names it |
 | Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
 | The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
+| The call takes the pending plan away from what the user can approve | The update holds, and `problems` says at each such item that **Approve** is off and that `ExitPlanMode` has to be called again. Not on a call with `finished: true` |
 | A field that the tool does not have | A refusal, in every tool |
+| A `template` that the library does not have | A refusal |
+| A [template](#template) has an item of a name that stands on the surface with another node, and it is not [left out](#template) | A refusal, which holds the template's node |
+| A `template` was named | `guide` holds its guide, and `no_data` names each name of its example that has nothing in the context and that no source fills as a whole, once and with its form, where something shows it |
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 
@@ -154,7 +158,7 @@ Events that count: `plan_request`, `user_question`, `turn_end`, `user_echo` with
 
 ### Plan block
 
-A fenced block with the info string `surface` in the text of a plan, holding a JSON object. Inside another fence it is an example and is ignored. Its fields are `FIELDS` in `src/blocks.js`, with the meaning they have in `update_surface`; any other field is refused. The conductor hears of a refusal as a [reminder](architecture.md#reminders).
+A fenced block with the info string `surface` in the text of a plan, holding a JSON object. Inside another fence it is an example and is ignored. Its fields are `FIELDS` in `src/blocks.js`, with the meaning they have in `update_surface`; any other field is refused. It is applied when the plan reaches a surface that a page has opened, or else [by the conductor's next call](architecture.md#plans-and-answers). The conductor hears of a refusal as a [reminder](architecture.md#reminders), or in the answer of that call.
 
 ### Layout
 
@@ -219,7 +223,7 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 | `$ask` | The latest AskUserQuestion of the session: `{id, questions}`. `id` is cc's `toolUseId`, `''` before the first. Each question is `{id, header?, question, multiSelect, options}`, each option `{id, label, description?, preview?}`. A question's `id` is made of the ask's and its position, an option's is its position |
 | `$answer` | `{waits, said}`: whether cc waits on it, and question id → `{picks, words}` for those that have an answer: the ids of the chosen options, and the own words or note. Of an answer sent from the surface both are what was entered; of one given in chat they are read from cc's format, where a quoted label that is exactly an option's is that option and all else is words |
 
-Both exist on every surface, empty before the first ask. [When they change](architecture.md#the-question).
+Both exist on every surface, empty before the first ask. A surface does not show a question that was over when its session got it ([where this fails](architecture.md#accepted-gaps)). [When they change](architecture.md#the-question).
 
 ### Source
 
@@ -228,6 +232,50 @@ Both exist on every surface, empty before the first ask. [When they change](arch
 - JSON becomes data, a picture its address for the `src` of an `image`, anything else a text. In the place of a list entry it must be an object.
 - One piece has one source. `set` at or in it is refused, and so is `set` around it, unless the same update names the source again. `remove` ends it.
 - A path that gets another file is empty until that file is read. The same file named again keeps what was read.
+
+### Template
+
+A library entry that `update_surface` starts a surface from and `propose_save` makes of one. Built in: `library/templates/<name>/` with `template.json` and `guide.md`; saved: `entry.json`, with the source of each of its components beside it.
+
+| Field | Holds |
+|---|---|
+| `description` | What it is for |
+| `layout` | A [layout](#layout). Its order is the order of the items |
+| `context` | Made-up example data, by name in the [context](#context). It never enters a surface |
+| `components` | Saved ones only: the names of the components of the surface that it needs |
+| `guide` | What to ask first, what the names do not say about what goes there, how to update, when it is finished |
+
+**Naming one** (`template` of `update_surface`): an ordinary update with the template underneath, so every other field may go with it.
+
+| What | Result |
+|---|---|
+| An item of the template that the call's `layout` names | The call's node; `null` leaves the item out |
+| An item of that name on the surface with the same node | Left as it is, and not counted as sent |
+| A `top-strip`, `message-bar` or `ask` of the template where an item of the same kind, for `ask` with the same `bind`, is on the surface or in the call, and the call's `layout` does not name the template's | Left out: that item stands for it, also under the template's name, whatever else the two nodes say. One that the call adds goes up in its place in the order |
+| An item of that name on the surface with another node, and neither of the above | A refusal |
+| An item of the surface that the template does not name | Left as it is, before those the template adds |
+| A component of the template | Comes along; one of that name that the call sends, or the surface has, wins |
+
+The answer of a call that names one has `template_items`, the names its items went up under and which item stands for one of them, and `guide`. An item with a built-in kind that the same call adds is told in `no_data` with the form from its kind's example.
+
+The surface keeps the name in `template`, which `read_surface` shows, and copies of the rest.
+
+**Forms** in `no_data`, from the example (`formOf`, `src/template.js`):
+
+| Form | Value |
+|---|---|
+| `text` (left out after a key), `number`, `true\|false`, `null` | A value of that type |
+| `[<form>]` | A list, with the form of all its entries together; `[]` if the example's is empty |
+| `{key, key?: <form>}` | An object; `?` is not in every entry |
+| `{<id in list>: <form>}` | An object under a key, whose keys are all ids of the entries of that list of the example |
+| `{key, <id in list>: <form>}` | An entry whose kind says which list's ids are its keys (`about.keyed`: `rows` of a `table` by its `columns`), where the example has that list; the other keys are written as they are. A list in `settings` is fixed, and its ids stay keys |
+| `kind: "<word>"\|"<word>"` | Under a key `kind`, the words that the example has there |
+| `<form>\|<form>` | Either |
+
+**Saving one** (`propose_save` with `type: "template"`):
+
+- The layout is the surface's, in its order, without items of kind `save-offer`; `layout` in the call lies on top, with `null` leaving an item out. Sources are not part of a layout.
+- `context` in the call is the example. `$ask` and `$answer` need none and take none: they are drawn as on a new surface, and nothing of them is saved. Refused: a `$` name, a path that the layout waits for and the example does not have, a name that no item shows, and an item that does not draw.
 
 ### Message to the conductor
 

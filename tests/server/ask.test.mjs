@@ -234,3 +234,20 @@ test('a surface that another session continues shows none of that session\'s ear
   await settle();
   assert.deepEqual(shown(r, 'demo'), []);
 });
+
+const work = (r, calls, words) => {
+  for (let i = 0; i < calls; i++) { r.cc.emit({ kind: 'tool_use', toolUseId: `w${i}`, name: 'Bash' }); r.cc.emit({ kind: 'tool_result', toolUseId: `w${i}` }); for (let n = 0; n < words; n++) r.cc.say('working'); }
+};
+
+test('a question from before the surface stays away after a resume, whose latest events reach further back; one that waits is shown', async (t) => {
+  for (const waits of [false, true]) {
+    const r = await rig(t, { open: false }); r.cc.ring = 500; await r.put(undefined, { finished: true });
+    r.cc.ask([{ question: 'Old?', options: [{ label: 'Yes' }] }]); if (!waits) r.cc.echo('Answer to "Old?": "Yes"');
+    work(r, 120, 5); r.cc.end(); if (waits) r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' });
+    await r.tool('update_surface', { surface: 'next', title: 'Next', layout: { q: { kind: 'ask', bind: '$ask' } } });
+    const questions = () => r.app.store.meta('next').context.$ask.questions.map((x) => x.question);
+    await r.post('open', { surface: 'next' }); await until('it to be followed', () => r.app.surfaces.tracked.get('next')?.live); await settle();
+    await r.cc.resume('before'); await settle(); if (waits) r.cc.set({ awaitingUser: 'question', awaitingUserSource: 'tool' }); await settle();
+    assert.deepEqual(questions(), waits ? ['Old?'] : []);
+  }
+});

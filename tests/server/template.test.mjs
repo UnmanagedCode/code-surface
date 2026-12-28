@@ -263,3 +263,10 @@ test('a strip, a bar and an item for the question stand for the template\'s what
   const other = startFrom(template, {}, { mine: { node: { kind: 'ask', bind: 'other' } } });
   assert.deepEqual([Object.keys(other.nodes), other.stands], [['top', 'question', 'bar'], {}]);
 });
+
+test('two tables that one call adds are each told by their own binding', async (t) => {
+  const r = await rig(t);
+  const v = await r.put(undefined, { template: 'compare-options', layout: { one: { kind: 'table', bind: { rows: 'a', columns: 'columns' } }, two: { kind: 'table', bind: { rows: 'b', columns: 'cols' } } } });
+  const all = v.no_data.join('\n');
+  assert.match(all, /"a": \[\{id, <id in columns>: [^\]]*\]/); assert.match(all, /"b": \[\{id, <id in cols>: [^\]]*\]/);
+});

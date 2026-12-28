@@ -206,3 +206,25 @@ test('creating, reopening and calling a surface read as many pages of a long ses
     assert.equal(await counted(() => r.app.surfaces.setFinished('next', false)), 1);
   }
 });
+
+const later = (r) => { for (let i = 0; i < 600; i++) r.cc.say(`working ${i}`); };
+
+test('a new surface gets the plan that waits however far back it is, and only then reads further than the latest events', async (t) => {
+  for (const waits of [true, false]) {
+    const r = await rig(t, { open: false }); await r.put(undefined, { finished: true });
+    await present(r, { p: plan() }); if (!waits) approveInChat()(r); later(r);
+    let reads = 0; r.cc.hooks.read = (url) => { if (url.includes('/events')) reads++; };
+    await r.tool('update_surface', { surface: 'next', title: 'Next', ...sent({ a: text('x') }) });
+    assert.deepEqual([reads, !!r.app.surfaces.view('next').items.p], waits ? [3, true] : [2, false]);
+  }
+});
+
+test('a plan that waits when a surface is opened again is applied by the next call', async (t) => {
+  for (const far of [false, true]) {
+    const r = await rig(t, { open: false }); r.cc.ring = 500; await r.put(undefined, { finished: true });
+    await present(r, { p: plan() }); if (far) later(r);
+    await r.app.surfaces.setFinished('demo', false);
+    await r.quiet();
+    assert.ok(r.view().items.p);
+  }
+});

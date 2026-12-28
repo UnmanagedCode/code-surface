@@ -223,7 +223,7 @@ One JSON object, the data of the surface. A path is steps with `/` between them;
 | `$ask` | The latest AskUserQuestion of the session: `{id, questions}`. `id` is cc's `toolUseId`, `''` before the first. Each question is `{id, header?, question, multiSelect, options}`, each option `{id, label, description?, preview?}`. A question's `id` is made of the ask's and its position, an option's is its position |
 | `$answer` | `{waits, said}`: whether cc waits on it, and question id → `{picks, words}` for those that have an answer: the ids of the chosen options, and the own words or note. Of an answer sent from the surface both are what was entered; of one given in chat they are read from cc's format, where a quoted label that is exactly an option's is that option and all else is words |
 
-Both exist on every surface, empty before the first ask. A surface never shows a question that was over when its session got it. [When they change](architecture.md#the-question).
+Both exist on every surface, empty before the first ask. A surface does not show a question that was over when its session got it ([where this fails](architecture.md#accepted-gaps)). [When they change](architecture.md#the-question).
 
 ### Source
 

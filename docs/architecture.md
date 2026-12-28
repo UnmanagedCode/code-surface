@@ -132,7 +132,8 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - A block is applied once. For a surface that is followed, `applyPlan` (`src/surfaces.js`) does it when the plan arrives, or later while cc still waits on that plan.
 - **What no event brought is applied first** (`catchUp`): by the conductor's next `update_surface`, `read_surface` or `propose_save`, and before a plan that an event brings. Each plan after what the surface has seen, in order, decided or not.
 - **What a surface has seen** is `seen` in `state.json`: ids of cc's latest events (`markOf`), which hold when cc numbers them anew. Reading goes back from the latest events as far as one of them. Where none is there (a rewind past all of them, a renewal) or nothing was noted (reopened while the session was not running), only a plan that cc waits on is applied.
-- A surface that gets a session, or is opened again, reads cc's latest events only (`look`). A plan that cc waits on goes on a surface that a call creates or takes over (`begin`), on top of the call.
+- A surface that gets a session, or is opened again, notes where the session stands (`look`): before what cc waits on, so that a waiting plan is not yet seen. A plan that cc waits on goes on a surface that a call creates or takes over (`begin`), on top of the call.
+- Every read is of cc's latest events (`back`). While cc waits on a plan that they do not hold, it goes on until it does.
 - **A plan is one surface's** (`isDone`): what one has had (`applied`, `had` in `state.json`), no other applies.
 - Every read of cc that a call makes comes before its first write.
 - `update_surface` compares what can be approved before and after its change, and says what is [no longer](protocol.md#tools).
@@ -160,7 +161,7 @@ An ask is open exactly while cc waits on it:
 | A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
 | A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
 
-**A surface shows only what was asked since its session had it.** `look` (`src/surfaces.js`) reads which questions and plans are over by then, from cc's latest events, when a surface gets a session and when one is opened again; `askedBefore` in `surface.json` keeps their ids, and `take` and `isDone` pass them by. Ids, since cc numbers its events anew after a restart.
+**A surface shows a question only if cc waits on it, or it came after the surface got its session**; the one it holds is followed on. `since` in `state.json` is that point, set when a surface gets a session and when one is opened again: ids of the latest events up to it, which a replay keeps, though it numbers them anew and holds fewer a turn. A question that is such an event, or comes before one, is passed by (`passed`). Where the events that cc hands out hold none of them, every question in them counts as asked since.
 
 Two orders that need a rule:
 
@@ -306,7 +307,7 @@ In `CONDUCTOR_PLUGIN_DATA_DIR`. The backend is the only writer while it runs.
 
 ```
 store.json                          format of the store; one of any other format is refused and left untouched
-surfaces/<name>/surface.json        title, session, project, template, order, current component versions, `at`: the last update, `askedBefore`
+surfaces/<name>/surface.json        title, session, project, template, order, current component versions, `at`: the last update
                                     layout: item → its node, when it was sent, when it last showed other pieces, the component versions that draw it, the version that failed,
                                             its mark `needs_you` and since when
                                     context: the data, with the last content of its files
@@ -314,7 +315,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                                     written: path → when the conductor wrote it
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the plans applied, the latest events seen, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the plans applied, the latest events seen, where the session stood when the surface got it, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
@@ -337,7 +338,8 @@ Questions and turns:
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
 - A plan that was presented and decided while the plugin was down is shown only from the conductor's next call on.
-- A plan's block that no event brought is lost when cc's history no longer holds what the surface had seen, unless cc still waits on the plan: after a context renewal or a long rewind. The call that finds this reads all that cc has.
+- After a rewind far back or a context renewal, a plan that was submitted and then approved or sent back while nobody had the page open can be missing from the surface: its steps stand as before, and nothing says so. This happens when cc no longer has any of the last 200 events that the surface has seen. The call that finds this reads all that cc has, which can take a while.
+- After a surface is reopened while its session is not running, a plan submitted and decided before the conductor's next call can be missing in the same way. A later plan that changes only one step then stands beside outdated ones.
 - The read for a missed plan grows with what the session did since the surface last saw its events.
 - A plan of a followed surface whose events cannot be read is applied by the conductor's next call, not before.
 - cc has no "send only if idle" or "approve only if pending", so a turn that starts between the last check and the send can still receive a reminder or an approval.
@@ -348,7 +350,7 @@ Input and components:
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
 - A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
-- A rewind to a question older than the events that cc handed out when the surface got the session shows it there.
+- A rewind far back, to before the last 200 events that the session had when the surface got it, can show an old question there again.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.

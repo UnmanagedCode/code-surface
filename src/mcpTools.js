@@ -58,7 +58,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
   function examplesOf(layout) {
     const out = {}; const isName = (path) => typeof path === 'string' && stepsOf(path)?.length === 1;
     for (const { kind, bind } of Object.values(layout)) {
-      const data = kind && isBuiltIn(componentOf(kind)) ? library.find('component', componentOf(kind), null)?.example : null;
+      const data = kind && isBuiltIn(componentOf(kind)) ? structuredClone(library.find('component', componentOf(kind), null)?.example) : null; // a copy for each node: its form goes by its own binding
       if (!data) continue;
       const { parts: _, ...own } = data;
       if (isName(bind)) out[bind] = own;
@@ -117,7 +117,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
           notes.push(...could.filter((ref) => !can.includes(ref)).map((at) => ({ at, message: 'This changed the plan that waits for the user\'s approval, so Approve is now off. Call ExitPlanMode again, with a ```surface block in the plan: a `set` of only what changed is enough.' })));
         }
         if (session !== sid) {
-          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK }, askedBefore: now?.over }); // the question of the session before
+          store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK } }); // the question of the session before
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
           if (now) await surfaces.begin(s, now); // a plan that waits goes on top: this call made the surface it is for
         }

@@ -361,6 +361,29 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   }
 });
 
+step('a question answered before the surface was made stays away when a resume brings it back among the latest events', async () => {
+  const asks = turn('START', [{ ask: ASK }]);
+  const works = turn('Answer to', Array.from({ length: 120 }, () => ({ call: QUIET })));
+  const sid = await session(null, [asks, works]);
+  await chat(sid, 'START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the work', async () => (await rowOf(sid)).status === 'idle' && inbox().includes('Answer to "Which store?": "SQLite"'), 60000);
+  const latest = async () => (await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events?limit=500`)).events;
+  assert.ok(!(await latest()).some((e) => e.kind === 'user_question'), 'the question is further back than the latest events');
+  await update(sid, { surface: 'late-demo', title: 'Late', layout: { ...bars, question: ASKS } });
+  const f = await open('late-demo'); const q = f.locator('.item[data-ref=question]'); await q.waitFor({ state: 'attached' });
+  assert.equal(await q.innerText(), '');
+  const saved = (prompt, played) => [['user', prompt], ...played.emit.filter((e) => e.type === 'assistant' || e.type === 'user').map((e) => [e.type, e.message.content, e.message.id])];
+  const cli = cc.backingId(sid);
+  await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
+  await f.getByText('The conductor session of this surface is not running').waitFor();
+  cc.transcript(cli, [...saved('START', asks), ...saved('Answer to "Which store?": "SQLite"', works)]);
+  await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
+  await until('the session to be back', async () => (await rowOf(sid))?.status === 'idle', 30000);
+  assert.ok((await latest()).some((e) => e.kind === 'user_question'), 'the replay reaches back to it');
+  await until('the page to follow', async () => !(await f.getByText('The conductor session of this surface is not running').count())); await sleep(1500);
+  assert.equal(await q.innerText(), ''); await shot('question-after-resume');
+});
+
 step('a worker that calls a tool is refused, and the surface does not change', async () => {
   const boss = await session('boss-demo', [turn('', ['ok'])], { first: sent({ a: text('mine') }) });
   const spawned = await (await fetch(`${cc.url}/mcp/${boss}/tools/spawn_instance`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ project: 'code-surface', playbook: 'freeform', stage: 'freeform' }) })).json();

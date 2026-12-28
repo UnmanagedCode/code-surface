@@ -66,7 +66,7 @@ export default function Board({ data, title }) {
       const here = cards.filter((c) => c.shown === lane.id).sort((a, b) => (a.shown !== a.lane) - (b.shown !== b.lane));
       return <div key={lane.id} role="group" aria-label={lane.label} onDragOver={(e) => { if (!closed && e.dataTransfer.types.includes(DRAG)) e.preventDefault(); }} onDrop={drop(lane.label)} className="min-w-0 self-stretch rounded-lg border p-2.5">
         <h3 className={`mb-3 font-semibold ${WORDS}`}>{lane.label} <span className="font-normal text-muted-foreground">{here.length}</span></h3>
-        <ul className="space-y-3">{here.map((c) => <Part key={c.id} as="li" id={c.id} label={c.title} data-card={c.id}
+        <ul className="space-y-3">{here.map((c) => <Part key={c.id} as="li" id={c.id} label={c.title} data-card={c.id} data-whole
           className={`rounded-lg border bg-background p-3 pt-4 ${WORDS}`}>
           {/* Only the words are dragged: in the whole card the mouse could not select text in an open comment. */}
           <div draggable={!closed} onDragStart={(e) => e.dataTransfer.setData(DRAG, JSON.stringify([at, c.id]))} className={closed ? '' : 'cursor-grab'}>

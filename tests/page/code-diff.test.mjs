@@ -142,12 +142,11 @@ test('a line that waits on the user says so, also in an unchanged stretch, until
   await waits(3).waitFor(); await waits(15).waitFor(); assert.equal(await page.locator('main').getByText('Waiting on you').count(), 2); assert.equal(await row(25).count(), 0);
   const jump = page.getByRole('button', { name: /waiting on you/ }); await jump.click(); await jump.click(); await until('the jump', () => row(15).evaluate((e) => e === document.activeElement));
   await number(page, 'a.txt, line 15: l15').click(); await page.keyboard.type('yes'); await waits(15).waitFor({ state: 'detached' }); await page.send(); await arrived(r); assert.equal(await waits(3).count(), 1);
-  // Point quotes the code without the words of the mark; a tap on the mark is about the line.
-  const point = (to) => page.getByRole('button', { name: 'Point', exact: true }).click().then(to); await point(() => row(3).getByText('L3', { exact: true }).click()); await page.keyboard.type('a'); await page.send(); await arrived(r, 2); assert.equal(r.cc.prompts()[1], 'On "L3" in a.txt, line 3: L3 (x/n3): a');
+  // Point on the code, on the mark and on the empty column of the sign all name the line: its comment is that of its number.
+  const point = (to) => page.getByRole('button', { name: 'Point', exact: true }).click().then(to); await point(() => row(3).getByText('L3', { exact: true }).click()); await page.keyboard.type('a'); await page.send(); await arrived(r, 2); assert.equal(r.cc.prompts()[1], 'On "a.txt, line 3: L3" (x/n3): a');
   await r.put({ x: { ...x, needs_you: ['n5'] } }); await waits(5).waitFor(); const b = await waits(5).boundingBox(); await point(() => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)); await page.keyboard.type('b'); await page.send(); await arrived(r, 3); assert.equal(r.cc.prompts()[2], 'On "a.txt, line 5: l5" (x/n5): b');
-  // What Point made on something in a line, here the empty column of its sign, is not the comment of the line.
   await point(() => row(5).locator('[data-line] + span').click()); await page.keyboard.type('c'); await page.getByRole('button', { name: 'Add', exact: true }).click(); await page.getByRole('button', { name: '1 to send' }).waitFor();
-  assert.equal(await page.getByPlaceholder('Comment on this line').count(), 0); assert.equal(await number(page, 'a.txt, line 5: l5').getAttribute('aria-expanded'), 'false');
+  assert.equal(await number(page, 'a.txt, line 5: l5').getAttribute('aria-expanded'), 'true'); assert.equal(await box(page, 'a.txt, line 5: l5').inputValue(), 'c');
 });
 
 test('the way that the description writes a line for `needs_you` is its address', async (t) => {
@@ -220,10 +219,14 @@ describe('an unsent comment, when the code around its line changes', { concurren
   });
   test('the line that now has its old number takes a comment of its own, by its number and by Point', async (t) => {
     const { page, r, make, at, after } = await begin(t, 'diff'); await after(make(edit((l) => { l.unshift('new();'); }, WAS)));
-    await number(page, `${NAME}, line 9: h();`).click(); await page.keyboard.type('fine'); assert.equal(await box(page, `${NAME}, line 10: limit();`).inputValue(), 'too low');
-    await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator(`[data-ref="${at('n10')}"]`).getByText('limit();', { exact: true }).click(); await page.keyboard.type('really'); await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const point = async (id, text) => { await page.getByRole('button', { name: 'Point', exact: true }).click(); await page.locator(`[data-ref="${at(id)}"]`).getByText(text, { exact: true }).click(); };
+    const field = page.getByLabel('Your comment', { exact: true });
+    await point('n9', 'h();'); await field.fill('fine'); await page.getByRole('button', { name: 'Add', exact: true }).click();
+    assert.equal(await box(page, `${NAME}, line 9: h();`).inputValue(), 'fine'); assert.equal(await box(page, `${NAME}, line 10: limit();`).inputValue(), 'too low');
+    await number(page, `${NAME}, line 9: h();`).click(); assert.equal(await page.getByPlaceholder('Comment on this line').count(), 2);
+    await point('n10', 'limit();'); assert.equal(await field.inputValue(), 'too low'); await page.getByRole('button', { name: 'Update', exact: true }).click();
     await after(make(edit((l) => { l.unshift('newer();', 'new();'); }, WAS))); await page.send(); await arrived(r);
-    assert.equal(r.cc.prompts()[0], [`On "${NAME}, line 11: limit();" (${at('n11')})${MARKED}: too low`, `On "${NAME}, line 10: h();" (${at('n10')})${MARKED}: fine`, `On "limit();" in ${NAME}, line 11: limit(); (${at('n11')})${MARKED}: really`].join('\n'));
+    assert.equal(r.cc.prompts()[0], [`On "${NAME}, line 11: limit();" (${at('n11')})${MARKED}: too low`, `On "${NAME}, line 10: h();" (${at('n10')})${MARKED}: fine`].join('\n'));
   });
   test('in a tab that is closed meanwhile, it goes out naming no line', async (t) => {
     const Own = `import { Card, Draw, useAddress } from '@surface/kit';

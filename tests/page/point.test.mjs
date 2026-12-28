@@ -15,6 +15,7 @@ function Step({ s }) {
 export default function Guide({ data }) {
   const [used, setUsed] = useState(0);
   return <div className="p-4"><ul>{data.steps.map((s) => <Step key={s.id} s={s} />)}</ul>
+    {data.aside.map((x) => <div key={x} className="aside"><Icon /><p>{x}</p></div>)}
     <ol>{['One', 'Two'].map((x) => <li key={x}><b>{x}</b> <button type="button">Edit</button></li>)}{[1, 2].map((x) => <li key={x}>Yes</li>)}</ol>
     <div><canvas width="60" height="20" /></div><div><canvas width="60" height="20" /></div>
     <div onClick={() => setUsed(used + 1)}><button type="button" disabled><span>Not now</span></button></div>
@@ -27,7 +28,7 @@ const steps = [
   { id: 'play', title: 'Play', line: 'Put it down.', text: 'Face up.' },
   { id: 'end', title: 'End', line: 'Pass on.', text: 'Look out', closed: true },
 ];
-const guide = (more = {}) => ({ kind: 'guide', title: 'Rules', data: { steps, shout: 'Look out', ...more } });
+const guide = (more = {}) => ({ kind: 'guide', title: 'Rules', data: { steps, shout: 'Look out', aside: ['Beside one', 'Beside two'], ...more } });
 const items = { guide: guide(), free: { kind: 'html', title: 'Sketch', data: { html: '<p>plain words</p><p>other words</p>' } }, notes: { kind: 'text', title: 'Notes', data: { text: 'some words here' } },
   work: { kind: 'table', title: 'Changes', data: { columns: [{ id: 'name', label: 'Change' }, { id: 'state', label: 'State' }], rows: [{ id: 'import', name: 'Faster import', state: 'Merged' }] } } };
 const start = async (t, open = {}, its = items) => { const r = await rig(t); await r.put(its, { components: { Guide: GUIDE } }); const page = await openPage(t, r, open); await page.getByText('Take one card.').waitFor(); return { r, page }; };
@@ -51,9 +52,10 @@ async function send(r, page, targets) {
   await page.send(); await until('the message', () => r.cc.prompts().length); return r.cc.prompts()[0].split('\n');
 }
 const line = (page, words) => page.locator('main button', { hasText: words });
+const aside = (page, words) => page.locator('main .aside', { hasText: words }).locator('svg');
 const TARGETS = {
-  'a step line': [(p) => p.getByText('Shuffle the discards.'), 'Shuffle the discards.', 'guide/draw'],
-  'an icon': [(p) => line(p, 'Shuffle').locator('path'), undefined, 'guide/draw'],
+  'a step line': [(p) => p.getByText('Shuffle the discards.'), 'If the deck is empty Shuffle the discards.', 'guide/draw'],
+  'an icon': [(p) => aside(p, 'Beside one').locator('path'), undefined, 'guide'],
   'a cell': [(p) => p.getByText('Merged'), 'Merged', 'work/import'],
   'text in free HTML': [(p) => p.getByText('other words'), 'other words', 'free'],
   'a docked bar': [(p) => p.getByText('The total'), 'The total', 'guide'],
@@ -131,9 +133,9 @@ test('on a phone, a tap on a disabled button where the cross will be leaves the 
 // Pins: elements that their words do not tell apart have a comment and a message each.
 test('elements without words, or with the same ones, are told apart in the message', async (t) => {
   const { r, page } = await start(t, desktop); const edit = page.getByRole('button', { name: 'Edit' }); const canvas = page.locator('main canvas');
-  assert.deepEqual(await send(r, page, [line(page, 'Take one').locator('svg'), line(page, 'Put it').locator('svg'), edit.nth(0), edit.nth(1), page.locator('main ol button').nth(1), page.locator('main ol li').nth(3), canvas.nth(0), canvas.nth(1)]), [
-    'On an element without text [<svg class="size-5 shrink-0"> in <button> "Draw Take one card."] in Rules (guide): 0',
-    'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide): 1',
+  assert.deepEqual(await send(r, page, [aside(page, 'Beside one'), aside(page, 'Beside two'), edit.nth(0), edit.nth(1), page.locator('main ol button').nth(1), page.locator('main ol li').nth(3), canvas.nth(0), canvas.nth(1)]), [
+    'On an element without text [<svg class="size-5 shrink-0"> in <div> "Beside one"] in Rules (guide): 0',
+    'On an element without text [<svg class="size-5 shrink-0"> in <div> "Beside two"] in Rules (guide): 1',
     'On "Edit" [<button>] in Draw (guide/draw): 2', 'On "Edit" in If the deck is empty (guide/draw/empty): 3',
     'On "Edit" [<button> in <li> "Two Edit"] in Rules (guide): 4', 'On "Yes" [<li>, number 2 of 2 with these words] in Rules (guide): 5',
     'On an element without text [<canvas>, number 1 of 2 like it] in Rules (guide): 6',
@@ -156,7 +158,7 @@ test('two edges of a diagram have a comment each, and a box is named with its la
   const middle = (l) => ({ click: async () => { const { x, y } = await l.evaluate((e) => { const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM()); return { x: p.x, y: p.y }; }); await page.mouse.click(x, y); } });
   const box = { click: async () => { const b = await page.locator('.diagram .node rect').first().boundingBox(); await page.mouse.click(b.x + 4, b.y + b.height / 2); } };
   const out = await send(r, page, [middle(lines.nth(0)), middle(lines.nth(1)), box]); assert.equal(out.length, 3); assert.equal(new Set(out.map((l) => l.replace(/\d+$/, ''))).size, 3, out.join('\n'));
-  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.match(out[2], /^On an element without text \[<rect.*> in <g> "App"\] in Flow \(flow\): 2$/);
+  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.equal(out[2], 'On "App" in Flow (flow): 2');
 });
 
 // Pins: classes that only the source of `@surface/ui` has are not sent, and tell nothing apart; those of the agent are.
@@ -193,9 +195,9 @@ test('unique words go out alone', async (t) => {
 
 // Pins: which element it was stays as it was at the tap, and a later version is told.
 test('a comment on an icon keeps its place when the data changes, and is marked', async (t) => {
-  const { r, page } = await start(t, desktop); await point(page); await line(page, 'Put it').locator('svg').click(); await field(page).fill('down'); await add(page);
+  const { r, page } = await start(t, desktop); await point(page); await aside(page, 'Beside two').click(); await field(page).fill('down'); await add(page);
   await r.put({ guide: guide({ steps: steps.map((s) => (s.id === 'play' ? { ...s, line: 'Lay it down.' } : s)) }) }); await page.getByText('Lay it down.').waitFor(); await page.send(); await until('the message', () => r.cc.prompts().length);
-  assert.equal(r.cc.prompts()[0], 'On an element without text [<svg class="size-5 shrink-0"> in <li> "Play Put it down. Face up. Edit"] in Rules (guide) [written about an earlier version of it]: down');
+  assert.equal(r.cc.prompts()[0], 'On an element without text [<svg class="size-5 shrink-0"> in <div> "Beside two"] in Rules (guide) [written about an earlier version of it]: down');
 });
 
 // Pins: a stored draft that has words and no place still goes out.

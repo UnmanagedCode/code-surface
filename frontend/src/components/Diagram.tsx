@@ -16,6 +16,12 @@ let n = 0;
 let queue: Promise<void> = Promise.resolve();
 const isDark = () => document.documentElement.classList.contains('dark');
 type Picture = { svg: string; width: number; height: number };
+/** The diagram with each box that has one label marked as one thing for Point. A box with several, such as a class, keeps them apart. */
+function marked(svg: string) {
+  const box = document.createElement('div'); box.innerHTML = svg;
+  for (const g of box.querySelectorAll('g.node')) if (g.querySelectorAll('text, foreignObject').length === 1) g.setAttribute('data-whole', '');
+  return box.innerHTML;
+}
 const Svg = ({ p, width }: { p: Picture; width: string }) => <div className="mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:w-full [&>svg]:max-w-none!" style={{ width }} dangerouslySetInnerHTML={{ __html: p.svg }} />;
 export default function Diagram({ data }: { data: any }) {
   const [picture, setPicture] = useState<Picture | null>(null);
@@ -40,7 +46,7 @@ export default function Diagram({ data }: { data: any }) {
         if (!on) return;
         mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', suppressErrorRendering: true });
         const { svg } = await mermaid.render(id, data.mermaid);
-        if (on) { const [, w, h] = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)/.exec(svg) ?? []; setPicture({ svg, width: Number(w) || 600, height: Number(h) || 400 }); }
+        if (on) { const [, w, h] = /viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)/.exec(svg) ?? []; setPicture({ svg: marked(svg), width: Number(w) || 600, height: Number(h) || 400 }); }
       } catch (e) { document.getElementById(`d${id}`)?.remove(); if (on) setError(e); }
     });
     return () => { on = false; };

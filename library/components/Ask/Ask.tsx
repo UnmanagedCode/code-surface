@@ -29,7 +29,7 @@ export default function Ask({ data, title }) {
         {q.header && <Badge variant="secondary" className="mb-1">{q.header}</Badge>}
         <p className="pb-2 font-semibold [overflow-wrap:anywhere]">{q.question}</p>
         {closed && said && <p className="mb-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{a.answered ? <>You answered{a.words ? <>{a.picked.length ? ', with the note: ' : ' in your own words: '}<strong className="whitespace-pre-wrap">{a.words}</strong></> : '.'}</> : 'Not answered.'}</p>}
-        <div className="clear-right grid grid-cols-1 gap-2">{q.options.map((o) => <Part key={o.id} id={o.id} label={o.label} className={cn('rounded-lg border px-3 pt-4 pb-2.5', a.picked.includes(o.id) && 'border-primary bg-accent')}>
+        <div className="clear-right grid grid-cols-1 gap-2">{q.options.map((o) => <Part key={o.id} id={o.id} label={o.label} data-whole className={cn('rounded-lg border px-3 pt-4 pb-2.5', a.picked.includes(o.id) && 'border-primary bg-accent')}>
           <label className={cn('block', active && 'cursor-pointer')}>
             <span className="flex gap-2.5">
               <input className="mt-1 size-4.5 flex-none accent-primary" type={q.multiSelect ? 'checkbox' : 'radio'} name={`${address}/${q.id}`} checked={a.picked.includes(o.id)} disabled={!active} onChange={() => {}} onClick={() => pick(q.id, o.id)} />

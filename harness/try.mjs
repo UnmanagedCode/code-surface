@@ -115,9 +115,9 @@ try {
       const sid6 = await conductor([turn('', ['Noted.'])]); await cc.tool(sid6, 'update_surface', { surface: 'guide', title: 'The guide', ...guide });
       for (const { scheme, size, viewport } of looks) {
         const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'guide'); const line = f.getByText('Shuffle the discards.');
-        for (const [name, at] of [['line', line], ['icon', f.locator('button', { has: line }).locator('svg')]]) {
-          await f.getByRole('button', { name: 'Point', exact: true }).click(); await (size === 'phone' ? at.tap() : at.hover()); await l.page.waitForTimeout(200); await l.page.screenshot({ path: path.join(shots, `${size}-${scheme}-point-${name}.png`) });
-          if (size === 'desktop') await at.click(); await f.getByRole('button', { name: 'Cancel comment' }).click();
+        for (const [name, at] of [['line', line], ['paragraph', f.locator('.item[data-ref=words] strong')], ['option', f.locator('.item[data-ref=ask] pre')]]) {
+          await f.getByRole('button', { name: 'Point', exact: true }).click(); await (size === 'phone' ? at.tap({ force: true }) : at.hover()); await l.page.waitForTimeout(200); await l.page.screenshot({ path: path.join(shots, `${size}-${scheme}-point-${name}.png`) });
+          if (size === 'desktop') await at.click({ force: true }); await f.getByRole('button', { name: 'Cancel comment' }).click();
         }
         await l.page.context().close();
       }

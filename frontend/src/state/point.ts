@@ -1,9 +1,11 @@
 // What happens to a tap before the surface gets it: in Point mode it names an element, and one whose element has gone counts for nothing.
 import { itemOf } from '../../../shared/names.js';
+import { blockOf, hostOf } from './block';
 import * as drafts from './drafts';
 import { commentKey, enter } from './entries';
 import { getState, setState, subscribe } from './page';
-import { fold, shapeOf, spotOf, words } from './spot';
+import { spotOf } from './spot';
+import { fold, words } from './words';
 
 /** `at` is what a tap names, `host` the addressed element that the comment goes to; they can be the same. */
 type Named = { host: HTMLElement; at: Element };
@@ -12,12 +14,23 @@ type Outlined = Omit<Named, 'at'> & { at?: Element };
 type Tapped = Outlined & { item: string; seen?: string };
 const keyOf = (item: string) => getState().items[item]?.keys[item];
 const points = (e: Event) => getState().point && !(e.target as Element).closest('[data-ui]');
+/** A host is named where only its label stands: in an element of its own, or in a heading, whatever tag is beside it there.
+ *  A label with markdown reads as `Inline` draws it, which says in `data-md` what it was given. */
+function saysLabel(at: Element, label: string) {
+  const says = (n: Node) => {
+    const own = fold(n instanceof Element ? words(n) : n.textContent!);
+    if (own === fold(label)) return true;
+    if (!(n instanceof Element)) return false;
+    return [n, ...n.querySelectorAll('[data-md]')].some((e) => e.getAttribute('data-md') === label && fold(words(e)) === own);
+  };
+  return says(at) || (at.matches('h1, h2, h3, h4, h5, h6') && [...at.childNodes].some(says));
+}
 /** What a tap here names. The outline goes by it too, so that the two never differ. */
 function named(e: Event): Named | null {
-  const host = points(e) ? (e.target as Element).closest<HTMLElement>('[data-ref]') : null;
-  if (!host) return null;
-  const at = shapeOf(e.composedPath()[0] as Element, host); // also inside free HTML
-  return { host, at: at !== host && fold(words(at)) === fold(host.dataset.label!) ? host : at };
+  const target = e.composedPath()[0] as Element; // also inside free HTML
+  if (!points(e) || !hostOf(target)) return null;
+  const at = blockOf(target); const host = hostOf(at); // a mark around the nearest host has its own, or none
+  return host && { host, at: at !== host && saysLabel(at, host.dataset.label!) ? host : at };
 }
 
 /** Closes the comment box. What was typed stays, unless there are no words; `cancel` puts back what was there before. */

@@ -94,6 +94,9 @@ export { useAsk } from '@/state/ask';
  *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` a list of texts that each tell the thing there from all others by exact comparison: with one in common it is the same thing. Leave `holds` out where two are alike.
  *  `keyOf(ref)` is the key for `useDraft('comments', …)` at an address, and `commented` lists those with a comment. One whose thing changed, went or has a double shows nowhere, and goes out as about the element around it. */
 export { usePositions } from '@/state/entries';
+/** `const pointed = usePointed(key)`: Point's box can be open on a key of `useDraft('comments', …)`. Then `pointed` is not null: leave your own box for that key out,
+ *  so that there is one, and where the user would open it call `pointed()`, which moves the focus to Point's. */
+export { usePointed } from '@/components/CommentBox';
 
 const kept = new Map<string, unknown>();
 const keepers = new Set<() => void>();
@@ -178,7 +181,7 @@ export const Md = memo(function Md({ text, className }: { text?: unknown; classN
 });
 /** Markdown on one line, for titles and list entries. */
 export const Inline = memo(function Inline({ text }: { text?: unknown }) {
-  return <span className="md-inline"><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={['a', 'em', 'strong', 'code', 'del']} unwrapDisallowed components={LINKS}>{words(text)}</ReactMarkdown></span>;
+  return <span className="md-inline" data-md={words(text)}><ReactMarkdown remarkPlugins={[remarkGfm]} allowedElements={['a', 'em', 'strong', 'code', 'del']} unwrapDisallowed components={LINKS}>{words(text)}</ReactMarkdown></span>;
 });
 
 /** For `check`: names what is missing from a list of objects, or returns null. */

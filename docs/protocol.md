@@ -56,7 +56,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 |---|---|
 | `text`, `textRev` | The message, and the id of its last edit |
 | `answers` | Drafts with `picks`: the ids of the chosen options. One with `question`, a question id of [`$ask`](#context), answers cc's AskUserQuestion, and can have own words or a note in `words`; any other is a pick on a `choice` |
-| `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
+| `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, the start of its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those that a tap can name with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
 | `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, the tools list it in `unwritten` |
 | `plan` | `{action: "approve" \| "reject", toolUseId, item, key}`: the plan, the item that shows it, and the content key it was read in |

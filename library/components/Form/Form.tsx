@@ -91,6 +91,6 @@ function Field({ f }) {
 
 export default function Form({ data, title }) {
   return <Card title={title}>
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">{data.fields.map((f) => <Part key={f.id} id={f.id} label={f.label} className="rounded-lg border bg-background p-3 pt-4"><Field f={f} /></Part>)}</div>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-4">{data.fields.map((f) => <Part key={f.id} id={f.id} label={f.label} data-whole className="rounded-lg border bg-background p-3 pt-4"><Field f={f} /></Part>)}</div>
   </Card>;
 }

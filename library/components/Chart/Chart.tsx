@@ -38,13 +38,13 @@ const WRAP = 'min-w-0 [overflow-wrap:anywhere]';
 
 function Bars({ rows, series, x, unit }) {
   const [min, max] = extent(rows, series); const lo = Math.min(0, min); const all = Math.max(0, max) - lo || 1; const share = (v) => `${(v / all) * 100}%`;
-  const bar = (r, s, i, name) => <div key={s.id} className="mt-1">
+  const bar = (r, s, i, name) => <div key={s.id} data-whole className="mt-1">
     <p className="flex flex-wrap justify-between gap-x-3"><span className={WRAP}>{name}</span><span className={`ml-auto font-semibold tabular-nums ${WRAP}`}>{say(r[s.id], unit)}</span></p>
     <div aria-hidden className="relative h-2.5"><span className="absolute inset-y-0 w-px bg-border" style={{ left: share(-lo) }} />
       {!!r[s.id] && <span data-bar className={`absolute inset-y-0 min-w-px ${r[s.id] > 0 ? 'rounded-r' : 'rounded-l'} ${LOOKS[i].fill}`} style={{ left: share(Math.min(0, r[s.id]) - lo), width: share(Math.abs(r[s.id])) }} />}</div></div>;
   const [only] = series;
   return <>{series.length === 1 && <p className={`text-sm text-muted-foreground ${WRAP}`}>{only.label}</p>}
-    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} className="border-t pt-4 pb-3 first-of-type:border-t-0">
+    {rows.map((r) => <Part key={r.id} id={r.id} label={nameOf(r, x)} data-whole={series.length === 1} className="border-t pt-4 pb-3 first-of-type:border-t-0">
       <div className="min-w-0 overflow-hidden">{series.length === 1 ? bar(r, only, 0, nameOf(r, x)) : <><h3 className={`font-semibold ${WRAP}`}>{nameOf(r, x)}</h3>{series.map((s, i) => bar(r, s, i, s.label))}</>}</div></Part>)}</>;
 }
 
@@ -106,8 +106,8 @@ function Lines({ rows, series, x, unit }) {
   return <div className="@container">
     {unit && <p className={`mb-3 text-sm text-muted-foreground ${WRAP}`}>{unit}</p>}
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-1 pt-1 text-xs text-muted-foreground">
-      <div aria-hidden data-axis className="flex h-52 flex-col-reverse justify-between tabular-nums">{steps.map((s, i) => <span key={i} className="flex h-0 items-center justify-end">{s}</span>)}</div>
-      <div data-plot onClick={tap} className="relative mx-2 h-52 cursor-pointer">
+      <div aria-hidden data-axis data-whole className="flex h-52 flex-col-reverse justify-between tabular-nums">{steps.map((s, i) => <span key={i} className="flex h-0 items-center justify-end">{s}</span>)}</div>
+      <div data-plot data-whole role="img" aria-label="Plot" onClick={tap} className="relative mx-2 h-52 cursor-pointer">
         <div aria-hidden className="absolute inset-0 flex flex-col justify-between">{steps.map((s, i) => <span key={i} className="h-px bg-border" />)}</div>
         <span aria-hidden className="absolute inset-y-0 w-px bg-muted-foreground" style={{ left: `${p * 100}%` }} />
         <svg aria-hidden viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" fill="none" stroke="currentColor" strokeLinejoin="round">{series.map((s, i) => <g key={s.id} className={LOOKS[i].text}>

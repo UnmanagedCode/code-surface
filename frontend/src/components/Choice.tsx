@@ -18,7 +18,7 @@ export const fields = { prompt: 'text', detail: 'text', multi: 'flag', options: 
 export const check = (d: any) => (typeof d.prompt !== 'string' || !d.prompt ? '"prompt" must hold the question.' : needList(d, 'options', ['id', 'label']));
 function Option({ at, label, className, children }: { at: string; label: string; className: string; children: ReactNode }) {
   const { marks, ...place } = usePlace(at, useMarked());
-  return <label className={cn(className, marks)} {...place} data-ref={at} data-label={label}>{children}</label>;
+  return <label className={cn(className, marks)} {...place} data-ref={at} data-label={label} data-whole>{children}</label>;
 }
 export default function Choice({ data }: { data: any }) {
   const ref = useAddress(); const id = useId();

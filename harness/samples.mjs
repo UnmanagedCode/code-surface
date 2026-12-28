@@ -101,10 +101,14 @@ export default function Deliveries({ data, title }) {
 }` },
 };
 export const order = ['top', 'now', 'options', 'store', 'plan', 'flow', 'load', 'risks', 'idea', 'bar'];
-/** Steps in steps, of which the line that opens one stands outside of its `Part`, and in one a line that opens the part: for the pictures of Point mode. */
+/** Steps in steps, of which the line that opens one stands outside of its `Part`, and in one a line that opens the part; a paragraph, and an option that is high: for the pictures of Point mode. */
 export const guide = sent({ ...bars, guide: { kind: 'steps', title: 'How a turn goes', data: { steps: [
     { id: 'draw', name: 'Draw', line: 'Take one card.', text: 'Always from the pile, never from the discards.', steps: [{ id: 'empty', name: 'If the deck is empty', line: 'Shuffle the discards.', text: 'They are the new deck.' }, { id: 'full', name: 'If your hand is full', line: 'Discard one first.', text: 'Seven cards is the most.' }] },
-    { id: 'play', name: 'Play', line: 'Put one card down.', text: 'Face up, so that everyone can see it.', more: 'Which cards may be put down' }] } } }, {
+    { id: 'play', name: 'Play', line: 'Put one card down.', text: 'Face up, so that everyone can see it.', more: 'Which cards may be put down' }] } },
+  words: { kind: 'text', title: 'Before the first turn', data: { text: 'Shuffle **all** the cards, then deal `7` to each player and put the rest face down.' } },
+  ask: { kind: 'ask', title: 'House rule', data: { id: 'rule', questions: [{ id: 'q', header: 'Rule', question: 'How is a tie settled?', options: [
+    { id: 'card', label: 'One more card each', description: 'The higher card wins.', preview: Array.from({ length: 40 }, (_, i) => `${i + 1}. Each tied player draws; the higher card wins, else draw again.`).join('\n') },
+    { id: 'split', label: 'Split the points', description: 'No more cards.' }] }] } } }, {
   components: { Steps: `import { Card, Part } from '@surface/kit';
 export const about = { description: 'Steps in steps.', example: { steps: [{ id: 'a', name: 'Draw', line: 'Take one card.', text: 'From the pile.' }] } };
 export const check = (d) => (Array.isArray(d.steps) ? null : '"steps" must be a list.');

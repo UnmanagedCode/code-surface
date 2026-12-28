@@ -85,6 +85,7 @@ export default function Verdict({ data }) {
 - The layout only says where data is. What depends on it, such as a condition or a sum, belongs in the component.
 - To draw your AskUserQuestion yourself, bind your component to `$ask` and use `useAsk` from the kit.
 - To hold other components, draw `<Parts parts={data.parts} />` from the kit: the layout names them in `parts`. If yours exports `fields`, add `parts: 'any'`.
+- With Point the user comments on what you draw: a tap names the line, paragraph, cell or button under it. Put `data-whole` on an element that is one thing with all in it, such as a card, or one tag in a row of tags: every tap in it then names that element.
 - A tick holds only while all that its component shows is the same: for entries that are ticked independently, draw one component per entry, with `each`.
 - Put a bar or strip of your own in `<Dock>` from the kit (`<Dock edge="top">` for the top): it stays at that edge of the screen, and the rest scrolls beside it.
 - To open something over the surface, or in a panel at its edge, use `@surface/components/Dialog`: look up `dialog`.

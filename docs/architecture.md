@@ -133,7 +133,7 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - **What no event brought is applied first** (`catchUp`): by the conductor's next `update_surface`, `read_surface` or `propose_save`, and before a plan that an event brings. Each plan after what the surface has seen, in order, decided or not.
 - **What a surface has seen** is `seen` in `state.json`: ids of cc's latest events (`markOf`), which hold when cc numbers them anew. Reading goes back from the latest events as far as one of them. Where none is there (a rewind past all of them, a renewal) or nothing was noted (reopened while the session was not running), only a plan that cc waits on is applied.
 - A surface that gets a session, or is opened again, notes where the session stands (`look`): before what cc waits on, so that a waiting plan is not yet seen. A plan that cc waits on goes on a surface that a call creates or takes over (`begin`), on top of the call.
-- Every read is of cc's latest events (`back`). While cc waits on a plan that they do not hold, it goes on until it does.
+- `catchUp` and `look` read from cc's latest events back (`back`). While cc waits on a plan that they do not hold, they go on until it does.
 - **A plan is one surface's** (`isDone`): what one has had (`applied`, `had` in `state.json`), no other applies.
 - Every read of cc that a call makes comes before its first write.
 - `update_surface` compares what can be approved before and after its change, and says what is [no longer](protocol.md#tools).
@@ -159,7 +159,7 @@ An ask is open exactly while cc waits on it:
 | Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
 | Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
 | A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
-| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
+| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown ([gap](#accepted-gaps)) |
 
 **A surface shows a question only if cc waits on it, or it came after the surface got its session**; the one it holds is followed on. `since` in `state.json` is that point, set when a surface gets a session and when one is opened again: ids of the latest events up to it, which a replay keeps, though it numbers them anew and holds fewer a turn. A question that is such an event, or comes before one, is passed by (`passed`). Where the events that cc hands out hold none of them, every question in them counts as asked since.
 
@@ -339,6 +339,7 @@ Questions and turns:
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
 - A plan that was presented and decided while the plugin was down is shown only from the conductor's next call on.
+- The page and a send go by cc's latest 500 events only. A plan that cc still waits on and that is older than those cannot be approved on the surface, also where `back` puts it there, as on a surface created after them: **Approve** is off, and the page says that the conductor is no longer waiting. A surface that is already followed gets such a plan only at the conductor's next call, after a restart of the plugin or a dropped connection. It can still be decided in chat.
 - After a rewind far back or a context renewal, a plan that was submitted and then approved or sent back while nobody had the page open can be missing from the surface: its steps stand as before, and nothing says so. This happens when cc no longer has any of the last 200 events that the surface has seen. The call that finds this reads all that cc has, which can take a while.
 - After a surface is reopened while its session is not running, a plan submitted and decided before the conductor's next call can be missing in the same way. A later plan that changes only one step then stands beside outdated ones.
 - The read for a missed plan grows with what the session did since the surface last saw its events.
@@ -353,6 +354,7 @@ Input and components:
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
 - A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
+- A surface that is opened again can show its own question closed with no answer marked, though it was answered while the surface was finished: when another question was asked meanwhile, the answer to its own is not read.
 - A rewind far back, to before the last 200 events that the session had when the surface got it, can show an old question there again.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.

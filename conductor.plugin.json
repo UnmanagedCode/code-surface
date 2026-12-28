@@ -75,7 +75,7 @@
             "template": {
               "type": "string",
               "minLength": 1,
-              "description": "The library template you follow."
+              "description": "A library template to start from: its layout goes up after what is there, with the components it needs. `layout` in the same call lies on top of it, and null there leaves out one of its items. The answer holds its guide and, in `no_data`, what to `set` and in which form."
             },
             "project": {
               "type": "string",
@@ -162,6 +162,10 @@
               "items": {
                 "type": "string"
               }
+            },
+            "guide": {
+              "type": "string",
+              "description": "Of the template that this call named."
             }
           },
           "required": [
@@ -292,7 +296,8 @@
               "type": [
                 "string",
                 "null"
-              ]
+              ],
+              "description": "What it was started from. `search_library` with this `name` gives its guide."
             },
             "order": {
               "type": "array",
@@ -454,7 +459,7 @@
       },
       {
         "name": "search_library",
-        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one in full: its data format, or its source.",
+        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one in full: its layout and guide, its data format, or its source.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",

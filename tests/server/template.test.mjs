@@ -1,0 +1,106 @@
+// Rule: a template is the bottom layer of an ordinary update: it puts its layout up, never its example, never changes or removes
+// an item that is there, and leaves no tie behind.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { formOf, startFrom } from '../../src/template.js';
+import { rig, sent, text } from '../rig.mjs';
+
+const GAUGE = (word = 'at') => `export const about = { description: 'One number.', example: { value: 3 } };
+export default function Gauge({ data }) { return <b>${word} {data.value}</b>; }`;
+const builtIn = (name) => ({ ...JSON.parse(fs.readFileSync(new URL(`../../library/templates/${name}/template.json`, import.meta.url), 'utf8')), guide: fs.readFileSync(new URL(`../../library/templates/${name}/guide.md`, import.meta.url), 'utf8') });
+/** A surface of another session on the same store. */
+const elsewhere = async (r, args, n = 2) => {
+  const sessionId = `sess${n}`;
+  if (!r.cc.others.some((o) => o.sessionId === sessionId)) r.cc.others.push({ ...r.cc.row, id: `inst-${n}`, sessionId });
+  return r.tool('update_surface', { surface: `other-${n}`, title: 'Other', ...args }, { sessionId });
+};
+/** Saves a template that was offered from the surface `demo`. */
+const save = async (r, a) => {
+  const v = await r.tool('propose_save', { type: 'template', description: 'x', guide: 'Ask.', ...a }); assert.ok(v.proposal, v.error);
+  const p = r.view().proposals.find((x) => x.id === v.proposal); assert.equal((await r.post('save', { id: p.id, hash: p.hash })).status, 200);
+};
+
+test('the form of sample values: the keys of objects, those not in every one, lists, and types other than text', () => {
+  assert.equal(formOf([[{ id: 'a', label: 'A' }, { id: 'b', label: 'B', recommended: true }]]), '[{id, label, recommended?: true|false}]');
+  assert.equal(formOf([{ rows: [{ tags: ['x'] }, { tags: [] }], n: 1, on: false, none: null }]), '{rows: [{tags: [text]}], n: number, on: true|false, none: null}');
+  assert.deepEqual([formOf(['x']), formOf([[]]), formOf([{}]), formOf([[], [1]])], ['text', '[]', '{}', '[number]']);
+  assert.equal(formOf([['x', 2, null, { a: 'b' }, ['y']]]), '[text|number|{a}|[text]|null]');
+});
+
+test('what a template and a call say together: the call lies on top, what stands there as it is is left out, another item of a name is a problem', () => {
+  const template = { layout: { top: { kind: 'top-strip' }, a: { kind: 'text', bind: 'a' }, b: { kind: 'text', bind: 'b' }, c: { kind: 'text', bind: 'c' } } };
+  const own = { z: { kind: 'text', bind: 'z' }, a: { kind: 'page', bind: 'a' }, b: null };
+  const { nodes, problems } = startFrom(template, own, { top: { node: { kind: 'top-strip' } } });
+  assert.deepEqual([Object.entries(nodes), problems], [[['a', own.a], ['b', null], ['c', template.layout.c], ['z', own.z]], []]);
+  const clash = startFrom(template, {}, { c: { node: { kind: 'table' } } });
+  assert.deepEqual([Object.keys(clash.nodes), clash.problems.map((p) => p.at)], [['top', 'a', 'b'], ['c']]);
+  assert.ok(clash.problems[0].message.includes('"layout": {"c": {"kind":"text","bind":"c"}}'), 'it holds the node to send');
+});
+
+for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) test(`${name}: one call puts it up, without its example, and says once what to set and in which form`, async (t) => {
+  const r = await rig(t); const { layout, context, guide } = builtIn(name);
+  const v = await r.put(undefined, { template: name });
+  assert.deepEqual([v.problems, v.guide, r.view().order, r.app.store.meta('demo').context], [[], guide, Object.keys(layout), {}]);
+  const told = (lines, n) => lines.join('\n').split(new RegExp(`(?<![\\w-])${n} = `)).length - 1;
+  for (const [n, value] of Object.entries(context)) {
+    assert.equal(told(v.no_data, n), 1, `${n} is told once`);
+    assert.ok(v.no_data.some((l) => l.includes(`${n} = ${formOf([value])}`)), `${n} has its form`);
+  }
+  const later = await r.tool('update_surface', { no_change: true });
+  assert.deepEqual([later.guide, later.no_data.length > 0, later.no_data.filter((l) => l.includes(' = '))], [undefined, true, []]);
+  const all = await r.put(undefined, { set: context });
+  assert.deepEqual([all.problems, all.no_data], [[], []]);
+});
+
+test('what the same call sets is not listed; the guide ends the text', async (t) => {
+  const r = await rig(t);
+  const v = await r.put(undefined, { template: 'compare-options', set: { question: 'Which one?' } });
+  assert.ok(v.no_data.length && !v.no_data.join().includes('question'));
+  await r.put(undefined, { layout: { deciding: null, options: null, pick: null, top: null, bar: null } });
+  const t2 = await r.tool('update_surface', { template: 'compare-options' }, { format: 'text' });
+  assert.match(t2.text, /\nWithout data yet: deciding \(text\): deciding = text\n/);
+  assert.ok(t2.text.endsWith(builtIn('compare-options').guide));
+});
+
+test('a name that no waiting line has is told at what shows it, and one that nothing shows is not told', async (t) => {
+  const r = await rig(t);
+  await save(r, { name: 'headed', layout: { a: { kind: 'text', title: { bind: 'heading' }, bind: { text: 'body' } }, b: { kind: 'text', bind: { text: 'extra' } } }, context: { heading: 'H', body: 'B', extra: 'E' } });
+  assert.deepEqual((await r.put(undefined, { template: 'headed', layout: { b: null } })).no_data, ['a (text): body = text', 'a (text): heading = text']);
+});
+
+test('on a surface with items, those keep node, time and place, the new ones come last, and a clash changes nothing', async (t) => {
+  const r = await rig(t, { items: { top: { kind: 'top-strip' }, mine: text('x') } });
+  const before = r.app.store.meta('demo').layout; const sentAt = r.view().sentAt;
+  await r.put(undefined, { template: 'compare-options' });
+  const after = r.app.store.meta('demo').layout;
+  assert.deepEqual([r.view().order, after.top, after.mine], [['top', 'mine', 'deciding', 'options', 'pick', 'bar'], before.top, before.mine]);
+  assert.deepEqual([r.view().sentAt.top, r.view().sentAt.mine], [sentAt.top, sentAt.mine]);
+  await r.put({ deciding: text('other') });
+  const was = JSON.stringify(r.app.store.meta('demo'));
+  const v = await r.tool('update_surface', { template: 'compare-options', title: 'New', set: { question: 'Q' } });
+  assert.deepEqual([v.code, v.details.problems.map((p) => p.at)], ['INVALID', ['deciding']]);
+  assert.equal(JSON.stringify(r.app.store.meta('demo')), was);
+  assert.match(v.error, /"layout": \{"deciding": \{"kind":"text",/);
+  await r.put(undefined, { template: 'compare-options', layout: { deciding: null } });
+  assert.deepEqual(r.view().order, ['top', 'mine', 'options', 'pick', 'bar']);
+});
+
+test('the components of a template come along, all of them; one sent in the call wins; the library entry has no tie to the surface', async (t) => {
+  const r = await rig(t);
+  await r.put(undefined, { components: { Gauge: GAUGE() } });
+  await save(r, { name: 'measure', layout: { g: { bind: 'g' } }, context: { g: { kind: 'gauge', data: { value: 1 } } } });
+  const source = async (n) => (await r.tool('read_surface', { components: ['Gauge'] }, { sessionId: `sess${n}` })).full.components.Gauge;
+  await elsewhere(r, { template: 'measure' });
+  assert.equal(await source(2), GAUGE(), 'it comes although no item names it yet');
+  await elsewhere(r, { template: 'measure', components: { Gauge: GAUGE('own') } }, 3);
+  assert.equal(await source(3), GAUGE('own'));
+  await r.put(undefined, { components: { Gauge: GAUGE('new') } }); await save(r, { name: 'measure', layout: { g: { bind: 'g' } }, context: { g: { kind: 'gauge', data: { value: 1 } } } });
+  await elsewhere(r, { set: { g: { kind: 'gauge', data: { value: 2 } } } });
+  assert.equal(await source(2), GAUGE(), 'a newer entry changes nothing on a surface');
+  fs.rmSync(path.join(r.data, 'library'), { recursive: true });
+  await r.stop(); await r.boot();
+  assert.equal(await source(2), GAUGE());
+  assert.equal((await elsewhere(r, { ...sent({ h: { kind: 'gauge', data: { value: 3 } } }) })).error, undefined);
+});

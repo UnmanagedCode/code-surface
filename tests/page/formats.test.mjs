@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../../server.js';
-import { rig, sent } from '../rig.mjs';
+import { rig } from '../rig.mjs';
 import { openPage } from './browser.mjs';
 
 const FORMAT_2 = fileURLToPath(new URL('../fixtures/format-2', import.meta.url));
@@ -32,8 +32,11 @@ test('a stored surface shows its items and nothing beside them, and its componen
 test('its library entries are found and draw on another surface', async (t) => {
   const r = await on(t);
   r.cc.others.push({ ...r.cc.row, id: 'inst-2', sessionId: 'sess2' });
-  const v = await r.tool('update_surface', { surface: 'new', title: 'New', template: 'measure', ...sent({ m: { kind: 'meter', data: { value: 1, marks: [] } } }) }, { sessionId: 'sess2' });
-  assert.deepEqual([v.error, v.problems], [undefined, []]);
+  const call = (a) => r.tool('update_surface', { surface: 'new', ...a }, { sessionId: 'sess2' });
+  const up = await call({ title: 'New', template: 'measure' });
+  assert.deepEqual([up.error, up.no_data], [undefined, ['m (meter): m = {value: number, marks: []}']]);
+  const v = await call({ set: { m: { value: 1, marks: [] } } });
+  assert.deepEqual([v.error, v.problems, v.no_data], [undefined, [], []]);
   assert.equal((await r.tool('search_library', { name: 'measure' })).matches[0].guide, 'Ask what to measure.');
 });
 

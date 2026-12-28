@@ -117,18 +117,13 @@ test('searching finds templates and kinds by what they are for, and in full by n
   assert.equal((await r.tool('search_library', { name: 'nope' })).code, 'INVALID');
 });
 
-test('following a template records its name and order, puts none of its example on the page, and brings its components', async (t) => {
+test('a surface keeps the name of the template that it was started from, and an unknown name is refused', async (t) => {
   const r = await rig(t);
-  await r.put(undefined, { components: { Gauge: GAUGE() } });
-  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask what to measure.', order: ['top', 'g'], ...example({ g: { kind: 'gauge', data: { value: 1 } }, top: text('What') }) });
-  await save(r, r.view().proposals[0]);
-  await elsewhere(r, { template: 'measure', ...sent({ g: { kind: 'gauge', data: { value: 9 } }, top: text('Heat'), z: choice() }) });
-  const meta = r.app.store.meta('other-2');
-  assert.deepEqual([meta.template, r.app.store.read('other-2').order], ['measure', ['top', 'g', 'z']]);
-  const v = await elsewhere(r, { template: 'shape-an-idea' }, 3);
-  assert.deepEqual([v.problems, r.app.store.read('other-3').order], [[], []]);
-  assert.equal((await elsewhere(r, { template: 'nope' }, 4)).code, 'INVALID');
-  await settle();
+  await elsewhere(r, { template: 'shape-an-idea' });
+  assert.equal((await r.tool('read_surface', {}, { sessionId: 'sess2' })).template, 'shape-an-idea');
+  const v = await elsewhere(r, { template: 'nope' }, 3);
+  assert.deepEqual([v.code, v.error], ['INVALID', 'There is no template "nope". search_library lists those there are.']);
+  assert.equal(r.app.store.exists('other-3'), false);
 });
 
 // Rule: what a component can import is found in the library, with its source: one entry per file of `@surface/ui`, and the kit.
@@ -157,9 +152,10 @@ test('the source of message-bar and top-strip is shown and imports only what a c
   }
   for (const name of ['text', 'save-offer', 'choice']) assert.equal((await find(name)).source, '', name);
   for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) {
-    const { order, layout } = JSON.parse((await find(name)).format);
-    assert.deepEqual([layout[order[0]], layout[order.at(-1)]], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
+    const nodes = (await find(name)).source.split('\n').map((l) => JSON.parse(l.slice(l.indexOf(': ') + 2)));
+    assert.deepEqual([nodes[0], nodes.at(-1)], [{ kind: 'top-strip' }, { kind: 'message-bar' }], name);
   }
+  assert.match((await r.tool('search_library', { name: 'compare-options' }, { format: 'text' })).text, /^template compare-options \(built-in\): .*\nIts layout:\ntop: \{"kind":"top-strip"\}\n[^]*\nTo "set":\n[^]*\nquestion = text\n\n- Ask first/);
   for (const name of ['send', 'useQueue', 'usePoint', 'openSession', 'finish', 'useSurface', 'Card', 'SendStatus']) assert.ok((await r.tool('search_library', { name })).matches.some((m) => m.name === 'kit'), name);
 });
 

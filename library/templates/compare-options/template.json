@@ -1,13 +1,5 @@
 {
   "description": "Compare options: choose between alternatives that are already known.",
-  "title": "Compare options",
-  "order": [
-    "top",
-    "deciding",
-    "options",
-    "pick",
-    "bar"
-  ],
   "layout": {
     "top": {
       "kind": "top-strip"
@@ -15,69 +7,67 @@
     "deciding": {
       "kind": "text",
       "title": "What is being decided",
-      "bind": "deciding"
+      "bind": {
+        "text": "deciding"
+      }
     },
     "options": {
       "kind": "compare",
       "title": "Side by side",
-      "bind": "options"
+      "bind": {
+        "criteria": "criteria",
+        "options": "options"
+      }
     },
     "pick": {
       "kind": "choice",
-      "bind": "pick"
+      "title": "Your choice",
+      "bind": {
+        "prompt": "question",
+        "options": {
+          "each": "options",
+          "bind": {
+            "label": "title",
+            "recommended": "recommended"
+          }
+        }
+      }
     },
     "bar": {
       "kind": "message-bar"
     }
   },
   "context": {
-    "deciding": {
-      "text": "Where the app keeps its data. It must survive a restart. The write speed of files is not measured yet."
-    },
-    "options": {
-      "criteria": [
-        {
-          "id": "setup",
-          "label": "Setup"
+    "deciding": "Where the app keeps its data. It must survive a restart. The write speed of files is not measured yet.",
+    "criteria": [
+      {
+        "id": "setup",
+        "label": "Setup"
+      },
+      {
+        "id": "speed",
+        "label": "Write speed"
+      }
+    ],
+    "options": [
+      {
+        "id": "sqlite",
+        "title": "SQLite",
+        "values": {
+          "setup": "One package",
+          "speed": "Measured: fast enough"
         },
-        {
-          "id": "speed",
-          "label": "Write speed"
+        "recommended": true
+      },
+      {
+        "id": "files",
+        "title": "JSON files",
+        "values": {
+          "setup": "None",
+          "speed": "Not verified"
         }
-      ],
-      "options": [
-        {
-          "id": "sqlite",
-          "title": "SQLite",
-          "values": {
-            "setup": "One package",
-            "speed": "Measured: fast enough"
-          },
-          "recommended": true
-        },
-        {
-          "id": "files",
-          "title": "JSON files",
-          "values": {
-            "setup": "None",
-            "speed": "Not verified"
-          }
-        }
-      ]
-    },
-    "pick": {
-      "prompt": "Which store?",
-      "options": [
-        {
-          "id": "sqlite",
-          "label": "SQLite",
-          "recommended": true
-        },
-        {
-          "id": "files",
-          "label": "JSON files"
-        }
-      ]
-    }
+      }
+    ],
+    "question": "Which store?"
   }
 }

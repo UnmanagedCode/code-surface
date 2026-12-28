@@ -8,6 +8,7 @@ import { componentsIn, formProblems, hash } from './items.js';
 import { nodeProblems, resolve } from './layout.js';
 import { refusal } from './refusals.js';
 import { readJson, writeAtomic } from './store.js';
+import { formOf } from './template.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
 
@@ -59,16 +60,22 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
   function inFull(e) {
     if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
     if (e.type !== 'template') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
-    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: JSON.stringify({ order: e.order, layout: e.layout, context: e.context }, null, 2), guide: e.guide, source: '' };
+    const lines = (v, line) => Object.entries(v).map(line).join('\n');
+    return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: lines(e.context, ([n, x]) => `${n} = ${formOf([x])}`), guide: e.guide, source: lines(e.layout, ([n, node]) => `${n}: ${JSON.stringify(node)}`) };
+  }
+  /** What a match says in full, after its first line. */
+  function body(h) {
+    if (h.type === 'template') return ['Its layout:', h.source, 'To "set":', h.format, '', h.guide];
+    const from = h.type === 'component' ? `components/${componentOf(h.name)}` : h.type;
+    if (!h.format) return [`Import from '@surface/${from}'. Source:`, h.source];
+    return [`Give it data like this, with {"kind": "${h.name}", "bind": "<path>"}:`, h.format, ...(h.source ? ['', 'Source:', h.source] : [])];
   }
   const outcome = (s, text) => surfaces.update(s, (st) => { st.outcomes = [...(st.outcomes ?? []), text].slice(-20); });
 
   const library = {
     find,
-    /** A component and those it uses, from the template that is followed, saved on its own, or one that comes with the plugin: name → source. Null when there is none. */
-    component(name, project, template) {
-      const own = template ? find('template', template, project)?.components : null;
-      if (own?.[name]) return own;
+    /** A component and those it uses, saved on its own or one that comes with the plugin: name → source. Null when there is none. */
+    component(name, project) {
       return ((project ? saved('component', name, project) : null) ?? saved('component', name, null) ?? shipped(name))?.components ?? null;
     },
     async checkProject(name) { if (!PROJECT_RE.test(name) || !await cc.locate(name)) throw refusal('INVALID', `There is no project "${name}".`); },
@@ -79,9 +86,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       if (name) {
         const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope), ...imported.filter((e) => e.name === kindOf(name) || e.names.includes(name))].filter(Boolean).map(inFull);
         if (!hits.length) throw refusal('INVALID', `There is no template or component "${name}".`);
-        const from = (h) => (h.type === 'component' ? `components/${componentOf(h.name)}` : h.type);
-        const text = hits.map((h) => [`${h.type} ${h.name} (${h.scope}): ${h.description}`, ...(!h.format ? [`Import from '@surface/${from(h)}'. Source:`, h.source]
-          : [h.type === 'component' ? `Give it data like this, with {"kind": "${h.name}", "bind": "<path>"}:` : 'Laid out like:', h.format, ...(h.guide ? ['', h.guide] : []), ...(h.source ? ['', 'Source:', h.source] : [])])].join('\n')).join('\n\n');
+        const text = hits.map((h) => [`${h.type} ${h.name} (${h.scope}): ${h.description}`, ...body(h)].join('\n')).join('\n\n');
         return { structured: { matches: hits }, text };
       }
       const wanted = String(query ?? '').toLowerCase().split(/\W+/).filter((w) => w.length > 2);

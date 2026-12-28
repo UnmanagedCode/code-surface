@@ -5,6 +5,7 @@ import { NO_ASK } from './ask.js';
 import { CHANGES } from './blocks.js';
 import { at as contextAt, fileLabel, lies, outline as outlineOf, stepsOf } from './context.js';
 import { unfilled } from './layout.js';
+import { formOf } from './template.js';
 import { problemLine } from './updates.js';
 import { refusal } from './refusals.js';
 
@@ -33,24 +34,32 @@ export function createTools({ store, surfaces, updates, library, pages }) {
     if (store.has(name) && !store.exists(name)) throw refusal('INVALID', `The surface "${name}" cannot be read: its files are damaged. Choose another name.`);
     return store.exists(name);
   }
-  /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. */
-  function noData(s) {
+  /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. `example`: the data of a template
+   *  that was just named: each of its names with nothing in the context is told once, with its form, where something shows it. */
+  function noData(s, example = {}) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
     const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
-    const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => { const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f)); return [called(at, kind), ...files.map(from)].join(', '); }));
+    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n))); const toSet = (names) => names.map((n) => `${n} = ${formOf([example[n]])}`).join(', ');
+    const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => {
+      const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f));
+      const names = [...open].filter((n) => paths.some((p) => lies(p, n))); names.forEach((n) => open.delete(n));
+      return `${[called(at, kind), ...files.map(from)].join(', ')}${names.length ? `: ${toSet(names)}` : ''}`;
+    }));
     // What is drawn without it: the innermost item or part that would show it.
     const without = (f, r) => { const all = [...r.places].filter(([, p]) => p.shows(f)); return all.filter(([ref]) => !all.some(([o]) => o !== ref && lies(o, ref))); };
-    return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.flatMap(([, r]) => without(f, r)).map(([ref, { kind }]) => `${called(ref, kind)}: ${f}, ${from(f)}`))];
+    const rest = [...open].filter((n) => !empty.includes(n)).flatMap((n) => made.flatMap(([, r]) => without(n, r)).slice(0, 1).map(([ref, { kind }]) => `${called(ref, kind)}: ${toSet([n])}`));
+    return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.flatMap(([, r]) => without(f, r)).map(([ref, { kind }]) => `${called(ref, kind)}: ${f}, ${from(f)}`)), ...rest];
   }
   /** What the user sent and the conductor has not written, each with the path of the entry that it belongs to. */
   const unwritten = (s) => Object.entries(surfaces.unwritten(s)).map(([ref, { label, value, path }]) => ({ ref, label, value, path }));
-  const report = (s, notes = []) => {
+  /** `template`: the one that this call named. */
+  const report = (s, notes = [], template = null) => {
     const problems = [...notes, ...surfaces.takeProblems(s)].map(problemLine);
     const outcomes = library.takeOutcomes(s);
-    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s), unwritten: unwritten(s), library: outcomes };
+    return { surface: s, link: linkOf(s), state: surfaces.finished(s) ? 'finished' : 'active', page: pages.isOpen(s) ? 'open' : 'closed', problems, no_data: noData(s, template?.context), unwritten: unwritten(s), library: outcomes, ...(template ? { guide: template.guide } : {}) };
   };
-  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...(r.no_data.length ? [`Without data yet: ${r.no_data.join('; ')}`] : []),
-    ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, for a field of ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`)].join('\n');
+  const text = (r) => [`Surface "${r.surface}" (${r.state}, page ${r.page}): ${r.link}`, ...r.problems.map((p) => `Problem: ${p}`), ...r.no_data.map((n) => `Without data yet: ${n}`),
+    ...r.unwritten.map((u) => `Sent by the user and not written yet: ${u.label} (${u.ref}): ${u.value}${u.path ? `, for a field of ${u.path}` : ''}`), ...r.library.map((l) => `Library: ${l}`), ...(r.guide ? [`The template's guide:\n${r.guide}`] : [])].join('\n');
 
   const tools = {
     async update_surface(a, caller) {
@@ -69,7 +78,8 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       if (exists && session !== sid && surfaces.isLive(session) && !surfaces.finished(s)) throw refusal('OTHER_SESSION', `Another running session works on the surface "${s}".`, { session });
       if (!exists && !a.title?.trim()) throw refusal('NO_SURFACE', `There is no surface "${s}". Give a "title" to create it.`);
       if (a.project !== undefined) await library.checkProject(a.project);
-      if (a.template !== undefined && !library.find('template', a.template, a.project ?? (exists ? store.meta(s).project : null))) throw refusal('INVALID', `There is no template "${a.template}".`);
+      const template = a.template === undefined ? null : library.find('template', a.template, a.project ?? (exists ? store.meta(s).project : null));
+      if (a.template !== undefined && !template) throw refusal('INVALID', `There is no template "${a.template}". search_library lists those there are.`);
       const changes = [...CHANGES, 'components', 'template', 'project'].some((k) => a[k] !== undefined);
       if (exists && session === sid && !changes && !a.no_change && !a.finished) throw refusal('INVALID', 'This call changes nothing. Send what changed, or no_change: true.');
       const place = await surfaces.place(sid);
@@ -78,7 +88,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
         let notes = []; let broken = [];
         try {
-          if (changes) ({ notes, broken } = await updates.apply(s, { ...a, ...(a.template && !a.order && !store.meta(s).order.length ? { templateOrder: library.find('template', a.template, a.project ?? store.meta(s).project).order } : {}) }));
+          if (changes) ({ notes, broken } = await updates.apply(s, a, template));
         } catch (e) { if (fresh) store.remove(s); throw e; }
         if (session !== sid) {
           store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK } }); // the question of the session before
@@ -88,7 +98,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         surfaces.spoke(s, place);
         if (a.finished) await surfaces.setFinished(s, true);
         else if (session !== sid) await surfaces.refresh();
-        const r = report(s, notes);
+        const r = report(s, notes, template);
         return { structured: r, text: text(r) };
       });
     },

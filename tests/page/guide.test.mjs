@@ -57,18 +57,20 @@ test('the example that search_library gives of every kind draws as it is', async
   for (const kind of kinds) assert.deepEqual(await absent(page, kind, items[kind], shipped.includes(componentOf(kind)) ? namesOf : textsOf), [], `${kind} shows its text`);
 });
 
-for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`the template ${name} draws as it is, from built-in kinds`, async (t) => {
+for (const name of fs.readdirSync(new URL('library/templates/', root))) test(`the template ${name} is put up by its name, waits, and draws its example once that is set`, async (t) => {
   const r = await rig(t);
-  const [m] = (await r.tool('search_library', { name })).matches;
-  assert.ok(m.guide.includes('Finished when'));
-  const { order, layout, context } = JSON.parse(m.format); const items = itemsOf(layout, context);
-  assert.deepEqual([...order].sort(), Object.keys(items).sort());
-  assert.deepEqual((await r.put(undefined, { layout, set: context, template: name })).problems, []);
-  assert.deepEqual([r.view().order, r.app.store.meta('demo').components], [order, {}]);
+  const { layout, context } = JSON.parse(fs.readFileSync(new URL(`library/templates/${name}/template.json`, root), 'utf8'));
+  assert.ok((await r.put(undefined, { template: name })).guide.includes('Finished when'));
+  assert.deepEqual([r.view().order, r.app.store.meta('demo').components], [Object.keys(layout), {}]);
   const page = await openPage(t, r);
-  await allDrawn(page, order.length);
+  const bound = Object.entries(layout).filter(([, node]) => node.bind);
+  for (const [n, node] of bound) for (const s of [node.title, 'Waiting for content.']) await page.locator(`.item[data-ref="${n}"]`).getByText(s).first().waitFor();
+  assert.deepEqual((await r.put(undefined, { set: context })).no_data, []);
+  const items = itemsOf(layout, context);
+  await allDrawn(page, Object.keys(layout).length);
+  await until('nothing to be waiting', async () => !(await page.getByText('Waiting for content.').count()));
   assert.equal(await page.getByText(BROKEN).count(), 0);
-  for (const n of order) assert.deepEqual(await absent(page, n, items[n]), [], `${n} shows all its text`);
+  for (const n of Object.keys(layout)) assert.deepEqual(await absent(page, n, items[n]), [], `${n} shows all its text`);
 });
 
 test('the skill\'s plan block can be approved', async (t) => {

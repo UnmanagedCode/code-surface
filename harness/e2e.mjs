@@ -334,12 +334,13 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   const before = [['user', 'one'], ['assistant', [{ type: 'text', text: 'ok' }]], ['user', 'START']];
   const turns = [slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.']), slow('My answer', ['Good.']), turn('✅', ['Back.']), slow(MARKER, ['Sorry.'])];
   const quiet = { 'I approve the plan': QUIET, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET };
-  const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
-    question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
+  // Each session gets ids of its own, as cc's are: a plan that one surface has had goes to no other.
+  const cases = { plan: { lines: (how) => [...before, ...use(`tu_p_${how}`, 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
+    question: { lines: (how) => [...before, ...use(`tu_q_${how}`, 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
   const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
   const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
   for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
-    const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines, turns), does: quiet });
+    const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines(how), turns), does: quiet });
     let f = await open(name); if (what === 'question') await update(sid, sent({ question: ASKS }));
     await until(`the ${what} to be open`, () => c.button(f).isEnabled());
     if (how === 'restarted') await cc.restart();

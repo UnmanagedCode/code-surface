@@ -156,6 +156,35 @@ try {
         await held.abort(); await l.page.unrouteAll(); await f.getByRole('alert').waitFor(); await take('12-refused');
         await f.evaluate(() => localStorage.clear()); await l.page.context().close();
       }
+      // Each built-in template: put up by its name, then filled with its own example. The pictures show the whole canvas.
+      const templates = path.join(import.meta.dirname, '../library/templates');
+      /** A picture of the surface from the top to the end of what it holds: the window is made as high as that for it. */
+      const whole = async (l, f, name) => {
+        const more = await f.locator('main').evaluate((m) => m.scrollHeight - m.clientHeight);
+        await l.page.setViewportSize({ width: l.viewport.width, height: l.viewport.height + more }); await l.page.waitForTimeout(400);
+        await l.page.screenshot({ path: path.join(shots, `${l.size}-${l.scheme}-${name}.png`) }); await l.page.setViewportSize(l.viewport);
+      };
+      const lookAt = () => Promise.all(looks.map(async (l) => ({ ...l, page: await (await browser.newContext({ viewport: l.viewport, colorScheme: l.scheme, reducedMotion: 'reduce', isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage() })));
+      for (const template of fs.readdirSync(templates)) {
+        const by = await conductor([turn('', ['Noted.'])]); const name = template;
+        await cc.tool(by, 'update_surface', { surface: name, title: 'Where the app keeps its data', template });
+        const open = await lookAt();
+        await Promise.all(open.map(async (l) => { l.frame = await visit(l, name); await l.frame.getByText('Waiting for content.').first().waitFor(); await whole(l, l.frame, `template-${name}-1-waiting`); }));
+        await cc.tool(by, 'update_surface', { set: JSON.parse(fs.readFileSync(path.join(templates, template, 'template.json'), 'utf8')).context });
+        await Promise.all(open.map(async (l) => {
+          await l.frame.getByText('Waiting for content.').first().waitFor({ state: 'detached' });
+          if (template === 'review-a-plan') await l.frame.locator('.diagram svg').waitFor();
+          await l.page.waitForTimeout(500); await whole(l, l.frame, `template-${name}-2-filled`); await l.page.context().close();
+        }));
+      }
+      // The offer to save a template.
+      const Note = 'export default function Note({ data }) { return <p className="rounded-xl border p-4 text-sm">{data.words}</p>; }';
+      const sid9 = await conductor([turn('', ['Noted.'])]);
+      await cc.tool(sid9, 'update_surface', { surface: 'offer', title: 'A job that is done', ...sent({ top: { kind: 'top-strip' }, board: { kind: 'board', title: 'The work', data: { lanes: [{ id: 'todo', label: 'To do' }], cards: [{ id: 'a', title: 'A card of this job', lane: 'todo' }] } }, note: { kind: 'note', data: { words: 'Words of this job.' } }, offers: { kind: 'save-offer' }, bar: { kind: 'message-bar' } }), components: { Note } });
+      await cc.tool(sid9, 'propose_save', { type: 'template', name: 'triage', description: 'Sort a heap of work into what is next and what is not', guide: 'Ask which lanes count.\n\n- One card per piece of work.\n- Finished when every card is in a lane.', layout: { note: { kind: 'note', title: 'A word on it', bind: 'note' } },
+        context: { board: { lanes: [{ id: 'now', label: 'Now' }, { id: 'later', label: 'Later' }], cards: [{ id: 'x', title: 'A made-up card', lane: 'now' }] }, note: { words: 'Made-up words.' } } });
+      const offered = await lookAt();
+      await Promise.all(offered.map(async (l) => { const f = await visit(l, 'offer'); await f.locator('.proposal').getByText('A made-up card').waitFor(); await whole(l, f, 'template-offer'); await l.page.context().close(); }));
       // Every component that comes with the plugin, one picture each.
       for (const { scheme, size, viewport } of looks) {
         const l = { page: await (await browser.newContext({ viewport, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage() }; const f = await visit(l, 'components');

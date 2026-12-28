@@ -498,6 +498,28 @@ step('a component is offered, saved by the user, and used on a surface of anothe
   await (await open('reuse-demo')).getByText('saved 3 for sure').waitFor();
 });
 
+step('a template is offered from a filled surface, saved by the user, and put up by another session in one call, which waits and is filled', async () => {
+  const sid = await session('tpl-source', [], { first: sent({ what: { kind: 'text', title: 'What is being decided', data: { text: 'Where this job keeps its data.' } }, offers: { kind: 'save-offer' } }) });
+  const f = await open('tpl-source');
+  await cc.tool(sid, 'propose_save', { type: 'template', name: 'decide', description: 'Decide one thing', guide: 'Ask what is to be decided.', context: { what: { text: 'A made-up decision.' } } });
+  await f.getByText('A template for all projects').waitFor(); await f.getByText('A made-up decision.').waitFor(); await f.getByText(/The same for every job/).waitFor(); await shot('proposal-template');
+  await f.getByRole('button', { name: 'Save', exact: true }).click();
+  await until('the library', () => fs.existsSync(path.join(cc.dataDir, 'library/all/templates/decide/1/entry.json')));
+  const other = await session('tpl-reuse', [], { bare: true, first: { template: 'decide' } });
+  const g = await open('tpl-reuse'); await g.getByText('Waiting for content.').waitFor(); await g.getByText('What is being decided').waitFor(); await shot('template-waiting');
+  await update(other, { set: { what: { text: 'This job decides where to keep its data.' } } });
+  await g.getByText('This job decides where to keep its data.').waitFor(); assert.equal(await g.getByText('Waiting for content.').count(), 0); await shot('template-filled');
+});
+
+step('review-a-plan is put up by its name, and a plan whose block has only set is approved on the surface', async () => {
+  await session('review-demo', [turn('START', [{ plan: block({ set: { plan: planItem('Add the schema').data } }) }]), slow('I approve the plan', ['Started.'])], { mode: 'plan', bare: true, first: { template: 'review-a-plan' }, does: { 'I approve the plan': QUIET } });
+  const f = await open('review-demo'); await f.getByText('Waiting for content.').first().waitFor();
+  await f.say('START'); await f.getByText('Add the schema').first().waitFor();
+  const from = mark(); await f.getByRole('button', { name: 'Approve', exact: true }).click(); await f.getByText('You approved this plan').waitFor();
+  await until('the approval to reach the CLI', () => inbox(from).length > 1);
+  assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
+});
+
 step('a file on another System is shown with its source, and said to be unreachable when it is', async () => {
   const far = path.join(cc.root, 'far'); const down = path.join(cc.root, 'far-is-down');
   fs.mkdirSync(far); execFileSync('git', ['init', '-q', far]); fs.writeFileSync(path.join(far, 'note.md'), 'from afar');

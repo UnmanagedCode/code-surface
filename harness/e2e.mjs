@@ -520,6 +520,17 @@ step('review-a-plan is put up by its name, and a plan whose block has only set i
   assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
 });
 
+step('compare-options is put up by its name, and its AskUserQuestion is answered there', async () => {
+  const sid = await session('compare-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { bare: true, first: { template: 'compare-options' }, does: { 'Answer to': QUIET, START: QUIET } });
+  const f = await open('compare-demo'); await f.getByText('Waiting for content.').first().waitFor();
+  assert.equal(await f.locator('.item[data-ref=question]').innerText(), '');
+  await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  const q = f.locator('.item[data-ref=question]'); await q.getByRole('radio', { name: 'SQLite' }).click(); await shot('template-asked');
+  const from = mark(); await q.getByRole('button', { name: 'Send answer', exact: true }).click();
+  await f.getByText('You answered.', { exact: true }).waitFor(); await until('the answer', () => inbox(from).length);
+  assert.deepEqual(inbox(from), ['Answer to "Which store?": "SQLite"']);
+});
+
 step('a file on another System is shown with its source, and said to be unreachable when it is', async () => {
   const far = path.join(cc.root, 'far'); const down = path.join(cc.root, 'far-is-down');
   fs.mkdirSync(far); execFileSync('git', ['init', '-q', far]); fs.writeFileSync(path.join(far, 'note.md'), 'from afar');

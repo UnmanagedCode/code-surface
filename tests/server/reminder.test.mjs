@@ -7,6 +7,10 @@ import { MARKER } from '../../src/reminders.js';
 import { block, choice, plan, rig, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const STORE = { question: 'Which store?', options: [{ label: 'SQLite' }, { label: 'Files' }] };
+/** A layout that shows the question, as an item or in a part. */
+const OWN = { components: { Own: 'export default () => null;' } };
+const BOUND = { layout: { ask: { kind: 'own', bind: '$ask' } }, ...OWN };
+const IN_PART = { layout: { x: { kind: 'page', parts: [{ id: 'in', kind: 'own', bind: '$ask' }] } }, ...OWN };
 /** A turn is judged from the end of the one before it, so each session here starts with one. */
 const started = async (t, o) => { const r = await rig(t, o); await r.cc.turn(r.quiet); await settle(); return r; };
 const reminded = (r, n = 1) => until('the reminder', () => r.cc.prompts().length === n);
@@ -115,7 +119,7 @@ describe('a turn that spoke says nothing about the next one', { concurrency: 8 }
 describe('an ask that cc waits on', { concurrency: 8 }, () => {
   const ASKS = {
     'a plan': [(r) => r.cc.plan(block(sent({ p: plan() }))), (r) => r.cc.plan('# No block')],
-    'a question': [async (r) => { await r.put({ q: choice('Which  store?') }); r.cc.ask([STORE]); }, async (r) => { await r.put({ q: choice('Which tests?') }); r.cc.ask([STORE]); }],
+    'a question': [async (r) => { await r.put(undefined, BOUND); r.cc.ask([STORE]); }, async (r) => { await r.put({ q: choice() }); r.cc.ask([STORE]); }],
   };
   for (const [what, [shown, unshown]] of Object.entries(ASKS)) {
     test(`${what} that is not shown is reminded, though the turn updated something else`, async (t) => {
@@ -133,10 +137,21 @@ describe('an ask that cc waits on', { concurrency: 8 }, () => {
       assert.match(r.cc.prompts()[0], /ended without updating/);
     });
   }
+  test('a question that a part shows draws nothing', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(async () => { await r.put(undefined, IN_PART); r.cc.ask([STORE]); }); await settle();
+    assert.deepEqual(r.cc.prompts(), []);
+  });
+  test('the reminder for a question says how to show it', async (t) => {
+    const r = await rig(t);
+    await r.cc.turn(r.quiet, () => r.cc.ask([STORE])); await reminded(r);
+    assert.equal(r.cc.prompts()[0], [MARKER, 'Your last turn ended on a question that the surface "demo" does not show, so the user cannot see it. This message is NOT the user\'s answer.',
+      'Bind an item to it with update_surface: "layout": {"question": {"kind": "ask", "bind": "$ask"}}, and give it its place in "order". Do not ask again: the question still waits.', 'Do nothing else for this message.'].join('\n'));
+  });
   test('a shown question that is changed or answered is no longer the one that cc waits on', async (t) => {
     const r = await rig(t);
     await r.cc.turn(() => ASKS['a question'][0](r)); await settle();
-    await r.cc.wake(() => r.put({ q: choice('Which queue?') })); await reminded(r);
+    await r.cc.wake(() => r.put({ ask: null })); await reminded(r);
     assert.match(r.cc.prompts()[0], /ended on a question/);
   });
   test('an unshown question is reminded about once, though cc still waits on it, also after a restart; the next one is reminded about again', async (t) => {
@@ -225,7 +240,7 @@ describe('a part that failed in the browser', { concurrency: 8 }, () => {
   });
   test('waits for the tool answer while a shown question waits', async (t) => {
     const r = await rig(t, { items: { a: text('one') } });
-    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([STORE])); await settle();
+    await r.cc.turn(() => r.put(undefined, BOUND), () => r.cc.ask([STORE])); await settle();
     await fail(r); await settle(); assert.deepEqual(r.cc.prompts(), []);
     assert.match((await r.quiet()).problems.join(), /x is null/);
   });

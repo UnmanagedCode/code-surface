@@ -29,6 +29,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
   | `sentAt` | Address → when the conductor last sent what is there: for each item, part and entry. Any other address has the time of the nearest around it (`keyAt`, `shared/names.js`) |
   | `askedAt` | Address of a mark of the conductor → when it was asked for |
 - **An item that waits** for its data has `waiting`: `file` or `content`. A part that waits is one of the kind `waiting`.
+- **`ask`** is the latest AskUserQuestion: `{id, questions, waits, said}` as in [`$ask` and `$answer`](#context), with `waits` false on a finished surface and on one that no session is followed for, and `at`: address of an item or part that shows it → the question ids there.
 - **`build`** in the state is the id of the built page. A page with another id reloads.
 - **A page** is known by an id it makes itself, in `page` of every request. It says goodbye when it leaves, and counts as gone after `GONE_MS` (`src/pages.js`) of silence, because cc's plugin proxy does not close the upstream request when a browser goes.
 
@@ -53,7 +54,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | Field | Holds |
 |---|---|
 | `text`, `textRev` | The message, and the id of its last edit |
-| `answers` | Drafts with `picks`: the ids of the chosen options |
+| `answers` | Drafts with `picks`: the ids of the chosen options. One with `question`, a question id of [`$ask`](#context), answers cc's AskUserQuestion, and can have own words or a note in `words`; any other is a pick on a `choice` |
 | `comments` | Drafts with `text`. For something inside the element at `ref`, picked with **Point**: `quote`, its words, if it has any; and `spot`, where these are not enough, which one it is: its tag, what is around it, and its number among those with the same words, or without words among those like it (`spotOf`, `frontend/src/state/spot.ts`). Both stay as they were at the tap |
 | `ticks` | Drafts of ticked rows |
 | `fields` | Drafts with `value`. One that takes the place of a value in the data has that in `start`; until the conductor has written the entry, the tools list it in `unwritten` |
@@ -74,6 +75,7 @@ Every draft has:
 | `key` | Its key in the queue of the page |
 
 - **Answer**: `{ok: true, text, left?}` with the message as sent, and in `left` as `[{section, key}]` what was left out: picks whose field is gone, and answers, ticks and values whose item or part waits for its data, or `{ok: true, repeated: true}` when all of it had gone out before.
+- **An answer to the AskUserQuestion** is accepted only if, by cc read afresh: its latest ask is that question, it waits on it, and no message is stamped with it; `$ask` is that ask and `$answer.waits`; `question` is one of its ids, `picks` are ids of that question's options, and no more than one unless it is `multiSelect`. The labels in the message are those of the question. Else the whole send is `STALE`.
 - **`STALE`** for picks, ticks and `fields` with `given` has `details.held: [{section, key}]`: the drafts that no longer hold, also when nothing else was sent than picks whose field is gone.
 
 ### Refusals
@@ -231,9 +233,9 @@ Both exist on every surface, empty before the first ask. [When they change](arch
 
 One text, made in `src/message.js`. Its parts, separated by an empty line, in this order; those without content are left out:
 
-1. The decision on a plan, or the answer to a question that cc waits on, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
+1. The decision on a plan, or the answers to the AskUserQuestion, in cc's own wording, so that cc pairs them. A plan takes the rest as its notes.
 2. What was written in the message box.
-3. The other answers, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
+3. The picks on a `choice`, in plain words naming the question, the comments, the ticks and the fields: one line each, for ticks one per table, with the address in brackets.
 
 A comment on something inside an element names that first, then in square brackets its `spot`, if it has one:
 

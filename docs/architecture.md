@@ -130,7 +130,8 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - A plan can be approved only while cc reports it as pending and the item has the content that came in that plan's own block. cc checks neither, so the server reads cc afresh right before sending. If the send fails, it restores plan mode.
 - A block is applied when its plan arrives, or later while cc still waits on that plan.
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
-- An answer to a question that cc waits on goes out in cc's own format, so cc pairs them; the `prompt` must have the question's words (`questionIndex`, `src/message.js`). Any other answer names its question.
+- An answer to cc's AskUserQuestion carries the question id it was made on, and goes out in cc's own format only while cc waits on that very ask ([below](#the-question), [what is checked](protocol.md#submit)). A pick on a `choice` always goes out in plain words that name its question, however cc's own questions are worded.
+- After cc confirms such an answer the question is closed at once (`closeAsk`); after `UNSURE` the echo tells.
 
 ### The question
 The latest AskUserQuestion of the session is data: `$ask` holds the question and `$answer` whether cc still waits on it and what was answered ([shapes](protocol.md#context)). They are two pieces so that answering does not change what is bound to the question. One ask is one `toolUseId` of cc; its question ids are made of it, so the same wording asked again has other addresses, content keys and React keys.
@@ -155,7 +156,9 @@ Two orders that need a rule:
 - **cc says that it waits before it sends the next question** (its flag follows the CLI's `assistant` envelope, the event the end of the block). So one that was seen to be over stays over (`closed`), though cc waits. Only a new replay of the history forgets that.
 - **A question can arrive while the rows are read.** `take` then leaves the surface alone: that event has asked for another refresh, whose rows are newer.
 
-A new ask that cc waits on and the surface shows counts as an update of the conductor.
+A new ask that cc waits on and the surface shows counts as an update of the conductor. It is shown where an innermost item or part would show `$ask/questions/<id>` (`askAt`, `src/open.js`); that decides too whether the [reminder](#reminders) comes, and what waits on the user.
+
+Accepted: a new ask that arrives between the last check of a send and its delivery. The text names its question, so the conductor can tell.
 
 ### What waits and what changed
 - **What waits is decided by the server** (`needs`, `src/open.js`), so it is the same on every device: open questions, plans that can be decided, and what the conductor marked with `needs_you` (`markedOf`, `src/items.js`), by its address in the item. A mark of the conductor ends when a draft on that address or in it was sent, or a plan decided. The draft must have been begun after the conductor last sent what is at its address, and after it asked (`askedAt`), or be on the same content; what a file changed since makes no difference to words (`createSubmit`, `src/submit.js`). `replied` in the state holds the `askedAt` that was replied to, so a mark that is set again waits again, and writing data leaves marks as they are. A mark ends too when its entry is taken out. `needs_you` is in no content key: it makes no pick outdated. A new mark on an id that is certainly not in the item is refused (`strangersIn`); in an own component, in what waits, or where a file can bring that very entry (`canCome`, `src/updates.js`), it is taken. By the same rule a mark stays when its entry goes: a file that fills something else in the item, or another entry, does not hold it.
@@ -295,7 +298,7 @@ Those that a user should know before starting are in the [README](../README.md#k
 
 Questions and turns:
 - After a restart of the plugin, an AskUserQuestion that is older than cc's last 500 events reads as over, though cc may still wait on it.
-- A question answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
+- A `choice` answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.

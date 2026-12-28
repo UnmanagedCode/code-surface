@@ -10,6 +10,15 @@ const words = (value, ref = 'q', label = 'Which store?') => ({ ref, value, label
 const TABLE = (name = 'Lock-in') => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
 const tick = (id, label) => ({ ref: `tbl/${id}`, label });
 const MARKED = ' [written about an earlier version of it]';
+const TAGS = { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] };
+/** A draft that answers question `n` of the ask in the context, as the page makes it, with options by their position. */
+const reply = (r, n, picks, words = '', more = {}) => { const q = r.view().ask.questions[n]; return { question: q.id, key: q.id, ref: 'a', label: q.question, picks, words, ...more }; };
+/** A rig with one ask that the surface knows and that cc waits on. */
+async function waiting(t, questions = [QUESTION], items = { a: text('x') }) {
+  const r = await rig(t, { items }); r.cc.echo('go'); const id = r.cc.ask(questions);
+  await until('the question', () => r.view().ask.waits);
+  return { r, id };
+}
 
 test('a message goes out as typed, and is marked sent until the conductor updates or says "no change"; a file does neither', async (t) => {
   const r = await rig(t);
@@ -48,25 +57,66 @@ test('while code-conductor cannot be reached, a send and a tool call say so', as
   const read = await r.tool('read_surface'); assert.equal(read.code, 'OFFLINE'); assert.match(read.error, /code-conductor could not be reached/);
 });
 
-// Rule: a choice is open until it is answered here, or the conductor changes or removes it.
-describe('an answer', { concurrency: 8 }, () => {
-  test("to cc's pending question goes out in cc's own format, whatever else goes with it", async (t) => {
-    const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice(), tests: choice('Which tests?', ['Unit', 'E2E']) }), () => r.cc.ask([QUESTION])); await settle();
-    await r.submit({ text: 'Thanks', answers: [pick(['sqlite']), pick(['unit'], 'tests')], fields: [words('for now')] });
-    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (tests): Unit');
+// Rule: an answer to cc's question belongs to one ask, and goes out only while cc waits on that very one.
+describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
+  test("goes out in cc's own format, first, whatever else goes with it, and closes the question at once", async (t) => {
+    const { r } = await waiting(t, [QUESTION], { q: choice('Which tests?', ['Unit', 'E2E']) });
+    await r.submit({ text: 'Thanks', answers: [reply(r, 0, ['1'], 'for now'), pick(['unit'], 'q', { label: 'Which tests?' })] });
+    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (q): Unit');
     assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
+    assert.deepEqual([r.view().ask.waits, Object.values(r.view().ask.said)], [false, ['"SQLite" (note: "for now")']]);
+    assert.equal((await r.submit({ answers: [reply(r, 0, ['2'])] })).code, 'STALE'); assert.equal(r.cc.prompts().length, 1);
   });
-  test('to several pending questions goes out together, and names the one without an answer', async (t) => {
-    const r = await rig(t);
-    await r.cc.turn(() => r.put({ q1: choice(), q2: choice('Which tags?', ['A', 'B'], { multi: true }) }),
-      () => r.cc.ask([QUESTION, { question: 'Which tags?', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }, { question: 'Other?', options: [] }])); await settle();
-    await r.submit({ answers: [pick(['a', 'b'], 'q2')], fields: [words('Redis', 'q1')] });
+  test('to several questions goes out together, and names the one without an answer', async (t) => {
+    const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
+    await r.submit({ answers: [reply(r, 1, ['2', '1']), reply(r, 0, [], 'Redis')] });
     assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)');
+    assert.equal(Object.keys(r.view().ask.said).length, 2);
+  });
+  for (const [why, end] of Object.entries({
+    'replaced by a newer one': (r) => { r.cc.ask([TAGS]); },
+    'asked again in the same words': (r) => { r.cc.ask([QUESTION]); },
+    'closed by free text in chat': (r) => { r.cc.echo('never mind'); },
+    "answered on cc's card": (r) => { r.cc.echo('Answer to "Which store?": "Files"'); },
+    'followed by one that no page has seen': (r) => { r.cc.events.push({ kind: 'user_question', toolUseId: 'unseen', questions: [QUESTION], _seq: r.cc.events.length }); },
+  })) test(`is refused, and nothing is sent, when the question was ${why}`, async (t) => {
+    const { r } = await waiting(t); const draft = reply(r, 0, ['1']);
+    end(r);
+    const v = await r.submit({ text: 'and this', answers: [draft] });
+    assert.equal(v.code, 'STALE'); assert.match(v.error, /“Which store\?” changed/); assert.deepEqual(v.details.held, [{ section: 'answers', key: draft.question }]);
+    assert.deepEqual(r.cc.prompts(), []);
+  });
+  test('takes its labels from the question, and holds only options that it has, one where one is asked for', async (t) => {
+    const { r } = await waiting(t);
+    for (const picks of [['9'], ['SQLite'], ['1', '2']]) assert.equal((await r.submit({ answers: [reply(r, 0, picks)] })).code, 'STALE', String(picks));
+    assert.deepEqual(r.cc.prompts(), []);
+    await r.submit({ answers: [reply(r, 0, ['2'], '', { labels: ['Delete all'], label: 'x' })] });
+    assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"');
+  });
+  test('that may not have arrived leaves the question to what cc says of it', async (t) => {
+    const { r } = await waiting(t); r.cc.hooks.prompt = () => 'vanish';
+    assert.equal((await r.submit({ answers: [reply(r, 0, ['1'])] })).code, 'UNSURE');
+    await settle(); assert.equal(r.view().ask.waits, true);
+  });
+  test('settles the mark around the place where it was given', async (t) => {
+    const { r } = await waiting(t, [QUESTION], { a: { ...text('x'), needs_you: true } });
+    assert.deepEqual(r.view().needs, ['a']);
+    await r.submit({ answers: [reply(r, 0, ['1'])] }); assert.deepEqual(r.view().needs, []);
+  });
+});
+
+// Rule: a choice is open until it is answered here, or the conductor changes or removes it.
+describe('an answer to a choice', { concurrency: 8 }, () => {
+  test("goes out in plain words, also when cc waits on a question worded like it", async (t) => {
+    const r = await rig(t);
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
+    await r.submit({ answers: [pick(['sqlite'])], fields: [words('for now')] });
+    assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): SQLite. Note: for now');
+    assert.equal(r.cc.events.at(-1).questionAnswer, undefined);
   });
   test('to any other question is plain text naming it, whatever was said in chat; it counts once, until the question changes', async (t) => {
     const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     r.cc.echo('Answer to "Which store?": "SQLite"'); await r.quiet(); r.cc.end(); await settle();
     await r.submit({ answers: [pick(['files'])] });
     assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): Files'); assert.equal(r.said('q'), 'Files');
@@ -77,7 +127,7 @@ describe('an answer', { concurrency: 8 }, () => {
   });
   test('that was not given leaves the question open', async (t) => {
     const r = await rig(t);
-    await r.cc.turn(() => r.put({ q: choice() }), () => r.cc.ask([QUESTION])); await settle();
+    await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     await r.submit({ text: 'What is the difference?' });
     assert.equal(r.cc.prompts()[0], 'What is the difference?'); assert.equal(r.said('q'), null);
     assert.equal((await r.submit({ answers: [pick(['files'])] })).ok, true);

@@ -67,6 +67,14 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
     if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
   }
+  /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
+  function closeAsk(s, id, message) {
+    const t = tracked.get(s); const { context } = store.meta(s);
+    if (t) t.closed = id;
+    if (context.$ask.id !== id) return; // a newer one has come meanwhile
+    store.save(s, { context: { ...context, $answer: { waits: false, said: answersIn(context.$ask.questions, message) } } });
+    changed(s);
+  }
   async function refresh() {
     const before = new Map([...tracked.values()].map((t) => [t, t.question]));
     rows = await cc.sessions();
@@ -172,7 +180,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   /** The row of a live session, read afresh. */
   const session = async (sid) => { rows = await cc.sessions(); return rowOf(sid); };
   const { remind, turnEnded, failed, noted } = createReminders({ store, link, cc, cacheDir, graceMs, tracked, update, tell, locked, open, session });
-  const submit = createSubmit({ store, link, cc, tracked, finished, update, open, session, refresh: refreshSoon });
+  const submit = createSubmit({ store, link, cc, tracked, finished, update, open, session, closeAsk, refresh: refreshSoon });
 
   const known = (s) => { if (!store.exists(s)) throw refusal('NO_SURFACE', `There is no surface called "${s}".`); };
   return {

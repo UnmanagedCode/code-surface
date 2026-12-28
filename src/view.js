@@ -1,10 +1,11 @@
 // The state of a surface as a page gets it.
+import { NO_ASK } from './ask.js';
 import { hash } from './items.js';
 import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
 
 export function createView({ store, updates, files, link, tracked, finished, open }) {
-  const { allKeys, keysNow, entriesNow, planProblem, marked, needs } = open;
+  const { allKeys, keysNow, entriesNow, planProblem, askAt, marked, needs } = open;
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
     const done = finished(s); const plans = {};
@@ -14,11 +15,14 @@ export function createView({ store, updates, files, link, tracked, finished, ope
       : !link.isOpen() ? 'Reconnecting to code-conductor.'
       : !t ? (st.openedAt ? 'Another surface is following this session.' : null)
       : !row ? `The conductor session of this surface is not running. To go on, ask a conductor to continue the surface "${s}".` : null;
+    const { $ask: ask = NO_ASK.$ask, $answer: answer = NO_ASK.$answer } = store.meta(s).context;
     return {
       name: s, title: surface.title, session: surface.session, order: surface.order,
       items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
       // When the conductor last sent anything, each entry, and each mark. Beside the items: in them it would draw an item again that is still the same.
       at: store.meta(s).at, sentAt: store.times(s), askedAt: Object.fromEntries(marked(s).map(({ ref, at }) => [ref, at])), needs: needs(s),
+      // The AskUserQuestion, whether cc waits on it, and where it is shown: address → question ids.
+      ask: { id: ask.id, questions: ask.questions, waits: !done && !!t && answer.waits, said: answer.said, at: askAt(s) },
       answered: st.answered ?? {}, plans, finished: done, proposals: store.proposals(s).map(proposalView), problem, css: updates.ready(s),
       sent: done ? null : st.sent ?? null, notice: st.notice ?? null,
     };

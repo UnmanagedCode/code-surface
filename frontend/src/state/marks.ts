@@ -12,8 +12,9 @@ import { isForNow, isShown, pending, watchDrawn, type Draft } from './entries';
 import { watchOffered } from './offered';
 import { getState, subscribe as watchPage, useStable, type ItemState, type ServerState } from './page';
 
-/** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent. */
-type Print = { at: number; of: Record<string, string>; lines: string[] };
+/** `of`: address → hash, of the item and of each entry with an id in its data. `lines`: hashes of the lines of its texts. `at`: when it was sent.
+ *  Of the AskUserQuestion in the item: `asked`, the addresses that hold it; `rest`, the hash of the item without it; `alone`, whether it is all of the data. */
+type Print = { at: number; of: Record<string, string>; lines: string[]; asked: string[]; rest: string; alone: boolean };
 type Snapshot = Record<string, Print>;
 export type News = 'new' | 'changed';
 export type Mark = 'waiting' | 'unsent' | News;
@@ -46,7 +47,7 @@ function hash(s: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 /** White space and the order of keys make no difference. */
-function printOf(name: string, { kind, title, data, components }: ItemState, at: number): Print {
+function printOf(name: string, { kind, title, data, components }: ItemState, at: number, ask: ServerState['ask']): Print {
   const of: Print['of'] = {}; const lines = new Set<string>();
   const textOf = (v: any): string => {
     if (typeof v === 'string') { for (const l of v.split('\n')) if (tidy(l)) lines.add(hash(tidy(l))); return JSON.stringify(tidy(v)); }
@@ -54,9 +55,19 @@ function printOf(name: string, { kind, title, data, components }: ItemState, at:
     if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${textOf(v[k])}`).join()}}`;
     return String(v);
   };
-  of[name] = hash(JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]) + textOf(data));
-  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) of[ref] = hash((of[ref] ?? '') + textOf(entry));
-  return { at, of, lines: lines.size > MOST_LINES ? [] : [...lines] };
+  const head = JSON.stringify([kind, tidy(title ?? ''), components[componentOf(kind)] ?? null]);
+  of[name] = hash(head + textOf(data));
+  const questions = new Set(ask.questions.map((q) => q.id));
+  const isAsk = (v: any) => v?.id === ask.id && Array.isArray(v.questions);
+  const isAsked = (e: any) => questions.has(e?.id) || isAsk(e?.data); // a question, or a part that draws the ask
+  const without = (v: any): any => (isAsk(v) ? null : Array.isArray(v) ? v.filter((e) => !isAsked(e)).map(without) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, without(x)])) : v);
+  const asked: string[] = [];
+  for (const [ref, entry] of entriesOf(name, data) as [string, any][]) {
+    of[ref] = hash((of[ref] ?? '') + textOf(entry));
+    if (isAsked(entry) || asked.some((a) => ref.startsWith(`${a}/`))) asked.push(ref);
+  }
+  const all = lines.size > MOST_LINES ? [] : [...lines];
+  return { at, of, lines: all, asked, rest: hash(head + textOf(without(data))), alone: isAsk(data) };
 }
 const hashOf = (s: Snapshot | null, name: string) => s?.[name]?.of[name];
 const unseen = () => Object.keys(now).filter((n) => hashOf(now, n) !== hashOf(seen, n));
@@ -85,7 +96,7 @@ export function take(next: ServerState) {
     if (isBare(item.kind)) continue;
     const at = next.sentAt[name]; const key = item.keys[name]; const had = old[name];
     if (item.waiting) { if (had) now[name] = had; continue; }
-    now[name] = had && keyed.get(name) === key ? { ...had, at } : printOf(name, item, at);
+    now[name] = had && keyed.get(name) === key ? { ...had, at } : printOf(name, item, at, next.ask);
     keyed.set(name, key);
     if (hashOf(now, name) !== had?.of[name]) { arrived.set(name, t); settle(name); }
   }
@@ -108,14 +119,16 @@ export function take(next: ServerState) {
 }
 
 /** A question of the conductor that stops waiting, or gets its answer, was before the user as what waits on them. Its arrival is not counted as a change after that:
- *  what shows it, and is as it was before this state, counts as seen. */
+ *  where it is shown, and as it was before this state, it counts as seen. What else is new around it does not. */
 function seeAnswered(was: ServerState['ask'], is: ServerState['ask'], old: Snapshot) {
   const answered = !Object.keys(was.said).length && Object.keys(is.said).length > 0;
   if (was.id !== is.id || !(answered || (was.waits && !is.waits))) return;
   const names = [...new Set(Object.keys(is.at).map(itemOf))].filter((n) => now[n] && hashOf(now, n) === hashOf(old, n));
   if (!names.length) return;
-  keep((s) => { for (const n of names) s[n] = now[n]; });
-  for (const n of names) settle(n);
+  const whole = new Set(names.filter((n) => { const had = read()?.[n] ?? seen?.[n]; return had ? had.rest === now[n].rest : now[n].alone; }));
+  const taken = (had: Print, n: string): Print => ({ ...had, of: { ...had.of, ...Object.fromEntries(now[n].asked.map((ref) => [ref, now[n].of[ref]])) } });
+  keep((s) => { for (const n of names) { if (whole.has(n)) s[n] = now[n]; else if (s[n]) s[n] = taken(s[n], n); } });
+  for (const n of names) { if (whole.has(n)) settle(n); else if (base[n]) base[n] = taken(base[n], n); }
 }
 
 // ── What is marked ──

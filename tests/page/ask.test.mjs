@@ -151,6 +151,29 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await waiting(page, 1); await pillIs(at('one'), 'Waiting on you');
   });
 
+  test('a question that ends counts as seen only where it is shown: what else changed in its item stays unseen', async (t) => {
+    const r = await rig(t);
+    await r.put(undefined, { set: { about: { text: 'one' } }, layout: { p: { kind: 'page', parts: [{ id: 'about', kind: 'text', bind: 'about' }, { id: 'ask', kind: 'ask', bind: '$ask' }] } } });
+    const page = await openPage(t, r);
+    const part = (id) => page.locator(`[data-ref="p/${id}"]`);
+    await part('about').getByText('one').waitFor();
+    r.cc.echo('go'); await r.put(undefined, { set: { about: { text: 'two' } } }); await part('about').getByText('two').waitFor();
+    r.cc.ask([STORE]); await waiting(page, 1);
+    r.cc.echo('Answer to "Which store?": "Files"'); await part('ask').getByText('You answered').waitFor();
+    await page.getByRole('button', { name: '1 changed' }).waitFor();
+    await sleep(100); assert.deepEqual([await part('about').getAttribute('data-mark'), await part('ask').locator('[data-mark]').count(), await part('ask').getAttribute('data-mark')], ['changed', 0, null]);
+  });
+
+  test('an item that is put up for a question that already waits does not count as a change once it ends', async (t) => {
+    const r = await rig(t);
+    r.cc.echo('go');
+    const page = await openPage(t, r);
+    r.cc.ask([STORE]); await until('the question', () => r.view().ask.waits);
+    await r.put(undefined, { layout: { q: { kind: 'ask', bind: '$ask' } } }); await waiting(page, 1);
+    r.cc.echo('Answer to "Which store?": "Files"'); await page.getByText('You answered').waitFor();
+    await sleep(100); assert.equal(await page.locator('.mark:visible, .count').count(), 0);
+  });
+
   test('a finished surface shows nothing that was not sent; after Reopen the pick is back', async (t) => {
     const { r, page, at } = await shown(t);
     await press(at('one'), 'Files');

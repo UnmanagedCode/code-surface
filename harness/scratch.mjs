@@ -174,3 +174,10 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
     },
   };
 }
+/** Types a message in cc's own chat, as its page does. */
+export async function chat(cc, sid, text) {
+  const { id } = (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid);
+  const w = new WebSocket(`${cc.url.replace('http', 'ws')}/ws`);
+  await new Promise((done, fail) => { w.onerror = fail; w.onopen = () => w.send(JSON.stringify({ t: 'prompt', id, text, reqId: 'chat' })); w.onmessage = (m) => { const v = JSON.parse(m.data); if (v.t === 'ack') (v.ok ? done : fail)(v.error); }; });
+  w.close();
+}

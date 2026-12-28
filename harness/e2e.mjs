@@ -12,7 +12,7 @@ import { turn } from './fake.mjs';
 import { sent } from '../tests/sent.mjs';
 import { bars, block } from './samples.mjs';
 import { MARKER } from '../src/reminders.js';
-import { bootScratch, frameOf, sleep, until } from './scratch.mjs';
+import { bootScratch, chat as say, frameOf, sleep, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
 const QUIET = { no_change: true };
@@ -69,13 +69,7 @@ async function open(name, viewport, bare = false) {
   return f;
 }
 const shot = async (n) => { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, `${n}.png`) }); } };
-// Types a message in cc's own chat, as its page does.
-const chat = async (sid, text) => {
-  const { id } = await rowOf(sid);
-  const w = new WebSocket(`${cc.url.replace('http', 'ws')}/ws`);
-  await new Promise((done, fail) => { w.onerror = fail; w.onopen = () => w.send(JSON.stringify({ t: 'prompt', id, text, reqId: 'chat' })); w.onmessage = (m) => { const v = JSON.parse(m.data); if (v.t === 'ack') (v.ok ? done : fail)(v.error); }; });
-  w.close();
-};
+const chat = (sid, text) => say(cc, sid, text);
 const idle = (sid) => until('the turn to end', async () => (await rowOf(sid)).status === 'idle');
 /** What there was to see when a step failed. */
 async function explain(name) {
@@ -156,7 +150,7 @@ step('an answer on the surface is paired by cc with its pending AskUserQuestion;
   let from = mark();
   await f.getByRole('button', { name: 'Send answer', exact: true }).click();
   await f.getByText('And for tests?').first().waitFor();
-  await f.getByText('You answered: "SQLite"').waitFor();
+  await f.getByText('You answered.', { exact: true }).waitFor(); assert.ok(await f.locator('.item[data-ref=question]').getByRole('radio', { name: 'SQLite' }).isChecked());
   assert.deepEqual(inbox(from), ['Answer to "Which store?": "SQLite"']);
   const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
   const ask = events.findLast((e) => e.kind === 'user_question');
@@ -168,7 +162,22 @@ step('an answer on the surface is paired by cc with its pending AskUserQuestion;
   assert.deepEqual(inbox(from), ['My answer to "And for tests?" (q2): Files']);
 });
 
-step('an answer to another question leaves the pending one open; two tabs share the drafts; a plan inside a page is approved', async () => {
+step('an answer on the surface reaches its question after more events than cc returns at once', async () => {
+  const sid = await session('busy-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), turn('wake-callback', Array(120).fill('Working on it.')), slow('Answer to', ['Good.'])], { does: { START: sent({ question: ASKS }), 'Answer to': QUIET } });
+  const f = await open('busy-demo');
+  await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
+  let from = mark(); await chat(sid, wake); await until('the wake-up', () => inbox(from).length); await sleep(300); await idle(sid);
+  const events = async (query = '') => (await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events${query}`)).events;
+  assert.ok(!(await events()).some((e) => e.kind === 'user_question'), 'cc no longer returns the question unasked');
+  const all = await events('?limit=500'); const after = all.length - 1 - all.findIndex((e) => e.kind === 'user_question');
+  assert.ok(after > 220, `${after} events have followed it`); console.log('   seen:', after, 'events after the question');
+  assert.equal((await rowOf(sid)).awaitingUser, 'question');
+  from = mark(); await f.getByRole('radio', { name: 'Files' }).click(); await f.getByRole('button', { name: 'Send answer', exact: true }).click();
+  await f.getByText('You answered.', { exact: true }).waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']);
+  assert.ok((await events()).some((e) => e.questionAnswer), 'cc paired the answer');
+});
+
+step('an answer to another question leaves the other choice open, and ends the AskUserQuestion with a word to the conductor; two tabs share the drafts; a plan inside a page is approved', async () => {
   const tests = { ...store, data: { prompt: 'Which tests?', options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }] } };
   const sid = await session('mixed-demo', [
     slow('START', ['Which tests?']), slow('next', ['Two stores fit.', { ask: ASK }]), slow('My answer to "Which tests?"', ['Noted.']),
@@ -189,7 +198,7 @@ step('an answer to another question leaves the pending one open; two tabs share 
   await Promise.all([button(f).click(), button(other).click({ timeout: 1500 }).catch(() => {})]);
   await until('both tabs to clear', async () => !(await f.getByLabel('Message to the conductor').inputValue()) && !(await other.getByLabel('Message to the conductor').inputValue()));
   await until('the message to reach the CLI', () => inbox(from).length); // cc confirms before that
-  assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit']);
+  assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit\n\nYour question "Which store?" was not answered and no longer waits: ask again if you still need it.']);
   await other.close(); await idle(sid);
   from = mark();
   await f.locator('.item[data-ref=store]').getByText('Files').click();
@@ -208,7 +217,8 @@ step('an AskUserQuestion answered in chat closes on the surface, while a choice 
     { does: { START: sent({ q: store, question: ASKS }), 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
   const f = await open('chat-demo'); await f.say('START'); await until('the question', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
   await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the turn', () => inbox().at(-1).startsWith('Answer to')); await sleep(150); await idle(sid);
-  await f.getByText('You answered: "SQLite"').waitFor(); assert.equal(await f.getByRole('button', { name: 'Send answer' }).count(), 0);
+  await f.getByText('You answered.', { exact: true }).waitFor(); assert.equal(await f.getByRole('button', { name: 'Send answer' }).count(), 0);
+  assert.ok(await f.locator('.item[data-ref=question]').getByRole('radio', { name: 'SQLite' }).isChecked());
   let from = mark(); await f.locator('.item[data-ref=q]').getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
   assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); await f.getByText('You answered: Files').waitFor(); await sleep(150); await idle(sid);
   await update(sid, sent({ question: null }));
@@ -593,7 +603,7 @@ step('a question of cc waits on the surface and in the list; one tap and Send an
     const waits = async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name).waits;
     await until('the count', async () => await count(f, /waiting on you/) === 1); await until('the list to agree', waits); await f.getByRole('button', { name: /waiting on you/ }).click(); await sleep(700); await shot(`waits-${size}`);
     const from = mark(); await f.getByLabel('Files', { exact: true }).click(); await f.getByText('Not sent yet').waitFor(); assert.equal(await count(f, /waiting on you/), 0); await f.getByRole('button', { name: 'Send answer', exact: true }).click();
-    await f.getByText('You answered: "Files"').waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']); await until('the marks to go', async () => !(await f.locator('.item[data-ref=question] .mark').count())); assert.equal(await waits(), false);
+    await f.getByText('You answered.', { exact: true }).waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']); await until('the marks to go', async () => !(await f.locator('.item[data-ref=question] .mark').count())); assert.equal(await waits(), false);
   }
 });
 

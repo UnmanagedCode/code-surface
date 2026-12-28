@@ -11,7 +11,9 @@ const TYPES = [
   [(v) => typeof v === 'number', () => 'number'],
   [(v) => typeof v === 'boolean', () => 'true|false'],
   [isObject, (all) => `{${[...new Set(all.flatMap(Object.keys))].map((k) => {
-    const have = all.filter((o) => Object.hasOwn(o, k)); const form = formOf(have.map((o) => o[k]));
+    const have = all.filter((o) => Object.hasOwn(o, k)); const values = have.map((o) => o[k]);
+    // A kind is a word to choose: its form is the words themselves.
+    const form = k === 'kind' && values.every((v) => typeof v === 'string') ? [...new Set(values)].map((v) => JSON.stringify(v)).join('|') : formOf(values);
     return `${k}${have.length < all.length ? '?' : ''}${form === 'text' ? '' : `: ${form}`}`;
   }).join(', ')}}`],
   [Array.isArray, (all) => `[${formOf(all.flat(1))}]`],
@@ -24,14 +26,18 @@ export function formOf(samples) {
 
 /**
  * What a template's layout and the `layout` of the same call (`own`) say together, for a surface whose layout is `here` (name → `{node}`):
- * `{nodes, problems}`, `nodes` as the `layout` of an update. The call's lie on top. Of the template, what stands there as it is is left out.
+ * `{nodes, problems}`, `nodes` as the `layout` of an update. The call's lie on top. Of the template, what stands there as it is is left out: under
+ * its name, and without `bind` and `parts` under any name.
  */
 export function startFrom(template, own, here) {
-  const nodes = []; const problems = [];
+  const nodes = []; const problems = []; const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  /** Whether an item that the call leaves so has this very node. */
+  const stands = (node) => Object.entries(here).some(([name, record]) => same(Object.hasOwn(own, name) ? own[name] : record.node, node));
   for (const [name, node] of Object.entries(template.layout)) {
     if (Object.hasOwn(own, name)) nodes.push([name, own[name]]);
+    else if (node.bind === undefined && node.parts === undefined && stands(node)) continue;
     else if (!Object.hasOwn(here, name)) nodes.push([name, node]);
-    else if (JSON.stringify(node) !== JSON.stringify(here[name].node)) problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });
+    else if (!same(node, here[name].node)) problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });
   }
   return { nodes: Object.fromEntries([...nodes, ...Object.entries(own).filter(([name]) => !Object.hasOwn(template.layout, name))]), problems };
 }

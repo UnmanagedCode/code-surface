@@ -334,7 +334,8 @@ Questions and turns:
 Input and components:
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
-- The offer of a template does not show item names, paths and ids, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part.
+- The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
+- A template's item without `bind` and `parts` that differs from the surface's one under another name is added beside it: a surface whose bar has settings of its own then has two bars.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.

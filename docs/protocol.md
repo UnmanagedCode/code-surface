@@ -120,8 +120,8 @@ What `update_surface` answers beside a refusal:
 | The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
 | A field that the tool does not have | A refusal, in every tool |
 | A `template` that the library does not have | A refusal |
-| A [template](#template) has an item of a name that stands on the surface with another node | A refusal, which holds the template's node |
-| A `template` was named | `guide` holds its guide, and `no_data` names each name of its example that has nothing in the context, once and with its form, where something shows it |
+| A [template](#template) has an item of a name that stands on the surface with another node, and it is not [left out](#template) | A refusal, which holds the template's node |
+| A `template` was named | `guide` holds its guide, and `no_data` names each name of its example that has nothing in the context and that no source fills as a whole, once and with its form, where something shows it |
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 
@@ -250,7 +250,8 @@ A library entry that `update_surface` starts a surface from and `propose_save` m
 |---|---|
 | An item of the template that the call's `layout` names | The call's node; `null` leaves the item out |
 | An item of that name on the surface with the same node | Left as it is, and not counted as sent |
-| With another node, and the call's `layout` does not name it | A refusal |
+| An item of the template without `bind` and `parts`, such as a bar, whose node an item of the surface has under any name, and the call's `layout` does not name it | Left out: the surface's item stands for it |
+| An item of that name on the surface with another node, and neither of the above | A refusal |
 | An item of the surface that the template does not name | Left as it is, before those the template adds |
 | A component of the template | Comes along; one of that name that the call sends, or the surface has, wins |
 
@@ -263,6 +264,7 @@ The surface keeps the name in `template`, which `read_surface` shows, and copies
 | `text` (left out after a key), `number`, `true\|false`, `null` | A value of that type |
 | `[<form>]` | A list, with the form of all its entries together; `[]` if the example's is empty |
 | `{key, key?: <form>}` | An object; `?` is not in every entry |
+| `kind: "<word>"\|"<word>"` | Under a key `kind`, the words that the example has there |
 | `<form>\|<form>` | Either |
 
 **Saving one** (`propose_save` with `type: "template"`):

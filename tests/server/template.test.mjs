@@ -33,6 +33,10 @@ test('the form of sample values: the keys of objects, those not in every one, li
   assert.equal(formOf([['x', 2, null, { a: 'b' }, ['y']]]), '[text|number|{a}|[text]|null]');
 });
 
+test('under a key "kind" the form gives the words of the example, each once', () => {
+  assert.equal(formOf([[{ kind: 'gauge', data: { value: 1 } }, { kind: 'text', data: { text: 'x' } }, { kind: 'gauge', data: { value: 2 } }]]), '[{kind: "gauge"|"text", data: {value?: number, text?}}]');
+});
+
 test('what a template and a call say together: the call lies on top, what stands there as it is is left out, another item of a name is a problem', () => {
   const template = { layout: { top: { kind: 'top-strip' }, a: { kind: 'text', bind: 'a' }, b: { kind: 'text', bind: 'b' }, c: { kind: 'text', bind: 'c' } } };
   const own = { z: { kind: 'text', bind: 'z' }, a: { kind: 'page', bind: 'a' }, b: null };
@@ -99,6 +103,28 @@ test('a template saved from a filled surface is put up by one call on another an
   assert.deepEqual([up.error, up.no_data], [undefined, ['what (text): what = {text}', 'q (choice): q = {prompt, options: [{id, label}]}']]);
   const v = await elsewhere(r, { set: context });
   assert.deepEqual([v.problems, v.no_data, r.app.store.read('other-2').order], [[], [], ['top', 'what', 'q']]);
+});
+
+test('a strip and a bar of the surface under other names stand for the template\'s; an item with a binding does not', async (t) => {
+  const deciding = builtIn('compare-options').layout.deciding;
+  const r = await rig(t, { items: { 'the-top': { kind: 'top-strip' }, 'the-bar': { kind: 'message-bar' } } });
+  await r.put(undefined, { layout: { same: deciding } });
+  await r.put(undefined, { template: 'compare-options' });
+  assert.deepEqual(r.view().order, ['the-top', 'the-bar', 'same', 'deciding', 'options', 'pick']);
+});
+
+test('the template\'s strip comes when the call names it, or takes the surface\'s away', async (t) => {
+  const r = await rig(t, { items: { 'the-top': { kind: 'top-strip' }, 'the-bar': { kind: 'message-bar' } } });
+  await r.put(undefined, { template: 'compare-options', layout: { top: { kind: 'top-strip' }, 'the-bar': null } });
+  assert.deepEqual(r.view().order, ['the-top', 'top', 'deciding', 'options', 'pick', 'bar']);
+});
+
+test('what a file fills as a whole is told without a form, since it cannot be set', async (t) => {
+  const r = await rig(t); const file = path.join(r.dir, 'notyet.txt');
+  const v = await r.put(undefined, { template: 'compare-options', sources: { deciding: { file: { path: file } } } });
+  assert.ok(v.no_data.includes(`deciding (text), from ${file}`), v.no_data.join('\n'));
+  assert.ok(!v.no_data.join('\n').includes('deciding = '));
+  for (const name of ['criteria', 'options', 'question']) assert.ok(v.no_data.join('\n').includes(`${name} = `), name);
 });
 
 test('the components of a template come along, all of them; one sent in the call wins; the library entry has no tie to the surface', async (t) => {

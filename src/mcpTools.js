@@ -35,11 +35,11 @@ export function createTools({ store, surfaces, updates, library, pages }) {
     return store.exists(name);
   }
   /** What stands on the surface without data yet, such as `work (board)`, with the files that it is to come from. `example`: the data of a template
-   *  that was just named: each of its names with nothing in the context is told once, with its form, where something shows it. */
+   *  that was just named: each of its names with nothing in the context, and that no file fills as a whole, is told once, with its form, where something shows it. */
   function noData(s, example = {}) {
     const { context, sources } = store.meta(s); const made = [...store.made(s)]; const called = (at, kind) => (kind ? `${at} (${kind})` : at);
     const empty = unfilled(context, sources); const from = (p) => `from ${fileLabel(sources[p].file)}`; const told = new Set();
-    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n))); const toSet = (names) => names.map((n) => `${n} = ${formOf([example[n]])}`).join(', ');
+    const open = new Set(Object.keys(example).filter((n) => !Object.hasOwn(context, n) && !Object.hasOwn(sources, n))); const toSet = (names) => names.map((n) => `${n} = ${formOf([example[n]])}`).join(', ');
     const waits = made.flatMap(([, r]) => r.waits.map(({ at, kind, paths }) => {
       const files = empty.filter((f) => paths.some((p) => lies(p, f) || lies(f, p))); files.forEach((f) => told.add(f));
       const names = [...open].filter((n) => paths.some((p) => lies(p, n))); names.forEach((n) => open.delete(n));
@@ -47,7 +47,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
     }));
     // What is drawn without it: the innermost item or part that would show it.
     const without = (f, r) => { const all = [...r.places].filter(([, p]) => p.shows(f)); return all.filter(([ref]) => !all.some(([o]) => o !== ref && lies(o, ref))); };
-    const rest = [...open].filter((n) => !empty.includes(n)).flatMap((n) => made.flatMap(([, r]) => without(n, r)).slice(0, 1).map(([ref, { kind }]) => `${called(ref, kind)}: ${toSet([n])}`));
+    const rest = [...open].flatMap((n) => made.flatMap(([, r]) => without(n, r)).slice(0, 1).map(([ref, { kind }]) => `${called(ref, kind)}: ${toSet([n])}`));
     return [...waits, ...empty.filter((f) => !told.has(f)).flatMap((f) => made.flatMap(([, r]) => without(f, r)).map(([ref, { kind }]) => `${called(ref, kind)}: ${f}, ${from(f)}`)), ...rest];
   }
   /** What the user sent and the conductor has not written, each with the path of the entry that it belongs to. */

@@ -125,6 +125,8 @@ What `update_surface` answers beside a refusal:
 | A [template](#template) has an item of a name that stands on the surface with another node, and it is not [left out](#template) | A refusal, which holds the template's node |
 | A `template` was named | `guide` holds its guide, and `no_data` names each name of its example that has nothing in the context and that no source fills as a whole, once and with its form, where something shows it |
 
+`propose_save` answers with `problems` when no item of kind `save-offer` shows the proposal.
+
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 
 ## Backend and cc

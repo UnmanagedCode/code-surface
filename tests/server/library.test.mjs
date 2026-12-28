@@ -73,7 +73,7 @@ test('saving again adds a version and keeps the old one', async (t) => {
   const r = await rig(t);
   for (const word of ['old', 'new']) { await r.put(undefined, { components: { Gauge: GAUGE(word) } }); await save(r, await offer(r)); }
   assert.ok(files(r).includes('all/components/Gauge/1/Gauge.tsx') && files(r).includes('all/components/Gauge/2/Gauge.tsx'));
-  assert.match((await r.tool('search_library', { name: 'gauge' })).matches[0].source, /<b>new/);
+  assert.match((await r.tool('search_library', { name: 'gauge', source: true })).matches[0].source, /<b>new/);
 });
 
 test('the project\'s own entry comes first, then the one for all projects, then the built-in one', async (t) => {
@@ -165,13 +165,34 @@ test('every file of @surface/ui is listed once, and found by its name and by the
   assert.equal(matches.filter((m) => m.type === 'kit').length, 1);
 });
 
+// Rule: a kind is cheap to look up, since an agent does that before its first use; the source is there for one that changes it.
+test('a kind is looked up without its source, and with it when asked; what draws no kind always gives it', async (t) => {
+  const r = await rig(t); const find = async (name, source) => (await r.tool('search_library', { name, source })).matches[0];
+  const [short, full] = [await find('board'), await find('board', true)];
+  assert.ok(short.format && !short.source); assert.ok(full.format === short.format && full.source.includes('export default'));
+  assert.doesNotMatch((await r.tool('search_library', { name: 'board' }, { format: 'text' })).text, /export default/);
+  for (const name of ['dialog', 'kit', 'button']) assert.ok((await find(name)).source, name);
+});
+
+// Pins: the agent hears at once when the user cannot see what it offers.
+test('a proposal that nothing on the surface shows says so', async (t) => {
+  const r = await rig(t); await r.put(undefined, { components: { Gauge: GAUGE() } });
+  const offer = { type: 'component', name: 'Gauge', description: 'A gauge' }; const unseen = async () => (await r.tool('propose_save', offer)).problems;
+  assert.equal((await unseen()).length, 1);
+  assert.match((await r.tool('propose_save', offer, { format: 'text' })).text, /does not see it: .*save-offer/);
+  for (const offers of [{ kind: 'save-offer' }, { kind: 'page', data: { parts: [{ id: 'in', kind: 'save-offer' }] } }]) {
+    await r.put({ offers }); assert.equal(await unseen(), undefined, offers.kind);
+  }
+  await r.put({ offers: { kind: 'own-offer' } }, { components: { OwnOffer: "import SaveOffer from '@surface/components/SaveOffer';\nexport default () => <SaveOffer />;" } }); assert.equal(await unseen(), undefined, 'in a component of its own');
+});
+
 // Rule: an agent can start from the bar and the strip; the other kinds are shown without a source it could not use.
 test('the source of message-bar and top-strip is shown and imports only what a component may; the templates hold both', async (t) => {
-  const r = await rig(t); const find = async (name) => (await r.tool('search_library', { name })).matches[0];
+  const r = await rig(t); const find = async (name) => (await r.tool('search_library', { name, source: true })).matches[0];
   for (const name of ['message-bar', 'top-strip']) {
     const m = await find(name); assert.deepEqual([m.type, m.format], ['component', '{}']);
     assert.deepEqual([...new Set([...m.source.matchAll(/from '([^']+)'/g)].map((x) => x[1]))].filter((s) => !['react', '@surface/kit', '@surface/ui'].includes(s)), [], name);
-    assert.match((await r.tool('search_library', { name }, { format: 'text' })).text, /Give it data like this, with \{"kind": "[\w-]+", "bind": "<path>"\}:\n[^]*\nSource:\nimport /);
+    assert.match((await r.tool('search_library', { name, source: true }, { format: 'text' })).text, /Give it data like this, with \{"kind": "[\w-]+", "bind": "<path>"\}:\n[^]*\nSource:\nimport /);
   }
   for (const name of ['text', 'save-offer', 'choice']) assert.equal((await find(name)).source, '', name);
   for (const name of ['compare-options', 'review-a-plan', 'shape-an-idea']) {
@@ -185,7 +206,7 @@ test('the source of message-bar and top-strip is shown and imports only what a c
 // Rule: a component that comes with the plugin is an entry like any other, after those the user saved; a surface gets its copy on first use.
 test('a component that comes with the plugin is found with its source, after a saved one of that name, and copied on first use', async (t) => {
   const r = await rig(t); projects(r); const mine = (word) => GAUGE(word).replaceAll('Gauge', 'Timeline');
-  const find = async (project) => { const [m] = (await r.tool('search_library', { name: 'timeline', ...(project ? { project } : {}) })).matches; return [m.scope, m.source]; };
+  const find = async (project) => { const [m] = (await r.tool('search_library', { name: 'timeline', source: true, ...(project ? { project } : {}) })).matches; return [m.scope, m.source]; };
   const shipped = fs.readFileSync(new URL('../../library/components/Timeline/Timeline.tsx', import.meta.url), 'utf8');
   assert.deepEqual(await find(), ['built-in', shipped]);
   assert.ok((await r.tool('search_library', { query: 'roadmap milestones' })).matches.some((m) => m.type === 'component' && m.name === 'timeline'));

@@ -237,7 +237,7 @@ Their form: [protocol.md](protocol.md#template).
 
 Entries of the library that come with the plugin: one directory each in `library/components`, nothing to register.
 
-- **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. Its source is printed with every lookup, so it is kept short.
+- **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. A lookup by name gives its source only with `source: true`, one that draws no kind always; it is read in full either way, so it is kept short.
 - **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
 - **Lookup** is `find` and `library.component` in `src/library.js`; the order is in [features.md](features.md#library).
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.

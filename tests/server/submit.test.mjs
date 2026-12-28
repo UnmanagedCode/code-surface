@@ -104,6 +104,36 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     end(r); for (let i = 0; i < 220; i++) r.cc.say('working');
     assert.equal((await r.submit({ answers: [draft] })).code, 'STALE'); assert.deepEqual(r.cc.prompts(), []);
   });
+  /** A snapshot holds cc's latest 500 events. */
+  const dropped = async (t) => { const { r } = await waiting(t); r.cc.ring = 500; const draft = reply(r, 0, ['1']); await r.cc.drop(); return { r, draft }; };
+  const caughtUp = async (r) => { await until('what was missed', () => r.app.surfaces.tracked.get('demo').lastSeq === r.cc.events.length - 1); await settle(); };
+  const work = (r, n) => { for (let i = 0; i < n; i++) r.cc.say('working'); };
+  for (const [why, miss] of Object.entries({
+    'the question was answered, the same wording asked again, and more followed than a snapshot holds': (r) => { r.cc.echo('Answer to "Which store?": "Files"'); r.cc.ask([QUESTION]); work(r, 600); },
+    'cc rewound it away and asked again, and more followed than cc returns': (r) => { r.cc.rewind(1); r.cc.ask([QUESTION]); work(r, 600); },
+  })) for (const when of ['while it is down', 'once it is back']) test(`is refused ${when}, when the connection dropped, ${why}`, async (t) => {
+    const { r, draft } = await dropped(t);
+    miss(r);
+    if (when === 'once it is back') { await r.cc.up(); await caughtUp(r); }
+    assert.equal((await r.submit({ answers: [draft] })).code, 'STALE');
+    assert.deepEqual(r.cc.prompts(), []);
+    await until('the question to read as over', () => !r.view().ask.waits);
+    if (when === 'while it is down') { await r.cc.up(); await caughtUp(r); assert.equal(r.view().ask.waits, false); }
+  });
+  for (const [what, n] of [['nothing', 0], ['a few events', 3]]) test(`stays open over a dropped connection that missed ${what}, and reaches its question`, async (t) => {
+    const { r, draft } = await dropped(t);
+    work(r, n); await r.cc.up(); await caughtUp(r);
+    assert.equal(r.view().ask.waits, true);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+    assert.ok(r.cc.events.at(-1).questionAnswer);
+  });
+  test('is not sent while the connection is down, and goes once it is back', async (t) => {
+    const { r, draft } = await dropped(t);
+    const v = await r.submit({ answers: [draft] });
+    assert.match(v.error, /^Nothing was sent: not connected/); assert.deepEqual([r.cc.prompts(), r.view().ask.waits], [[], true]);
+    await r.cc.up(); await caughtUp(r);
+    assert.equal((await r.submit({ answers: [draft] })).ok, true);
+  });
   test('takes its labels from the question, and holds only options that it has, one where one is asked for', async (t) => {
     const { r } = await waiting(t);
     for (const picks of [['9'], ['SQLite'], ['1', '2']]) assert.equal((await r.submit({ answers: [reply(r, 0, picks)] })).code, 'STALE', String(picks));

@@ -149,6 +149,7 @@ An ask is open exactly while cc waits on it:
 | Newer ask; plan | the new questions; over |
 | Session not running | not waiting, until it is resumed |
 | Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
+| Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
 | Another session takes the surface over | both empty |
 
 Two orders that need a rule:
@@ -158,7 +159,7 @@ Two orders that need a rule:
 
 A new ask that cc waits on and the surface shows counts as an update of the conductor.
 
-A send accepts an answer by the latest ask and stamp among cc's latest events and what was kept of them (`createSubmit`), so their number makes no difference while the plugin runs.
+**What the plugin kept about an ask (`ask`, `question`, `stamp`) counts only while it knows every event since.** A snapshot on reconnecting, and the events read for a send, must still hold the last event it noted, where it was, with no gap or replay mark after it (`joins`, `src/surfaces.js`); else it forgets what it kept and goes by what it can see. So an open question stays answerable after any number of events over an unbroken connection, and after a drop or a rewind no pick goes by a question that may be over. A send judges the latest ask and stamp among the events read and what is kept (`createSubmit`).
 
 A draft that is on its way, or may have arrived (`tried`, `state/drafts.ts`), is not listed as not sent, and leaves once cc reports an answer to its question.
 
@@ -306,9 +307,10 @@ An update is one atomic write of `surface.json`; the sources of its components a
 Those that a user should know before starting are in the [README](../README.md#known-limitations).
 
 Questions and turns:
-- After a restart of the plugin, an AskUserQuestion that is older than cc's last 500 events reads as over, though cc may still wait on it.
+- After a restart of the plugin, or a dropped connection to cc that missed more than a snapshot holds (cc's last 500 events), an AskUserQuestion that the snapshot does not hold reads as over, though cc may still wait on it.
 - After a context renewal and then a restart of cc, the replayed history begins at the renewal: an AskUserQuestion asked before it reads as over, though cc may still wait on it. Guessing which question cc waits on could put an answer on the wrong one.
-- A rewind to before an AskUserQuestion that happens while the plugin is not following the session leaves the question's answer on the surface.
+- A rewind to before an AskUserQuestion that happens while the plugin is not following the session leaves the question's answer on the surface. So does one during a dropped connection, when cc's snapshot does not hold the whole replayed history.
+- After a context renewal the history begins at the renewal, so rewinding a later message empties the answer of a question asked before it, which then reads as not answered.
 - A `choice` answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.

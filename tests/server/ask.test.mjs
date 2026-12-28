@@ -118,6 +118,13 @@ describe('a question', { concurrency: 8 }, () => {
       await until('nothing said', () => !said(r).length);
       assert.deepEqual([context(r).$ask.id, context(r).$answer.waits], [id, false]);
     });
+  test('that was answered, and rewound to before the answer while the connection was down, is closed with nothing said', async (t) => {
+    const { r, id } = await asked(t);
+    r.cc.echo('Answer to "Which store?": "Files"'); await until('the answer', () => said(r).length);
+    await r.cc.drop(); r.cc.rewind(r.cc.events.findIndex((e) => e.questionAnswer)); await r.cc.up();
+    await until('nothing said', () => !said(r).length);
+    assert.deepEqual([context(r).$ask.id, context(r).$answer.waits], [id, false]);
+  });
   test('keeps its answer when it is older than the events that cc sends', async (t) => {
     const { r } = await asked(t);
     r.cc.echo('Answer to "Which store?": "Files"'); await until('the answer', () => said(r).length);

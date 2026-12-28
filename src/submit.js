@@ -10,8 +10,8 @@ import { refusal } from './refusals.js';
 /** What a refusal calls the things it is about; a few are enough to find them. */
 const some = (names) => `${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
 
-/** `session(sid)`: the row of a live session, read afresh. */
-export function createSubmit({ store, link, cc, tracked, finished, update, open, session, closeAsk, refresh }) {
+/** `session(sid)`: the row of a live session, read afresh. `read(t, row)`: its events, and what was kept of it beside them. */
+export function createSubmit({ store, link, tracked, finished, update, open, session, read, closeAsk, refresh }) {
   const { allKeys, allEntries, planProblem, questions, marked, unwritten } = open;
   return async function submit(s, sid, body) {
     const { plan } = body; const gone = new Set(store.state(s).sentDrafts);
@@ -33,14 +33,12 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     // Read afresh from code-conductor, which does not check any of this itself.
     const row = await session(sid);
     if (!row) throw refusal('SESSION', 'The conductor session is not running.');
-    // cc returns its latest events only, so what `heard` keeps of the session counts too. It holds for these events when
-    // they reach at least as far: else cc has numbered its history anew since.
-    const reached = t.instId === row.id ? t.lastSeq : Infinity;
-    const events = await cc.events(row.id); const known = t.instId === row.id && (events.at(-1)?._seq ?? -1) >= reached ? t : null;
-    const read = events.findLast(isAsk); const latest = [read, known?.ask].reduce((a, b) => (b && !(a?._seq >= b._seq) ? b : a), undefined) ?? t.ask;
+    // cc returns its latest events only, so what was kept of the session counts too.
+    const { events, kept: heard } = await read(t, row);
+    const latest = [events.findLast(isAsk), heard?.ask].reduce((x, y) => (y && !(x?._seq >= y._seq) ? y : x), undefined);
     // An answer goes only to the very question that cc waits on by what was just read, and only if the page was shown it as open.
     const { $ask: asking, $answer: answering } = store.meta(s).context;
-    const stamped = (id) => known?.stamp?.toolUseId === id || events.some((e) => e.kind === 'user_echo' && e.questionAnswer?.toolUseId === id);
+    const stamped = (id) => heard?.stamp?.toolUseId === id || events.some((e) => e.kind === 'user_echo' && e.questionAnswer?.toolUseId === id);
     const waited = latest?.kind === 'user_question' && pending(row, latest) && !stamped(latest.toolUseId) && asking?.id === latest.toolUseId && answering?.waits ? asking : null;
     const questionOf = (d) => waited?.questions.find((x) => x.id === d.question);
     const fits = (d, x) => !!x && d.picks.every((id) => x.options.some((o) => o.id === id)) && (x.multiSelect || d.picks.length < 2);

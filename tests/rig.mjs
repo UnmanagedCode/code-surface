@@ -44,7 +44,7 @@ export async function startCc() {
     }
     res.statusCode = 404; return res.end('{}');
   });
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ server, path: '/ws', verifyClient: () => !cc.down });
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
@@ -82,6 +82,9 @@ export async function startCc() {
     cc.events = []; all({ t: 'reset_snapshot', id: row.id, events: [] });
     cc.events = replayed(old); if (cc.events.length) mark();
   };
+  /** Drops the app's connection and refuses new ones until `up`. What happens meanwhile reaches nobody. */
+  cc.drop = async () => { cc.down = true; for (const s of cc.sockets) s.terminate(); await until('the connection to drop', () => !cc.sockets.size); };
+  cc.up = async () => { cc.down = false; await until('the app to subscribe again', () => [...cc.sockets].some((s) => s.answered)); };
   cc.say = (text) => cc.emit({ kind: 'assistant_message', msgId: `m${++cc.n}`, blockIdx: 0, message: { content: [{ type: 'text', text }] } });
   cc.plan = (plan, extra = {}) => { const id = `plan${++cc.n}`; cc.emit({ kind: 'plan_request', toolUseId: id, plan, planPath: null, ...extra }); if (!extra.autoApproved) cc.set({ awaitingUser: 'plan', awaitingUserSource: 'tool' }); return id; };
   // cc says that it waits before it sends the question.

@@ -64,5 +64,5 @@ export function createOpen({ store, tracked, finished }) {
   }
   /** Whether the surface shows the plan or question that cc waits on. A question goes by the layout: what is in `$ask` by now makes no difference. */
   const isShown = (s, row, ask) => (isPlan(ask) ? openPlans(s, row, ask).length > 0 : Object.keys(askAt(s, askOf(ask)?.questions ?? [])).length > 0);
-  return { allKeys, allEntries, keysNow, entriesNow, planProblem, questions, askAt, marked, markedOpen, unwritten, needs, isShown };
+  return { allKeys, allEntries, keysNow, entriesNow, planProblem, openPlans, questions, askAt, marked, markedOpen, unwritten, needs, isShown };
 }

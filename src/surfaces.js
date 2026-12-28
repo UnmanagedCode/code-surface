@@ -57,8 +57,8 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   // ── Which surfaces to follow ──
   /** Another process, or a history that cc numbers from 0 again. */
   const startOver = (t, live) => Object.assign(t, { live, lastSeq: -1, last: null, whole: false, ask: null, question: null, stamp: null, closed: null, lastEnd: null, interrupted: -1, reminded: false });
-  /** Where the conductor spoke says nothing in events that are numbered anew. */
-  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; }); };
+  /** Where the conductor spoke, and how far the events were read for plans, say nothing in events that are numbered anew. */
+  const renumbered = (t, live) => { startOver(t, live); update(t.name, (st) => { delete st.spoke; delete st.looked; }); };
   /**
    * What was kept of the session's asks (`ask`, `question`, `stamp`) counts only while every event since is known. Once
    * events were missed, or cc rewound unheard, it is forgotten: a question that cannot be found then reads as over, and none
@@ -98,16 +98,50 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     store.save(s, { context: { ...meta.context, $ask: ask, $answer: answer }, ...(isNew ? { at, written: stamp(meta.written, [{ path: '$ask', as: '$ask' }], at) } : {}) });
     if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
   }
+  /** The events of a running session from its latest ones back, oldest first: until `enough` says so of a page, or cc has no more. */
+  async function history(id, enough = () => false) {
+    let out = []; let before;
+    for (;;) {
+      const page = await cc.page(id, before); out = [...page.events, ...out];
+      if (enough(page) || !page.hasMore || !page.nextBefore || page.nextBefore === before) return out;
+      before = page.nextBefore;
+    }
+  }
   /**
-   * The ids of the session's questions that are over by now, as far as cc still hands out events. A surface that gets the session
-   * now never shows them: only the one that cc still waits on, and what is asked from here on. null when the session is not running.
+   * The ids of the session's plans and questions that are over by now. A surface that gets the session now never shows such a
+   * question nor applies such a plan: only what cc still waits on, and what comes from here on. null when the session is not running.
    */
   async function overBy(sid) {
     const row = await session(sid);
     if (!row) return null;
-    const events = await cc.events(row.id, 500);
+    const events = await history(row.id);
     const waits = pending(row, events.findLast(isAsk)); const stamped = events.some((e) => isAnswer(e) && e.questionAnswer.toolUseId === waits?.toolUseId);
-    return events.flatMap((e) => (askOf(e) && (e !== waits || stamped) ? [e.toolUseId] : []));
+    return events.flatMap((e) => (isAsk(e) && (e !== waits || stamped) ? [e.toolUseId] : []));
+  }
+  /**
+   * Applies what the session of `s` submitted as plans and no event has brought here, as of a page that nobody opened: the
+   * conductor's call then works on the surface with them. For a caller that holds the lock of the surface.
+   */
+  async function catchUp(s, sid) {
+    const row = await session(sid);
+    // A surface without `askedBefore` does not know what was before it.
+    if (!row || !store.meta(s).askedBefore) return;
+    const { looked } = store.state(s);
+    const plansIn = (events) => events.filter((e) => isAsk(e) && isPlan(e));
+    const events = await history(row.id, (page) => plansIn(page.events).some((e) => isDone(s, e.toolUseId)) || (looked?.id === row.id && page.nextBefore <= looked.seq));
+    const plans = plansIn(events);
+    for (const ev of plans.slice(plans.findLastIndex((e) => isDone(s, e.toolUseId)) + 1)) {
+      if (!readBlocks(ev.plan).length) continue;
+      spoke(s, { id: row.id, seq: ev._seq });
+      await applyBlocks(s, ev);
+    }
+    update(s, (st) => { st.looked = { id: row.id, seq: events.at(-1)?._seq ?? -1 }; });
+  }
+  /** The addresses of the plan items that the user can approve as the surface stands, by what cc says now. */
+  async function approvable(s, sid) {
+    const plan = store.state(s).plan; const row = plan && await session(sid);
+    if (!row || row.awaitingUser !== 'plan') return [];
+    return open.openPlans(s, row, (await cc.page(row.id)).events.findLast(isAsk));
   }
   /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
   function closeAsk(s, id, message, said) {
@@ -194,31 +228,41 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     return true;
   }
 
-  /** Applies a plan's surface blocks, once. */
+  /** Whether the surface has had this plan, or passes it by. */
+  const isDone = (s, toolUseId) => {
+    const { applied, had = [] } = store.state(s);
+    return applied === toolUseId || had.includes(toolUseId) || !!store.meta(s).askedBefore?.includes(toolUseId);
+  };
+  /** Applies the surface blocks of a plan, unless that is done. True when one was refused. For a caller that holds the lock. */
+  async function applyBlocks(s, ev) {
+    if (isDone(s, ev.toolUseId)) return false;
+    const plans = []; const problems = []; const refused = [];
+    for (const b of readBlocks(ev.plan)) {
+      const error = b.error ?? (b.value.surface && b.value.surface !== s ? `it names the surface "${b.value.surface}", but this session's surface is "${s}"` : null);
+      try {
+        if (error) throw new Error(error);
+        const r = await updates.apply(s, b.value);
+        plans.push(...r.plans); problems.push(...r.notes, ...r.broken);
+      } catch (e) { refused.push({ at: 'plan', message: e.message, due: true }); }
+    }
+    if (problems.length || refused.length) tell(s, [...problems, ...refused]);
+    const keys = allKeys(s);
+    update(s, (st) => {
+      if (st.applied) st.had = [...(st.had ?? []), st.applied].slice(-50);
+      st.applied = ev.toolUseId;
+      if (!plans.length) return;
+      const items = Object.fromEntries(plans.map((ref) => [ref, keys[ref]])); const text = ev.plan ?? '';
+      st.plan = { toolUseId: ev.toolUseId, items, text, onlyText: !!st.plan && st.plan.text !== text && plans.every((ref) => st.plan.items[ref] === keys[ref]) };
+    });
+    return refused.length > 0;
+  }
+  /** Applies a plan of a followed session, once. */
   function applyPlan(t, ev) {
-    const s = t.name; const blocks = readBlocks(ev.plan);
-    if (!blocks.length || store.state(s).applied === ev.toolUseId) return;
+    const s = t.name;
+    if (!readBlocks(ev.plan).length || isDone(s, ev.toolUseId)) return;
     spoke(s, { id: t.instId, seq: ev._seq });
     t.applying = background(`a plan for ${s}`, () => locked(`surface:${s}`, async () => {
-      if (store.state(s).applied === ev.toolUseId) return;
-      const plans = []; const problems = []; const refused = [];
-      for (const b of blocks) {
-        const error = b.error ?? (b.value.surface && b.value.surface !== s ? `it names the surface "${b.value.surface}", but this session's surface is "${s}"` : null);
-        try {
-          if (error) throw new Error(error);
-          const r = await updates.apply(s, b.value);
-          plans.push(...r.plans); problems.push(...r.notes, ...r.broken);
-        } catch (e) { refused.push({ at: 'plan', message: e.message, due: true }); }
-      }
-      if (problems.length || refused.length) tell(s, [...problems, ...refused]);
-      if (refused.length) void remind(t); // for a plan that was missed, no turn end follows
-      const keys = allKeys(s);
-      update(s, (st) => {
-        st.applied = ev.toolUseId;
-        if (!plans.length) return;
-        const items = Object.fromEntries(plans.map((ref) => [ref, keys[ref]])); const text = ev.plan ?? '';
-        st.plan = { toolUseId: ev.toolUseId, items, text, onlyText: !!st.plan && st.plan.text !== text && plans.every((ref) => st.plan.items[ref] === keys[ref]) };
-      });
+      if (await applyBlocks(s, ev)) void remind(t); // for a plan that was missed, no turn end follows
     }));
   }
 
@@ -236,7 +280,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       if (!sid) throw refusal('SESSION', 'This surface has no conductor session.');
       return locked(sid, () => submit(s, sid, body));
     },
-    session, overBy,
+    session, overBy, catchUp, approvable,
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
     async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),
@@ -256,7 +300,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       const { session } = store.meta(s);
       const other = !done && store.list().find((o) => o !== s && store.meta(o).session === session && !finished(o));
       if (other) throw refusal('HAS_SURFACE', `This session is working on the surface "${other}". Finish that one first.`);
-      // What was asked while the surface was finished belongs to other work, except what it holds itself.
+      // What was asked or planned while the surface was finished belongs to other work, except what it holds itself.
       const over = done || !session ? null : await overBy(session);
       if (over) { const { askedBefore = [], context } = store.meta(s); store.save(s, { askedBefore: [...new Set([...askedBefore, ...over])].filter((id) => id !== context.$ask?.id) }); }
       update(s, (st) => { st.finishedFor = done ? session : null; if (!done) st.openedAt = Date.now(); st.notice = null; });

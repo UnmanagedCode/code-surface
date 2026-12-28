@@ -73,3 +73,76 @@ test('a block inside another fence is an example, not an instruction', () => {
   assert.deepEqual(readBlocks(`\`\`\`\`markdown\n${block(sent({ a: text('x') }))}\n\`\`\`\``), []);
   assert.equal(readBlocks(block(sent({ a: choice() })))[0].value.layout.a.kind, 'choice');
 });
+
+const present = async (r, items) => { let id; await r.cc.turn(() => { id = r.cc.plan(block(sent(items))); }); return id; };
+const approveInChat = () => (r) => { r.cc.echo('I approve the plan.'); r.cc.end(); };
+const titles = (r) => r.view().items.p.data.items.map((i) => i.title);
+const off = /^p: This changed the plan that waits for the user's approval, so Approve is now off\. Call ExitPlanMode again\.$/;
+
+test('a change that turns Approve off is said in the answer, once, and another change is not', async (t) => {
+  const r = await rig(t); await present(r, { p: plan(), a: text('x') }); await until('the plan', () => r.view().plans.p);
+  assert.deepEqual((await r.put({ a: text('beside the plan') })).problems, []);
+  const { problems } = await r.put(undefined, { set: { 'p/items/one/title': 'Changed' } });
+  assert.equal(problems.length, 1); assert.match(problems[0], off); assert.ok(r.view().plans.p.problem);
+  assert.deepEqual((await r.put(undefined, { set: { 'p/items/one/title': 'Changed again' } })).problems, []);
+});
+
+test('a plan item that is taken away turns Approve off; a plan that was decided, and a finishing call, say nothing', async (t) => {
+  for (const [how, more, said] of [['open', { remove: ['p'] }, true], ['approved', { remove: ['p'] }, false], ['open', { remove: ['p'], finished: true }, false]]) {
+    const r = await rig(t, { open: false }); await present(r, { p: plan() }); await r.quiet();
+    if (how === 'approved') approveInChat()(r);
+    assert.equal((await r.put(undefined, more)).problems.some((p) => /Approve is now off/.test(p)), said);
+  }
+});
+
+test('the next call applies the block of a plan although no page was opened, and opening the page does not apply it again', async (t) => {
+  const r = await rig(t, { open: false }); await present(r, { p: plan('Planned'), a: text('from the plan') });
+  const v = await r.put(undefined, { set: { 'p/items/two/title': 'Set after' } });
+  assert.deepEqual(v.problems, ['p: This changed the plan that waits for the user\'s approval, so Approve is now off. Call ExitPlanMode again.']);
+  await r.put({ a: text('updated since') }); await r.open(); await settle();
+  assert.deepEqual([titles(r), r.view().items.a.data.text], [['Planned', 'Set after'], 'updated since']);
+});
+
+test('a plan that was approved in the chat before any page was opened is there for a later set, with every plan before it', async (t) => {
+  const r = await rig(t, { open: false });
+  await present(r, { a: text('first'), p: plan('Old') }); approveInChat()(r);
+  await present(r, { p: plan('Approved') }); approveInChat()(r);
+  for (let i = 0; i < 1200; i++) r.cc.say(`working ${i}`); // further back than cc hands out at once
+  assert.deepEqual((await r.put(undefined, { set: { 'p/items/two/title': 'Done' } })).problems, []);
+  assert.deepEqual([titles(r), r.view().items.a.data.text], [['Approved', 'Done'], 'first']);
+  await r.open(); await settle();
+  assert.deepEqual(titles(r), ['Approved', 'Done']); assert.equal(r.view().plans.p.problem, 'The conductor is no longer waiting for a decision on this plan. To go on, send it a message.');
+});
+
+test('an event of an older plan that comes after the plans were caught up applies nothing', async (t) => {
+  const r = await rig(t, { open: false });
+  await present(r, { p: plan('Old') }); approveInChat()(r); await present(r, { p: plan('New') });
+  const [old] = r.cc.events.filter((e) => e.kind === 'plan_request');
+  await r.quiet(); await r.open(); await settle();
+  r.cc.emit({ ...old }); await settle();
+  assert.deepEqual(titles(r), ['New', 'Step two']);
+});
+
+test('read_surface and a refused block: the plan is applied before the reading, and what is wrong with it is said once', async (t) => {
+  const r = await rig(t, { open: false }); await present(r, { p: plan() });
+  assert.equal((await r.tool('read_surface', { surface: 'demo' })).plan[0].ref, 'p');
+  await present(r, { b: { kind: 'nope' } });
+  assert.match((await r.quiet()).problems.join(), /^plan: [^]*no component called "nope"/);
+  assert.deepEqual((await r.quiet()).problems, []);
+});
+
+test('a surface that the session creates gets the plan that waits, and not one that was decided before it', async (t) => {
+  for (const waits of [true, false]) {
+    const r = await rig(t, { open: false }); await r.put(undefined, { finished: true });
+    await present(r, { p: plan() }); if (!waits) approveInChat()(r);
+    await r.tool('update_surface', { surface: 'next', title: 'Next', ...sent({ a: text('x') }) });
+    assert.equal(!!r.app.surfaces.view('next').items.p, waits);
+  }
+});
+
+test('no_data does not ask for a plan that a block brought to a surface nobody opened', async (t) => {
+  const r = await rig(t, { open: false });
+  assert.match((await r.put(undefined, { layout: { p: { kind: 'plan', bind: 'p' } } })).no_data.join(), /^p \(plan\)/);
+  await r.cc.turn(() => r.cc.plan(block({ set: { p: plan().data } })));
+  assert.deepEqual((await r.quiet()).no_data, []);
+});

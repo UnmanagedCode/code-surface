@@ -520,6 +520,26 @@ step('review-a-plan is put up by its name, and a plan whose block has only set i
   assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
 });
 
+step('a change of the plan that waits is answered with what it did to Approve, and the page shows it off', async () => {
+  const sid = await session('changed-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }])], { mode: 'plan' });
+  await chat(sid, 'START'); await until('the plan to be pending', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
+  const { problems } = await update(sid, { set: { 'plan/items/one/title': 'Do it otherwise' } }); // no page was opened: the call applies the block first
+  assert.deepEqual(problems, ["plan: This changed the plan that waits for the user's approval, so Approve is now off. Call ExitPlanMode again."]);
+  const f = await open('changed-demo'); await f.getByText('Do it otherwise').first().waitFor(); await f.getByText(/no longer the plan that the conductor submitted/).waitFor();
+  assert.ok(await f.getByRole('button', { name: 'Approve', exact: true }).isDisabled()); await shot('plan-changed');
+});
+
+step('a plan that was approved in chat while no page was opened is there for a later set, far back in the session', async () => {
+  const work = Array.from({ length: 600 }, (_, i) => `working ${i}`);
+  const sid = await session('unopened-demo', [turn('START', [{ plan: block(sent({ plan: planItem('Do it') })) }]), turn('I approve the plan', work)], { mode: 'plan' });
+  await chat(sid, 'START'); await until('the plan to be pending', async () => (await rowOf(sid)).awaitingUser === 'plan'); await idle(sid);
+  await chat(sid, 'I approve the plan.'); await until('the work', async () => (await rowOf(sid)).status === 'idle' && inbox().includes('I approve the plan.'), 60000);
+  const latest = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events?limit=500`);
+  assert.ok(latest.hasMore && !latest.events.some((e) => e.kind === 'plan_request'), 'the plan is further back than cc hands out at once');
+  assert.deepEqual((await update(sid, { set: { 'plan/items/two/title': 'Reader switched' } })).problems, []);
+  const f = await open('unopened-demo'); await f.getByText('Reader switched').first().waitFor(); await f.getByText('Do it').first().waitFor(); await shot('plan-unopened');
+});
+
 step('compare-options is put up by its name, and its AskUserQuestion is answered there', async () => {
   const sid = await session('compare-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { bare: true, first: { template: 'compare-options' }, does: { 'Answer to': QUIET, START: QUIET } });
   const f = await open('compare-demo'); await f.getByText('Waiting for content.').first().waitFor();

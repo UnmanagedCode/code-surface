@@ -129,7 +129,10 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 
 ### Plans and answers
 - A plan can be approved only while cc reports it as pending and the item has the content that came in that plan's own block. cc checks neither, so the server reads cc afresh right before sending. If the send fails, it restores plan mode.
-- A block is applied when its plan arrives, or later while cc still waits on that plan.
+- A block is applied once. For a surface that is followed, `applyPlan` (`src/surfaces.js`) does it when the plan arrives, or later while cc still waits on that plan.
+- **What no event brought, the conductor's next `update_surface`, `read_surface` or `propose_save` applies first** (`catchUp`): each plan of the session since the last one that the surface has had, in order, decided or not. So the call works on the surface with the plan in it, though no page was opened. A surface that the call itself creates or takes over gets only a plan that cc waits on, on top of the call.
+- `state.json` keeps what was applied (`applied`, `had`) and how far the events were read (`looked`), and `askedBefore` what was over before: neither an event nor a later call applies a plan again.
+- `update_surface` compares what can be approved before and after its change (`approvable`), and says what is [no longer](protocol.md#tools).
 - A choice is open until it is answered on the surface, or the conductor changes or removes it.
 - An answer to cc's AskUserQuestion carries the question id it was made on, and goes out in cc's own format only while cc waits on that very ask ([below](#the-question), [what is checked](protocol.md#submit)). A pick on a `choice` always goes out in plain words that name its question, however cc's own questions are worded.
 - After cc confirms such an answer the question is closed at once (`closeAsk`); after `UNSURE` the echo tells.
@@ -154,7 +157,7 @@ An ask is open exactly while cc waits on it:
 | A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
 | A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
 
-**A surface shows only what was asked since its session had it.** `overBy` (`src/surfaces.js`) reads which questions are over by then, when a surface gets a session and when one is opened again; `askedBefore` in `surface.json` keeps their ids, and `take` passes them by. Ids, since cc numbers its events anew after a restart.
+**A surface shows only what was asked since its session had it.** `overBy` (`src/surfaces.js`) reads which questions and plans are over by then, from the whole history that cc has, when a surface gets a session and when one is opened again; `askedBefore` in `surface.json` keeps their ids, and `take` and `isDone` pass them by. Ids, since cc numbers its events anew after a restart.
 
 Two orders that need a rule:
 
@@ -308,7 +311,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                                     written: path → when the conductor wrote it
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
-                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
+                state.json          opened, finished, answers, which marks of the conductor were replied to, values sent and not written yet, plan, the plans applied and how far the events were read for them, the ask last reminded about, ids of sent drafts, the component versions told as broken, notice, where in cc's events the conductor last spoke, problems to tell
 library/all/{components,templates}/<name>/<n>/
 library/projects/<project>/{components,templates}/<name>/<n>/
 cache/<build>/                      compiled code, source maps, stylesheets; may be deleted while the plugin is stopped
@@ -330,7 +333,8 @@ Questions and turns:
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
-- A plan that was presented and decided while the plugin was down is never shown.
+- A plan that was presented and decided while the plugin was down is shown only from the conductor's next call on.
+- A plan's block that no event brought is lost when the history no longer holds the plan at the next call: after a context renewal or a rewind. A surface without `askedBefore` applies none at a call.
 - cc has no "send only if idle" or "approve only if pending", so a turn that starts between the last check and the send can still receive a reminder or an approval.
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
 
@@ -339,7 +343,6 @@ Input and components:
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
 - A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
-- A rewind to a question older than the events that cc handed out when the surface got the session shows it there.
 - A template's bar, strip or `ask` that differs from the surface's one under another name is added beside it: a surface whose bar has settings of its own then has two bars.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.

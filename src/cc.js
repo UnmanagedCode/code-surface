@@ -46,6 +46,12 @@ export function createCc({ ccUrl, mcpUrl }) {
     if (!r) throw refusal('SESSION', 'The conductor session is not running.');
     return r.events;
   }
+  /** A page of them, as cc pages back: `{events, hasMore, nextBefore}`, the latest ones without `before`. */
+  async function page(id, before) {
+    const r = await get(`/api/instances/${id}/events?limit=500${before === undefined ? '' : `&before=${before}`}`);
+    if (!r) throw refusal('SESSION', 'The conductor session is not running.');
+    return r;
+  }
   /** Sends the session a message as this plugin's own. Code `UNSURE`: it may have arrived, so it must not be sent again. */
   async function sendAsPlugin(sessionId, text) {
     let r; let out;
@@ -55,5 +61,5 @@ export function createCc({ ccUrl, mcpUrl }) {
     } catch (e) { throw refusal('UNSURE', `code-conductor did not confirm it: ${e.message}`); }
     if (!r.ok || out?.ok === false) throw refusal('REFUSED', `code-conductor refused: ${out?.reason ?? out?.code ?? r.status}`); // a refusal of the tool itself is a 200
   }
-  return { sessions, events, locate, exec, sendAsPlugin };
+  return { sessions, events, page, locate, exec, sendAsPlugin };
 }

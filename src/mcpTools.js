@@ -104,12 +104,19 @@ export function createTools({ store, surfaces, updates, library, pages }) {
         const fresh = !store.exists(s);
         if (fresh) store.create(s, { title: a.title, session: sid, project: a.project ?? null });
         let notes = []; let broken = []; let started;
+        if (exists && session === sid) await surfaces.catchUp(s, sid); // the call works on the surface with the plans in it
+        const could = changes && !a.finished && exists && session === sid ? await surfaces.approvable(s, sid) : [];
         try {
           if (changes) ({ notes, broken, started } = await updates.apply(s, a, template));
         } catch (e) { if (fresh) store.remove(s); throw e; }
+        if (could.length) {
+          const can = await surfaces.approvable(s, sid);
+          notes.push(...could.filter((ref) => !can.includes(ref)).map((at) => ({ at, message: 'This changed the plan that waits for the user\'s approval, so Approve is now off. Call ExitPlanMode again.' })));
+        }
         if (session !== sid) {
           store.save(s, { session: sid, at: Math.max(Date.now(), store.meta(s).at + 1), context: { ...store.meta(s).context, ...NO_ASK }, askedBefore }); // the question of the session before
           if (!fresh) surfaces.update(s, (st) => { for (const k of ['sent', 'notice', 'finishedFor', 'toldVersions']) delete st[k]; });
+          await surfaces.catchUp(s, sid); // a plan that waits goes on top: this call made the surface it is for
         }
         surfaces.tell(s, broken);
         surfaces.spoke(s, place);
@@ -124,6 +131,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       const s = a.surface ?? surfaces.activeOf(sid);
       if (!s) throw refusal('NO_SURFACE', `This session has no active surface. ${store.list().length ? `There are: ${store.list().join(', ')}.` : 'There are none yet.'}`);
       if (!named(s)) throw refusal('NO_SURFACE', `There is no surface "${s}".`);
+      if (store.meta(s).session === sid && !surfaces.finished(s)) await surfaces.locked(s, () => surfaces.catchUp(s, sid));
       const meta = store.meta(s); const view = surfaces.view(s); const shown = store.read(s);
       const missing = (a.components ?? []).filter((n) => !meta.components[n]);
       if (missing.length) throw refusal('INVALID', `The surface has no component ${missing.map((n) => `"${n}"`).join(', ')}.`);
@@ -154,7 +162,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       const sid = await conductor(caller);
       const s = surfaces.activeOf(sid);
       if (!s) throw refusal('NO_SURFACE', 'This session has no active surface to show the proposal on.');
-      return surfaces.locked(s, async () => { const r = await library.propose(s, a); surfaces.changed(s); return r; });
+      return surfaces.locked(s, async () => { await surfaces.catchUp(s, sid); const r = await library.propose(s, a); surfaces.changed(s); return r; });
     },
   };
   return Object.fromEntries(Object.entries(tools).map(([name, run]) => [name, async (a, caller) => { checkFields(name, a); return run(a, caller); }]));

@@ -118,6 +118,7 @@ What `update_surface` answers beside a refusal:
 | A path that nothing on the surface shows | The update holds, and `problems` names it |
 | Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
 | The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
+| The call takes the pending plan away from what the user can approve | The update holds, and `problems` says at each such item that **Approve** is off and that `ExitPlanMode` has to be called again. Not on a call with `finished: true` |
 | A field that the tool does not have | A refusal, in every tool |
 | A `template` that the library does not have | A refusal |
 | A [template](#template) has an item of a name that stands on the surface with another node, and it is not [left out](#template) | A refusal, which holds the template's node |
@@ -157,7 +158,7 @@ Events that count: `plan_request`, `user_question`, `turn_end`, `user_echo` with
 
 ### Plan block
 
-A fenced block with the info string `surface` in the text of a plan, holding a JSON object. Inside another fence it is an example and is ignored. Its fields are `FIELDS` in `src/blocks.js`, with the meaning they have in `update_surface`; any other field is refused. The conductor hears of a refusal as a [reminder](architecture.md#reminders).
+A fenced block with the info string `surface` in the text of a plan, holding a JSON object. Inside another fence it is an example and is ignored. Its fields are `FIELDS` in `src/blocks.js`, with the meaning they have in `update_surface`; any other field is refused. It is applied when the plan reaches a surface that a page has opened, or else [by the conductor's next call](architecture.md#plans-and-answers). The conductor hears of a refusal as a [reminder](architecture.md#reminders), or in the answer of that call.
 
 ### Layout
 

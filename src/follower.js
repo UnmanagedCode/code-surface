@@ -1,7 +1,7 @@
 // Follows the files that fill the contexts of the surfaces in use, and takes in changed content once what shows it draws.
 import { background } from './background.js';
 import { at, lies } from './context.js';
-import { refId } from './files.js';
+import { refId, storedId } from './files.js';
 import { itemOf } from '../shared/names.js';
 
 /** A file is written in more than one go: what cannot be used counts only when it stays so this long. Just under one poll, so that the second look which finds the same content tells it. */
@@ -10,7 +10,7 @@ const SETTLE_MS = 900;
 export function createFollower({ store, files, updates, surfaces, pages, pollMs = 1000, now = Date.now }) {
   const bad = new Map(); // "surface path" → {hash, since, told, revision, problems}
   const said = new Map(); // surface → the files on other systems, as the pages know them
-  const lost = new Map(); // "surface path" → since when what the context holds of the file is not what the file holds
+  const lost = new Map(); // "surface path stored" → since when what is stored of the file is not what the file holds
   const busy = new Set();
   let timer = null;
 
@@ -63,10 +63,11 @@ export function createFollower({ store, files, updates, surfaces, pages, pollMs 
         }
       }
       // What the page shows of a file that is gone or cannot be used is old.
-      const old = Object.entries(store.meta(s).sources).filter(([path, { file, hash }]) => hash && (files.content(s, file).missing || still.has(nameOf(path)))).map(([path]) => path);
-      for (const name of lost.keys()) if (name.startsWith(nameOf('')) && !old.some((path) => nameOf(path) === name)) lost.delete(name);
-      for (const path of old) if (!lost.has(nameOf(path))) lost.set(nameOf(path), now());
-      surfaces.setOlder(s, old.filter((path) => now() - lost.get(nameOf(path)) >= SETTLE_MS));
+      const old = Object.entries(store.meta(s).sources).filter(([path, { file, hash }]) => hash && (files.content(s, file).missing || still.has(nameOf(path))))
+        .map(([path, source]) => ({ path, stored: storedId(source), name: nameOf(`${path} ${storedId(source)}`) }));
+      for (const name of lost.keys()) if (name.startsWith(nameOf('')) && !old.some((o) => o.name === name)) lost.delete(name);
+      for (const { name } of old) if (!lost.has(name)) lost.set(name, now());
+      surfaces.setOlder(s, old.filter((o) => now() - lost.get(o.name) >= SETTLE_MS).map(({ path, stored }) => [path, stored]));
     } finally { busy.delete(s); }
   }
   /** `check`, when nobody waits for it. */

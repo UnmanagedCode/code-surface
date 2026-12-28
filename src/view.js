@@ -1,6 +1,7 @@
 // The state of a surface as a page gets it.
 import { NO_ASK } from './ask.js';
 import { fileLabel } from './context.js';
+import { storedId } from './files.js';
 import { hash } from './items.js';
 import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
@@ -37,7 +38,8 @@ export function createView({ store, updates, files, link, tracked, finished, ope
   /** The files of this item whose last content that worked it still holds, by their labels. */
   function oldOf(s, name) {
     const { shows } = store.made(s).get(name); const { sources } = store.meta(s);
-    return [...new Set((older.get(s) ?? []).filter((path) => sources[path] && shows(path)).map((path) => fileLabel(sources[path].file)))];
+    const still = (older.get(s) ?? []).filter(([path, stored]) => sources[path] && storedId(sources[path]) === stored && shows(path));
+    return [...new Set(still.map(([path]) => fileLabel(sources[path].file)))];
   }
   /** The projects on other systems that this item's files come from: `[{project, system, at, unreachable}]`, with `at` of the file read longest ago. */
   function sourcesOf(s, name) {

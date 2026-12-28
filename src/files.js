@@ -14,6 +14,8 @@ const READ = 'f=$1; [ -f "$f" ] || exit 3; n=$(wc -c < "$f") || exit 5; [ "$n" -
 
 const typeOf = (p) => (IMAGE.test(p) ? 'image' : /\.json$/i.test(p) ? 'json' : 'text');
 export const refId = (r) => hash([r.project ?? null, r.worktree ?? null, r.path]);
+/** Names the file of a source together with what is stored of it: what is known of the one says nothing of another. */
+export const storedId = ({ file, hash: stored }) => `${refId(file)} ${stored}`;
 
 export function createFiles({ store, cc, cacheDir, now = Date.now }) {
   const known = new Map(); // ref id → {place, placeAt, content, version, hash, readAt, nextAt, wait, reading, unreachable, system}

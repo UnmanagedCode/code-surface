@@ -36,7 +36,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
    *  `whole`: what was read of the history goes back to its start. `had`: the question that it held when cc last rewound it. */
   const tracked = new Map();
   const locks = new Map();
-  const older = new Map(); // surface → the paths of its sources whose content is old, as the follower last saw
+  const older = new Map(); // surface → `[path, storedId]` of each source whose content is old, as the follower last saw
   let rows = [];
 
   const locked = (key, fn) => {
@@ -299,7 +299,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
       return locked(sid, () => submit(s, sid, body));
     },
     session, look, begin, catchUp,
-    setOlder(s, paths) { if (String(older.get(s) ?? []) === String(paths)) return; older.set(s, paths); changed(s); },
+    setOlder(s, old) { if (String(older.get(s) ?? []) === String(old)) return; older.set(s, old); changed(s); },
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
     async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
     isLive: (sid) => !!rowOf(sid),

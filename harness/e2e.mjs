@@ -177,7 +177,7 @@ step('an answer on the surface reaches its question after more events than cc re
   assert.ok((await events()).some((e) => e.questionAnswer), 'cc paired the answer');
 });
 
-step('a half answer is paired by cc, and the conductor is told which question it leaves', async () => {
+step("a half answer is paired by cc, whose chat card marks the picked option and shows the other question as skipped", async () => {
   const two = [...ASK, { question: 'Which tags?', multiSelect: false, options: [{ label: 'A', description: '' }, { label: 'B', description: '' }] }];
   const sid = await session('half-demo', [slow('START', [{ ask: two }]), slow('My answers', ['Good.'])], { does: { START: sent({ question: ASKS }), 'My answers': QUIET } });
   const f = await open('half-demo');
@@ -186,10 +186,15 @@ step('a half answer is paired by cc, and the conductor is told which question it
   await f.getByText('Sending also closes your conductor\'s questions: 1 of 2 has no answer yet.').waitFor();
   const from = mark(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await f.getByText('You answered.', { exact: true }).waitFor();
   await until('the answer', () => inbox(from).length);
-  assert.deepEqual(inbox(from), ['My answers:\n1. "Which store?": "SQLite"\n2. "Which tags?": (no answer)\n\nQuestion 2 was not answered and no longer waits: ask again if you still need it.']);
+  assert.deepEqual(inbox(from), ['My answers:\n1. "Which store?": "SQLite"\n2. "Which tags?": (no answer)']);
   const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
   assert.equal(events.find((e) => e.kind === 'user_echo' && e.questionAnswer)?.questionAnswer.toolUseId, events.findLast((e) => e.kind === 'user_question').toolUseId, 'cc paired the answer');
   await idle(sid); assert.equal((await rowOf(sid)).awaitingUser, null);
+  await show(`#session=${sid}`);
+  const picked = async (label) => page.locator(`[data-option="${label}"]`).getAttribute('aria-pressed');
+  await page.locator('[data-option="SQLite"]').waitFor(); assert.deepEqual([await picked('SQLite'), await picked('Files')], ['true', 'false']);
+  assert.deepEqual(await page.locator('[data-kind=option] [data-choice]').allInnerTexts(), ['SQLite']);
+  await page.locator('[data-kind=none] [data-skipped]').waitFor(); await shot('half-answer-in-chat');
 });
 
 step('an answer to another question leaves the other choice open, and ends the AskUserQuestion with a word to the conductor; two tabs share the drafts; a plan inside a page is approved', async () => {

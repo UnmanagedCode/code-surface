@@ -69,18 +69,11 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     assert.deepEqual([r.view().ask.waits, Object.values(r.view().ask.said)], [false, [{ picks: ['1'], words: 'for now' }]]);
     assert.equal((await r.submit({ answers: [reply(r, 0, ['2'])] })).code, 'STALE'); assert.equal(r.cc.prompts().length, 1);
   });
-  test('to several questions goes out together, and tells which of them it leaves out, after the answers', async (t) => {
+  test('to several questions goes out together, and names the one without an answer', async (t) => {
     const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
     await r.submit({ answers: [reply(r, 1, ['2', '1']), reply(r, 0, [], 'Redis')] });
-    assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)\n\nQuestion 3 was not answered and no longer waits: ask again if you still need it.');
-    assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
+    assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)');
     assert.equal(Object.keys(r.view().ask.said).length, 2);
-  });
-  test('to one of three is followed by the two left out, before whatever else goes with it, and keeps its answer', async (t) => {
-    const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
-    await r.submit({ text: 'Thanks', answers: [reply(r, 0, ['1'])] });
-    assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": "SQLite"\n2. "Which tags?": (no answer)\n3. "Other?": (no answer)\n\nQuestions 2 and 3 were not answered and no longer wait: ask again if you still need them.\n\nThanks');
-    await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['1'], words: '' }]);
   });
   for (const [why, end] of Object.entries({
     'replaced by a newer one': (r) => { r.cc.ask([TAGS]); },

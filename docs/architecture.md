@@ -310,6 +310,7 @@ Questions and turns:
 - After a restart of the plugin, or a dropped connection to cc that missed more than a snapshot holds (cc's last 500 events), an AskUserQuestion that the snapshot does not hold reads as over, though cc may still wait on it.
 - After a context renewal and then a restart of cc, the replayed history begins at the renewal: an AskUserQuestion asked before it reads as over, though cc may still wait on it. Guessing which question cc waits on could put an answer on the wrong one.
 - A rewind to before an AskUserQuestion that happens while the plugin is not following the session leaves the question's answer on the surface. So does one during a dropped connection, when cc's snapshot does not hold the whole replayed history.
+- A rewind while the connection to cc is down can leave a question closed that waits again: what was seen to be over stays over (`closed`). It can still be answered in chat.
 - After a context renewal the history begins at the renewal, so rewinding a later message empties the answer of a question asked before it, which then reads as not answered.
 - A `choice` answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.

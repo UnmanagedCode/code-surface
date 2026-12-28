@@ -41,15 +41,10 @@ function onAsked(c, questions) {
   const what = `${option ? `the option "${squash(option.label)}" of ` : ''}your question "${squash(question.question)}"`;
   return c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${what}` : what;
 }
-const listed = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0]);
-/** What the conductor is told of the questions that a message ends without an answer, or null when `said` answers each: by their
- *  numbers beside answers in cc's format, which holds them by number, and by their words when there is none. */
-export function unanswered(questions, said) {
-  const left = questions.flatMap((x, i) => (said[x.id] ? [] : [i]));
-  if (!left.length) return null;
-  const many = left.length > 1;
-  const what = left.length < questions.length ? `Question${many ? 's' : ''} ${listed(left.map((i) => i + 1))}` : `Your question${many ? 's' : ''} ${listed(left.map((i) => q(squash(questions[i].question))))}`;
-  return `${what} ${many ? 'were' : 'was'} not answered and no longer wait${many ? '' : 's'}: ask again if you still need ${many ? 'them' : 'it'}.`;
+/** What the conductor is told when a message ends its AskUserQuestion without an answer to any of it. */
+export function unanswered(questions) {
+  const names = questions.map((x) => q(squash(x.question))); const many = names.length > 1;
+  return `Your question${many ? 's' : ''} ${many ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} ${many ? 'were' : 'was'} not answered and no longer wait${many ? '' : 's'}: ask again if you still need ${many ? 'them' : 'it'}.`;
 }
 /** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`, with `of` the title around it. */
 export function plainParts({ text, answers, comments, ticks, fields }, questions = []) {

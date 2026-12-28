@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { components, context, deliveries, guide, items, order, PLAN_TEXT, release, VERDICT } from './samples.mjs';
+import { asking, components, context, deliveries, guide, items, order, PLAN_TEXT, QUESTIONS, release, VERDICT } from './samples.mjs';
 import { sent } from '../tests/sent.mjs';
 import { bootScratch, frameOf, until } from './scratch.mjs';
 import { componentOf, kindOf } from '../shared/names.js';
@@ -27,9 +27,12 @@ try {
   const examples = fs.readdirSync(shipped).map((n) => [kindOf(n), JSON.parse(fs.readFileSync(path.join(shipped, n, 'component.json'), 'utf8')).example]).filter(([, example]) => example);
   const sid5 = await conductor([turn('', ['Noted.'])]);
   await cc.tool(sid5, 'update_surface', { surface: 'components', title: 'Components', ...sent({ top: { kind: 'top-strip' }, ...Object.fromEntries(examples.map(([kind, data]) => [kind, { kind, title: componentOf(kind), data }])), bar: { kind: 'message-bar' } }) });
+  // An AskUserQuestion that waits.
+  const sid9 = await conductor([turn('START', [{ ask: QUESTIONS }]), turn('AGAIN', [{ ask: QUESTIONS }]), turn('', ['Noted.'])]);
+  await cc.tool(sid9, 'update_surface', { surface: 'asks', title: 'A question', ...asking });
   const link = `${cc.url}/#plugin/code-surface/?s=pick-a-store`;
   const { chromium } = shots ? await import('playwright') : {};
-  if (!shots) console.log(`\nOpen ${link}\nSend START to get a plan to decide on. Ctrl+C stops it.`);
+  if (!shots) console.log(`\nOpen ${link}\nSend START to get a plan to decide on, on the surface "asks" to be asked a question. Ctrl+C stops it.`);
   else {
     fs.mkdirSync(shots, { recursive: true });
     const browser = await chromium.launch();
@@ -80,6 +83,21 @@ try {
         await f.getByText('In the app', { exact: true }).click(); await l.page.waitForTimeout(150); await take('3-picked');
         await visit(l, 'deliveries'); await take('4-own-look'); await l.page.context().close();
       }));
+      // The AskUserQuestion: open, picked, answered, and closed without an answer. The viewport is high enough for all of it.
+      const open9 = await Promise.all(looks.map(async (l) => ({ ...l, page: await (await browser.newContext({ viewport: { width: l.viewport.width, height: 1500 }, colorScheme: l.scheme, isMobile: l.size === 'phone', hasTouch: l.size === 'phone' })).newPage() })));
+      const shootAsks = (name) => Promise.all(open9.map(async (l) => { await l.page.waitForTimeout(400); await l.page.screenshot({ path: path.join(shots, `${l.size}-${l.scheme}-ask-${name}.png`) }); }));
+      const say = async (text) => { const { frame } = open9[0]; await frame.getByLabel('Message to the conductor').fill(text); await frame.getByRole('button', { name: 'Send', exact: true }).click(); };
+      const asked = () => until('the question', async () => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid9)?.awaitingUser === 'question');
+      const all = (fn) => Promise.all(open9.map(fn));
+      await all(async (l) => { l.frame = await visit(l, 'asks'); }); await say('START'); await asked();
+      await all((l) => l.frame.getByRole('radio', { name: 'SQLite' }).waitFor()); await shootAsks('1-open');
+      await all(async (l) => { await l.frame.getByRole('radio', { name: 'SQLite' }).click(); await l.frame.getByRole('checkbox', { name: 'Import' }).click(); await l.frame.getByLabel('Your own words on What goes into the first release?').fill('but no export before May'); });
+      await shootAsks('2-picked');
+      await all(async (l) => { if (l !== open9[0]) { await l.frame.evaluate(() => localStorage.clear()); l.frame = await visit(l, 'asks'); } });
+      await open9[0].frame.getByRole('button', { name: 'Send answer' }).click(); await all((l) => l.frame.getByText('You answered:').first().waitFor()); await shootAsks('3-answered');
+      await say('AGAIN'); await asked(); await all((l) => l.frame.getByRole('button', { name: 'Send answer' }).waitFor());
+      await say('Never mind, we decide on Friday.'); await all((l) => l.frame.getByText('The conductor no longer waits for this').waitFor()); await shootAsks('4-closed');
+      await all((l) => l.page.context().close());
       // What a tap names in Point mode: under the mouse, and on a phone after the tap.
       const sid6 = await conductor([turn('', ['Noted.'])]); await cc.tool(sid6, 'update_surface', { surface: 'guide', title: 'The guide', ...guide });
       for (const { scheme, size, viewport } of looks) {

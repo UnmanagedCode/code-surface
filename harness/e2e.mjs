@@ -19,6 +19,7 @@ const QUIET = { no_change: true };
 const wake = '[[cc:wake-callback]] A worker finished its turn.';
 const planItem = (title) => ({ kind: 'plan', title: 'Move to SQLite', data: { summary: 'Two steps.', items: [{ id: 'one', title, verified: true, basis: 'Ran it' }, { id: 'two', title: 'Switch the reader', text: 'Behind a flag.' }] } });
 const store = { kind: 'choice', data: { prompt: 'Which store?', options: [{ id: 'a', label: 'SQLite', description: 'One file' }, { id: 'b', label: 'Files' }] } };
+const ASKS = { kind: 'ask', bind: '$ask' }; // shows the AskUserQuestion
 const ASK = [{ question: 'Which store?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite', description: '' }, { label: 'Files', description: '' }] }];
 const compare = { kind: 'compare', title: 'Where to keep the data', data: { criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'sqlite', title: 'SQLite', summary: 'One file.', recommended: true, values: { speed: 'Fast' }, pros: ['Transactions'] }, { id: 'files', title: 'JSON files', values: { speed: 'Slow above 10k rows' }, cons: ['No transactions'] }] } };
 const text = (t) => ({ kind: 'text', data: { text: t } });
@@ -147,14 +148,15 @@ step('a plan overtaken by a chat message cannot be approved from a page that sti
 step('an answer on the surface is paired by cc with its pending AskUserQuestion; without one it is plain text', async () => {
   const next = { ...store, data: { ...store.data, prompt: 'And for tests?' } };
   const sid = await session('ask-demo', [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.']), slow('My answer to', ['Noted.'])],
-    { does: { START: sent({ q: store }), 'Answer to': sent({ q2: next }), 'My answer to': QUIET } });
+    { does: { START: sent({ question: ASKS }), 'Answer to': sent({ q2: next }), 'My answer to': QUIET } });
   const f = await open('ask-demo');
   await f.say('START');
   await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
-  await f.getByText('SQLite').first().click();
+  await f.getByRole('radio', { name: 'SQLite' }).click();
   let from = mark();
-  await f.getByRole('button', { name: 'Send', exact: true }).click();
+  await f.getByRole('button', { name: 'Send answer', exact: true }).click();
   await f.getByText('And for tests?').first().waitFor();
+  await f.getByText('You answered: "SQLite"').waitFor();
   assert.deepEqual(inbox(from), ['Answer to "Which store?": "SQLite"']);
   const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
   const ask = events.findLast((e) => e.kind === 'user_question');
@@ -172,7 +174,7 @@ step('an answer to another question leaves the pending one open; two tabs share 
     slow('START', ['Which tests?']), slow('next', ['Two stores fit.', { ask: ASK }]), slow('My answer to "Which tests?"', ['Noted.']),
     turn('My answer to "Which store?"', [{ plan: `Whole plan.\n\n${block(sent({ page: { kind: 'page', data: { parts: [{ id: 'steps', kind: 'plan', data: planItem('Add it').data }] } } }))}` }]),
     slow('I approve the plan', ['Started.']),
-  ], { mode: 'plan', does: { START: sent({ tests }), next: sent({ store }), 'My answer to "Which tests?"': QUIET, 'I approve the plan': QUIET } });
+  ], { mode: 'plan', does: { START: sent({ tests }), next: sent({ store, question: ASKS }), 'My answer to "Which tests?"': QUIET, 'I approve the plan': QUIET } });
   const f = await open('mixed-demo');
   await f.say('START'); await f.getByText('Which tests?').first().waitFor(); await idle(sid);
   await f.say('next'); await f.getByText('Which store?').first().waitFor();
@@ -201,13 +203,15 @@ step('an answer to another question leaves the pending one open; two tabs share 
   assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
 });
 
-step('a question answered in chat stays open on the surface, and is then answered in plain words; one that no choice shows is reminded', async () => {
+step('an AskUserQuestion answered in chat closes on the surface, while a choice of the same words stays open; one that no ask shows is reminded', async () => {
   const sid = await session('chat-demo', [slow('START', [{ ask: ASK }]), slow('Answer to', ['Good.']), slow('My answer', ['Noted.']), turn('ASK', [{ ask: ASK }]), slow(MARKER, ['Sorry.'])],
-    { does: { START: sent({ q: store }), 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
+    { does: { START: sent({ q: store, question: ASKS }), 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET } });
   const f = await open('chat-demo'); await f.say('START'); await until('the question', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
   await chat(sid, 'Answer to "Which store?": "SQLite"'); await until('the turn', () => inbox().at(-1).startsWith('Answer to')); await sleep(150); await idle(sid);
-  let from = mark(); await f.getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
+  await f.getByText('You answered: "SQLite"').waitFor(); assert.equal(await f.getByRole('button', { name: 'Send answer' }).count(), 0);
+  let from = mark(); await f.locator('.item[data-ref=q]').getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
   assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); await f.getByText('You answered: Files').waitFor(); await sleep(150); await idle(sid);
+  await update(sid, sent({ question: null }));
   from = mark(); await f.say('ASK'); await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER))); assert.match(inbox(from).at(-1), /ended on a question/);
 });
 
@@ -217,12 +221,12 @@ step('a session that is resumed or rewound while the surface is open keeps its s
   for (const [name, kind, lines] of [['resume-plan', 'plan', asked('ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], ['resume-ask', 'question', asked('AskUserQuestion', { questions: ASK })]]) {
     const sid = await session(name, null, { row: await cc.resumed(lines, [turn('wake-callback', ['Noted.'])]) });
     const f = await open(name);
-    if (kind === 'question') await update(sid, sent({ q: store }));
+    if (kind === 'question') await update(sid, sent({ question: ASKS }));
     await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor(); await idle(sid);
     await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
     await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid }); await idle(sid);
     const button = f.getByRole('button', { name: 'Approve', exact: true });
-    await until('the ask to be open again', async () => (await rowOf(sid)).awaitingUser === kind && (kind === 'plan' ? button.isEnabled() : f.getByLabel('Files').isEnabled()));
+    await until('the ask to be open again', async () => (await rowOf(sid)).awaitingUser === kind && (kind === 'plan' ? button.isEnabled() : f.getByRole('radio', { name: 'Files' }).isEnabled()));
     const from = mark(); await chat(sid, wake); await until('the wake-up', () => inbox(from).length); await idle(sid);
     await sleep(1500);
     assert.deepEqual(inbox(from), [wake]);
@@ -301,21 +305,21 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   const turns = [slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.']), slow('My answer', ['Good.']), turn('✅', ['Back.']), slow(MARKER, ['Sorry.'])];
   const quiet = { 'I approve the plan': QUIET, 'Answer to': QUIET, 'My answer': QUIET, [MARKER]: QUIET };
   const cases = { plan: { lines: [...before, ...use('tu_p', 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
-    question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByLabel('Files'), sent: /^Answer to "Which store\?": "Files"$/ } };
+    question: { lines: [...before, ...use('tu_q', 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
   const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
   const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
   for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
     const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines, turns), does: quiet });
-    let f = await open(name); if (what === 'question') await update(sid, sent({ q: store }));
+    let f = await open(name); if (what === 'question') await update(sid, sent({ question: ASKS }));
     await until(`the ${what} to be open`, () => c.button(f).isEnabled());
     if (how === 'restarted') await cc.restart();
     if (how === 'resumed') { await stop(sid); await f.getByText('The conductor session of this surface is not running').waitFor(); await resume(sid); }
     if (how === 'rewound') {
       await cc.api('POST', `/api/instances/${(await rowOf(sid)).id}/rewind`, { userMessageIndex: 1, text: 'START' }); await idle(sid);
       if (what === 'plan') { await f.getByText('no longer waiting for a decision').waitFor(); assert.ok(await c.button(f).isDisabled()); console.log('   seen:', name, '→ Approve is off:', await f.locator('.warn').last().innerText()); continue; }
-      // The question itself is still on the surface, so it can be answered, in plain words.
-      const from = mark(); await c.button(f).click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
-      assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); console.log('   seen:', name, '→', inbox(from)[0]); continue;
+      // The question follows cc: it is over there, so it takes no answer here.
+      await f.getByText('The conductor no longer waits for this').waitFor(); assert.ok(await c.button(f).isDisabled()); assert.equal(await f.getByRole('button', { name: 'Send answer' }).count(), 0);
+      console.log('   seen:', name, '→ the question is closed'); continue;
     }
     await until('the session to be back', async () => (await rowOf(sid))?.awaitingUser === (what === 'plan' ? 'plan' : 'question'), 30000);
     await until(`the ${what} to be open again on the same page`, async () => !(await f.getByText('Reconnecting').count()) && c.button(f).isEnabled(), 30000);
@@ -372,7 +376,7 @@ step('a choice is made, changed, noted and sent with the keyboard alone', async 
 });
 
 step("a worker's wake-up that ends without an update leaves a shown plan and a shown question pending, and both can be decided", async () => {
-  for (const [name, kind, first, does] of [['wake-plan', 'plan', turn('START', [{ plan: block(sent({ plan: planItem('Add the schema') })) }]), {}], ['wake-question', 'question', slow('START', ['Two stores fit.', { ask: ASK }]), { START: sent({ q: store }) }]]) {
+  for (const [name, kind, first, does] of [['wake-plan', 'plan', turn('START', [{ plan: block(sent({ plan: planItem('Add the schema') })) }]), {}], ['wake-question', 'question', slow('START', ['Two stores fit.', { ask: ASK }]), { START: sent({ question: ASKS }) }]]) {
     const sid = await session(name, [first, turn('wake-callback', ['Noted.']), slow('I approve the plan', ['Started.']), slow('Answer to', ['Good.'])], { does: { ...does, 'I approve the plan': QUIET, 'Answer to': QUIET } });
     const f = await open(name);
     await f.say('START'); await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor();
@@ -584,12 +588,12 @@ step('three items changed while the page was closed are counted when it opens, a
 
 step('a question of cc waits on the surface and in the list; one tap and Send answer it', async () => {
   for (const [size, viewport] of SIZES) {
-    const name = `waits-${size}`; const sid = await session(name, [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { does: { START: sent({ q: store }), 'Answer to': QUIET }, first: sent({ a: long }) });
+    const name = `waits-${size}`; const sid = await session(name, [slow('START', ['Two stores fit.', { ask: ASK }]), slow('Answer to', ['Good.'])], { does: { START: sent({ question: ASKS }), 'Answer to': QUIET }, first: sent({ a: long }) });
     const f = await open(name, viewport); await f.say('START'); await until('the question to be pending', async () => (await rowOf(sid)).awaitingUser === 'question'); await idle(sid);
     const waits = async () => (await cc.api('GET', '/plugins/code-surface/api/surfaces')).surfaces.find((s) => s.name === name).waits;
     await until('the count', async () => await count(f, /waiting on you/) === 1); await until('the list to agree', waits); await f.getByRole('button', { name: /waiting on you/ }).click(); await sleep(700); await shot(`waits-${size}`);
-    const from = mark(); await f.getByLabel('Files', { exact: true }).click(); await f.getByText('Not sent yet').waitFor(); assert.equal(await count(f, /waiting on you/), 0); await f.getByRole('button', { name: 'Send', exact: true }).click();
-    await f.getByText('You answered: Files').waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']); await until('the marks to go', async () => !(await f.locator('.item[data-ref=q] .mark').count())); assert.equal(await waits(), false);
+    const from = mark(); await f.getByLabel('Files', { exact: true }).click(); await f.getByText('Not sent yet').waitFor(); assert.equal(await count(f, /waiting on you/), 0); await f.getByRole('button', { name: 'Send answer', exact: true }).click();
+    await f.getByText('You answered: "Files"').waitFor(); assert.deepEqual(inbox(from), ['Answer to "Which store?": "Files"']); await until('the marks to go', async () => !(await f.locator('.item[data-ref=question] .mark').count())); assert.equal(await waits(), false);
   }
 });
 

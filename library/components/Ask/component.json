@@ -1,5 +1,5 @@
 {
-  "description": "Your latest AskUserQuestion, whole: every question with its options, descriptions and previews, room for own words, and a button that sends the answer. Bind it to `$ask`. It shows nothing until you ask.",
+  "description": "Your latest AskUserQuestion, whole: every question with its options, descriptions and previews, room for own words, and a button that sends the answer. Bind it to `$ask`.",
   "example": {
     "id": "toolu_example",
     "questions": [

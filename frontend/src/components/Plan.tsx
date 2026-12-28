@@ -27,7 +27,7 @@ export default function Plan({ data }: { data: any }) {
   const off = busy || !plan || !!plan.problem || plan.key !== key;
   const noun = n === 1 ? 'note' : 'notes';
   return <>{data.summary && <Md text={data.summary} />}
-    {doubtful > 0 && <Warn>{doubtful} of {data.items.length} items are not verified.</Warn>}
+    {doubtful > 0 && <Warn>Not verified: {doubtful} of {data.items.length}.</Warn>}
     <div>{data.items.map((i: any) => <Part key={i.id} id={i.id} label={i.title} className={cn('step my-3 border-l-3 p-3 pt-4', i.verified === true ? 'border-success' : 'unverified border-dashed border-warning bg-warning/10')}>
       <h3 className="mb-2 font-semibold"><Inline text={i.title} /> {i.verified === true ? <Tag tone="ok">Verified</Tag> : <Tag tone="warn">Unverified</Tag>}</h3>
       {i.text && <Md text={i.text} />}{i.basis && <p className="mt-1 text-sm text-muted-foreground">Basis: <Inline text={i.basis} /></p>}</Part>)}</div>
@@ -40,6 +40,6 @@ export default function Plan({ data }: { data: any }) {
       {/* New buttons for another plan, so that a press that began on the old one does nothing. */}
       <Button key={`approve ${plan?.toolUseId} ${key}`} type="button" disabled={off} onClick={() => act('approve')}>{n ? `Approve with ${n} ${noun}` : 'Approve'}</Button>
       <Button key={`reject ${plan?.toolUseId} ${key}`} type="button" variant="outline" disabled={off} onClick={() => act('reject')}>{n ? `Send back with ${n} ${noun}` : 'Send back'}</Button></>}
-      {plan && <details className="basis-full"><summary className="cursor-pointer py-1 text-sm">Full plan text</summary><Md text={plan.text} /></details>}
+      {plan && <details className="min-w-0 basis-full"><summary className="cursor-pointer py-1 text-sm">Full plan text</summary><Md text={plan.text} className="[overflow-wrap:anywhere] [&_pre]:whitespace-pre-wrap" /></details>}
     </div></>;
 }

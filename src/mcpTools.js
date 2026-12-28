@@ -92,7 +92,7 @@ export function createTools({ store, surfaces, updates, library, pages }) {
       }
       const exists = named(s);
       const { session } = exists ? store.meta(s) : {};
-      if (active && active !== s) throw refusal('HAS_SURFACE', `This session is working on the surface "${active}". Finish it first, with finished: true.`, { surface: active });
+      if (active && active !== s) throw refusal('HAS_SURFACE', `This session is working on the surface "${active}", and has one active surface at a time. Go on there. Once the user says that its job is done, finish it with finished: true.`, { surface: active });
       if (exists && session === sid && surfaces.finished(s)) throw refusal('FINISHED', `The surface "${s}" is finished. The user can reopen it in the list of surfaces: ${linkOf()}`);
       if (exists && session !== sid && surfaces.isLive(session) && !surfaces.finished(s)) throw refusal('OTHER_SESSION', `Another running session works on the surface "${s}".`, { session });
       if (!exists && !a.title?.trim()) throw refusal('NO_SURFACE', `There is no surface "${s}". Give a "title" to create it.`);

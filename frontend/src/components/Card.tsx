@@ -9,6 +9,7 @@ import { useMarkAt } from '@/state/marks';
 import { useSurface, type ItemState } from '@/state/page';
 import { useComment } from './CommentBox';
 import { Mark } from './Mark';
+import { Warn } from './Tag';
 
 /** As wide as cc's own column, and a little in from the edges of the screen. */
 export const CARD = 'part mx-auto mt-3 mb-4 w-[calc(100%-1.25rem)] max-w-(--cc-session-width,72rem) rounded-xl border bg-card p-3 pt-4 md:w-[calc(100%-2rem)] md:p-4';
@@ -29,12 +30,13 @@ export function Card({ mark: asked, untitled, ...rest }: Props & { untitled?: st
 }
 function Frame({ title, untitled, mark, className, children }: Props & { untitled?: string }) {
   const ref = useContext(Address);
-  const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources } : null; });
+  const item = useSurface((s) => { const i = s.items[ref]; return i ? { title: i.title, sources: i.sources, older: i.older } : null; });
   const name = title ?? item?.title ?? ref;
   const { button, box } = useComment(ref, name, 'float-right -mt-1.5 mb-1.5 ml-1');
   const waits = useMarkAt(ref) === 'waiting' && mark;
   return <Marked.Provider value={mark}><section className={cn(CARD, 'part-card', waits && 'waits', className)} data-ref={ref} data-label={name}>{button}{mark && <Mark className="-top-px -left-px" />}
-    {(title || untitled) && <h2 className="mb-2.5 text-lg font-semibold">{title || untitled}</h2>}{children}
+    {(title || untitled) && <h2 className="mb-2.5 text-lg font-semibold">{title || untitled}</h2>}
+    {item?.older?.map((file) => <Warn key={file}><span className="[overflow-wrap:anywhere]">{file}</span> is gone or cannot be used: what comes from it is not up to date.</Warn>)}{children}
     {item?.sources && <Sources list={item.sources} />}
     {box && <div className="clear-both mt-2" data-ui>{box}</div>}</section></Marked.Provider>;
 }

@@ -74,7 +74,7 @@ describe('each component', { concurrency: 4 }, () => {
 
     test(`${c.kind}: its shown source, changed and sent under the same name, is what draws`, async (t) => {
       const r = await rig(t); await r.put({ x: item(c) });
-      const { source } = (await r.tool('search_library', { name: c.kind })).matches[0];
+      const { source } = (await r.tool('search_library', { name: c.kind, source: true })).matches[0];
       assert.ok(source.includes(`export default function ${c.name}(`), `${c.name}.tsx must have "export default function ${c.name}(": this test puts its own version around it`);
       const own = `${source.replace(`export default function ${c.name}(`, 'function Shown(')}\nexport default (p) => <div><p>My own version</p><Shown {...p} /></div>;`;
       const page = await openPage(t, r); await page.getByRole('heading', { name: 'What we show' }).waitFor(); assert.equal(await page.getByText('My own version').count(), 0);

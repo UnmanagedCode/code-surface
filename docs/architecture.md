@@ -133,7 +133,7 @@ Three questions, each with a rule of its own (`state/entries.ts` on the page, `s
 - **What no event brought is applied first** (`catchUp`): by the conductor's next `update_surface`, `read_surface` or `propose_save`, and before a plan that an event brings. Each plan after what the surface has seen, in order, decided or not.
 - **What a surface has seen** is `seen` in `state.json`: ids of cc's latest events (`markOf`), which hold when cc numbers them anew. Reading goes back from the latest events as far as one of them. Where none is there (a rewind past all of them, a renewal) or nothing was noted (reopened while the session was not running), only a plan that cc waits on is applied.
 - A surface that gets a session, or is opened again, notes where the session stands (`look`): before what cc waits on, so that a waiting plan is not yet seen. A plan that cc waits on goes on a surface that a call creates or takes over (`begin`), on top of the call.
-- Every read is of cc's latest events (`back`). While cc waits on a plan that they do not hold, it goes on until it does.
+- `catchUp` and `look` read cc's events from the latest back (`back`), and while cc waits on a plan, at least as far as that plan.
 - **A plan is one surface's** (`isDone`): what one has had (`applied`, `had` in `state.json`), no other applies.
 - Every read of cc that a call makes comes before its first write.
 - `update_surface` compares what can be approved before and after its change, and says what is [no longer](protocol.md#tools).
@@ -159,7 +159,7 @@ An ask is open exactly while cc waits on it:
 | Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
 | Events missed (a connection to cc that dropped), or a rewind the plugin only hears of that way | as far as the events that cc sends then show it; a question they do not hold is over |
 | A new surface, or another session takes one over | both empty, until a question that cc waits on then or one asked later |
-| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown |
+| A finished surface is opened again | its own question stays; one asked and over meanwhile is not shown ([gap](#accepted-gaps)) |
 
 **A surface shows a question only if cc waits on it, or it came after the surface got its session**; the one it holds is followed on. `since` in `state.json` is that point, set when a surface gets a session and when one is opened again: ids of the latest events up to it, which a replay keeps, though it numbers them anew and holds fewer a turn. A question that is such an event, or comes before one, is passed by (`passed`). Where the events that cc hands out hold none of them, every question in them counts as asked since.
 
@@ -237,7 +237,7 @@ Their form: [protocol.md](protocol.md#template).
 
 Entries of the library that come with the plugin: one directory each in `library/components`, nothing to register.
 
-- **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. Its source is printed with every lookup, so it is kept short.
+- **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. A lookup by name gives its source only with `source: true`, one that draws no kind always; it is read in full either way, so it is kept short.
 - **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
 - **Lookup** is `find` and `library.component` in `src/library.js`; the order is in [features.md](features.md#library).
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
@@ -254,6 +254,7 @@ Entries of the library that come with the plugin: one directory each in `library
 - **Changed content is taken in together** (`takeIn`, `src/follower.js`): files that change together may belong together. If it is refused, the files behind what is refused are left out, and the rest is tried again. So one bad file does not hold up another item.
 - **Content that cannot be used** leaves the last that worked. It is tried again when it changes or when the surface does, and the conductor hears of it once it has stayed that way for `SETTLE_MS`, since a file is often written in more than one go.
 - **A file that is gone or cannot be reached** leaves what was last read. Where nothing was read yet, what shows the piece waits. An unreachable System is said on the item.
+- **Old content** is said on the card too: of a file that has been gone or unusable for `SETTLE_MS`, while the context holds what was read of it. The follower hands the paths to `surfaces`, which keeps them in memory: after a restart it takes a look to say it again. A finished surface says nothing.
 - It is no update of the conductor, so it counts for no time and no mark. A kind that a file names and the surface does not have yet is taken from the library, as in an update.
 - **A picture** is served only at an address made from a file that the surface names. It is read first when its place is not known, as after a restart.
 
@@ -338,6 +339,7 @@ Questions and turns:
 - A question asked only in chat, beside an update, is not announced.
 - The first turn after the surface is followed anew without a turn end in cc's history (a restart, resume or rewind) is not checked, nor is a turn that ends while the plugin is stopped or its connection to cc is down.
 - A plan that was presented and decided while the plugin was down is shown only from the conductor's next call on.
+- A plan that cc still waits on and that is older than its latest 500 events cannot be approved on a surface created after those events, nor after a restart of the plugin or a dropped connection that lost the plan: **Approve** is off, and the page says that the conductor is no longer waiting. Where the surface did not have the plan yet, the conductor's next call puts it there, and **Approve** stays off. It can still be decided in chat.
 - After a rewind far back or a context renewal, a plan that was submitted and then approved or sent back while nobody had the page open can be missing from the surface: its steps stand as before, and nothing says so. This happens when cc no longer has any of the last 200 events that the surface has seen. The call that finds this reads all that cc has, which can take a while.
 - After a surface is reopened while its session is not running, a plan submitted and decided before the conductor's next call can be missing in the same way. A later plan that changes only one step then stands beside outdated ones.
 - The read for a missed plan grows with what the session did since the surface last saw its events.
@@ -346,10 +348,13 @@ Questions and turns:
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
 
 Input and components:
+- Only an item with a card says that a file of it is gone or unusable: an agent-made component without `Card` shows the old content without a word.
+- A picture is served from its file: once that is gone, a page that loads anew cannot show it, though its card says that the file is gone.
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.
 - A surface that is opened again while its session is not running can show the last question that was asked meanwhile, once the session is resumed.
+- A surface that is opened again can show its own question closed with no answer marked, though it was answered while the surface was finished: when another question was asked meanwhile, the answer to its own is not read.
 - A rewind far back, to before the last 200 events that the session had when the surface got it, can show an old question there again.
 - Naming a template again brings back the items of it that were taken out.
 - A surface that has a component of a name that a template brings keeps its own.

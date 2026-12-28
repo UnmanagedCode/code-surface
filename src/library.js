@@ -58,8 +58,9 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
   const find = (type, name, project) => (project ? saved(type, name, project) : null) ?? saved(type, name, null) ?? builtIn(type, name);
   const names = (type, project) => new Set([...(project ? dirs(path.join(scopeDir(project), PLURAL[type])) : []), ...dirs(path.join(scopeDir(null), PLURAL[type])), ...dirs(path.join(shippedDir, PLURAL[type])), ...(type === 'component' ? BUILT_IN.filter((n) => abouts[n]) : [])]);
 
-  function inFull(e) {
-    if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.components[e.name] ?? '' };
+  /** `source`: whether a kind is to come with its source, which is long. A component that draws none is nothing without it. */
+  function inFull(e, source) {
+    if (e.type === 'component') return { type: e.type, name: kindOf(e.name), scope: e.scope, description: e.description, format: e.example ? JSON.stringify(e.example, null, 2) : '', guide: '', source: e.example && !source ? '' : e.components[e.name] ?? '' };
     if (e.type !== 'template') return { type: e.type, name: e.name, scope: e.scope, description: e.description, format: '', guide: '', source: e.source };
     const lines = (v, line) => Object.entries(v).map(line).join('\n');
     const lists = idLists(e.context); const keyed = keyedEntries(e.layout, e.context, keyedOf);
@@ -82,11 +83,11 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
     },
     async checkProject(name) { if (!PROJECT_RE.test(name) || !await cc.locate(name)) throw refusal('INVALID', `There is no project "${name}".`); },
     takeOutcomes(s) { const { outcomes = [] } = store.state(s); if (outcomes.length) surfaces.update(s, (st) => { st.outcomes = []; }); return outcomes; },
-    search({ query, name, project }, surface) {
+    search({ query, name, project, source }, surface) {
       const scope = project ?? (surface ? store.meta(surface).project : null);
       if (scope && !PROJECT_RE.test(scope)) throw refusal('INVALID', 'That is no project name.');
       if (name) {
-        const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope), ...imported.filter((e) => e.name === kindOf(name) || e.names.includes(name))].filter(Boolean).map(inFull);
+        const hits = [find('template', name, scope), find('component', /^[A-Z]/.test(name) ? name : componentOf(name), scope), ...imported.filter((e) => e.name === kindOf(name) || e.names.includes(name))].filter(Boolean).map((e) => inFull(e, source === true));
         if (!hits.length) throw refusal('INVALID', `There is no template or component "${name}".`);
         const text = hits.map((h) => [`${h.type} ${h.name} (${h.scope}): ${h.description}`, ...body(h)].join('\n')).join('\n\n');
         return { structured: { matches: hits }, text };
@@ -144,7 +145,11 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
       const broken = await updates.prepare(s);
       if (broken.length) surfaces.tell(s, broken);
-      return { structured: { proposal: id }, text: `Offered (${id}). Whether the user saved it comes with a later tool answer.` };
+      const shows = Object.entries(store.read(s).items).some(([n, item]) => componentsIn(item).includes('SaveOffer')
+        || Object.entries(store.record(s, n).components).some(([c, version]) => usesOf(store.componentSource(s, c, version)).includes('SaveOffer')));
+      const unseen = shows ? '' : 'no item of kind `save-offer` is on the surface. Put one there with update_surface, such as "layout": {"offers": {"kind": "save-offer"}}.';
+      return { structured: { proposal: id, ...(unseen ? { problems: [`The user does not see the proposal: ${unseen}`] } : {}) },
+        text: `Offered (${id})${unseen ? `, but the user does not see it: ${unseen}` : '.'} Whether the user saved it comes with a later tool answer.` };
     },
     /** The user pressed Save on exactly this. The only way into the library. */
     save(s, { id, hash: seen }) {

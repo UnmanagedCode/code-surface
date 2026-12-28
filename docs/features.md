@@ -23,7 +23,8 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Refresh** under an item with a file from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. Nothing that you had not sent shows then: a value is as you sent it last, or as the conductor gave it. All of it is there again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
-- On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone. The pill beside **Send** is its number alone.
+- On a phone a long title of the strip takes two lines, and each count has its number over its word. The pill beside **Send** is its number alone.
+- A table that is wider than its card has a shade at its right edge while there is more to the right.
 - Escape closes one thing for each press, the first of these that is open: a diagram under **Enlarge**, the session, pointing, the comment box (while the focus is in it or nowhere), an item's own dialog, which closes only once no comment box is open.
 - A scoring table wider than its card keeps each total beside its name, has buttons to scroll it, and names an empty score that is out of view; pressing that goes there.
 
@@ -69,11 +70,12 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 - A comment on a line of code that you have not sent goes along with its line when others are added or removed above it. If the line changed, went, has other lines on both sides, or cannot be told apart from another one, the comment stands at no line: it is in **N to send**, and goes out with the text of its line.
 - What you typed goes out, unless it is a value or an answer in an item that waits for its data. If its subject changed or was removed since (the card, field or option itself, not another one beside it; also the group or part it is in, when that itself changed; for a score, its option or its criterion), the page tells you, and the message tells the conductor.
 - A `choice` item without a title is headed `Question`; a comment on it still calls it by its item name.
+- An answered `choice` keeps the picked options marked, and takes no other pick.
 - A `choice` stays open until you answer it on the surface, or the conductor changes it. An answer in chat does not close it.
 - An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
 - The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.
 - Where data is still to come, "Waiting for content." or "Waiting for a file to be written." stands in its place, and gives way to it. On a finished surface it reads "This was never filled in."
-- What comes from a file changes on the page soon after the file does. If the file is gone or cannot be used, its last good content stays, also on a finished surface and after a restart.
+- What comes from a file changes on the page soon after the file does. If the file is gone or cannot be used, its last good content stays, also on a finished surface and after a restart. The card then says which file it is, and that what comes from it is not up to date; a finished surface does not.
 - A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.
 - While the plugin cannot be reached, the page and the list keep what they show, say so, and go on by themselves afterwards.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, a notice with a link to the session appears.
@@ -83,8 +85,8 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 
 - **Templates** that come with it: the directories in [library/templates](../library/templates). A template is a layout with example data and a guide. A surface started from one shows its cards at once, each saying that it is waiting, and never the example. Each of them also has a place for [the conductor's question](#the-conductors-question), which shows nothing until one is asked. What a conductor saves as one is the layout of its surface and made-up content, not the surface's data or files.
 - **Kinds** that come with it: the components in [frontend/src/components](../frontend/src/components); `search_library` shows each with an example.
-- **Ready-made components**: the directories in [library/components](../library/components). Each is a kind, or parts to import, written as an agent writes one; `search_library` shows its source too, and an agent's own version under the same name takes its place. How to add one: [docs/architecture.md](architecture.md#ready-made-components).
-- **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](../frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`, `message-bar` and `top-strip`.
+- **Ready-made components**: the directories in [library/components](../library/components). Each is a kind, or parts to import, written as an agent writes one; `search_library` shows its source too when asked, and an agent's own version under the same name takes its place. How to add one: [docs/architecture.md](architecture.md#ready-made-components).
+- **Parts for an agent's own components**, `@surface/ui`: copies of cc's own components in [frontend/src/components/ui](../frontend/src/components/ui); `search_library` lists them and shows the source of each, and that of `@surface/kit`; that of `message-bar` and `top-strip` only with `source: true`.
 - A name is looked up in the surface's project, then in what was saved for all projects, then among the ready-made components and templates, then among the built-in kinds.
 - A surface keeps its own copy of the components it uses, so changing or deleting a library entry never changes a surface.
 

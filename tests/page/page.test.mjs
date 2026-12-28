@@ -100,7 +100,7 @@ test('a missing "verified" reads as unverified, the full plan is one click away,
   r.cc.row.mode = 'plan';
   await r.cc.turn(() => r.cc.plan(`The whole reasoning.${block(sent({ p: plan() }))}`)); await settle();
   const page = await openPage(t, r);
-  await page.getByText('1 of 2 items are not verified').waitFor();
+  await page.getByText('Not verified: 1 of 2.').waitFor();
   assert.match(await page.locator('.step.unverified').innerText(), /Step two\s+Unverified/);
   assert.equal(await page.getByText('The whole reasoning.').isVisible(), false);
   await page.getByText('Full plan text').click();
@@ -111,6 +111,22 @@ test('a missing "verified" reads as unverified, the full plan is one click away,
   await page.getByText('You approved this plan.').waitFor();
   assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
   assert.equal(await page.getByRole('button', { name: 'Approve' }).isDisabled(), true);
+});
+
+// Rule: the user approves from the full text, so all of it is in view in its card.
+test('the full plan text stays inside its card, on a phone too, and one unverified step is counted', async (t) => {
+  const r = await rig(t); const long = `{ "surface": "demo", "set": { "p": { "summary": "${'a long line '.repeat(20)}" } } }`;
+  await r.cc.turn(() => r.cc.plan(`See ${'x'.repeat(200)}${block(sent({ p: { kind: 'plan', data: { items: [{ id: 'one', title: 'Only step' }] } } }))}\n\`\`\`json\n${long}\n\`\`\``)); await settle();
+  for (const width of [390, 1280]) {
+    const page = await openPage(t, r, { width });
+    await page.getByText('Not verified: 1 of 1.').waitFor();
+    await page.getByText('Full plan text').click();
+    const out = await page.locator('.item[data-ref=p]').evaluate((card) => {
+      const edge = card.getBoundingClientRect().right;
+      return [...card.querySelectorAll('details, details *')].filter((e) => e.getBoundingClientRect().right > edge + 1 || e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => e.tagName);
+    });
+    assert.deepEqual(out, [], `at ${width} px`);
+  }
 });
 
 test('a plan that was only sent as an item cannot be approved', async (t) => {
@@ -233,6 +249,14 @@ test('a plan inside another layout has the full text and the decision, and can b
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await page.getByText('You approved this plan.').waitFor();
   assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+});
+
+test('a card says that a file of its content is gone', async (t) => {
+  let clock = 1000; const r = await rig(t, { options: { now: () => clock, pollMs: 1e6 } }); const report = r.file('report.json', text('the report')); await r.put({ a: report });
+  const page = await openPage(t, r); await page.getByText('the report').waitFor();
+  fs.rmSync(report.file.path); await r.app.follower.tick(); clock += 1100; await r.app.follower.tick();
+  await page.locator('.item[data-ref=a]').getByText('report.json is gone or cannot be used').waitFor();
+  assert.equal(await page.getByText('the report').isVisible(), true);
 });
 
 test('a picture whose file is not there yet appears as soon as it is written', async (t) => {

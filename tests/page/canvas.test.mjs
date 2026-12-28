@@ -286,7 +286,7 @@ export default () => { const [on, set] = usePoint(); const { finished, dialog, t
 
   // Pins: an agent can start from the shown source: it compiles as it is, looks the same and works the same.
   test(`the shown source of message-bar and top-strip, sent as own components, looks and sends like the original${at(size)}`, async (t) => {
-    const r = await withBars(t, { items: { n: note } }); const source = async (name) => (await r.tool('search_library', { name })).matches[0].source;
+    const r = await withBars(t, { items: { n: note } }); const source = async (name) => (await r.tool('search_library', { name, source: true })).matches[0].source;
     const look = async (page) => { await noteOf(page).fill('words'); await page.getByText('1 to send').click(); await page.mouse.move(size.width / 2, size.height / 2); await page.evaluate(() => document.activeElement.blur()); await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
       return page.locator('[data-dock] *').evaluateAll((all) => all.map((e) => { const s = getComputedStyle(e); const b = e.getBoundingClientRect(); return { tag: e.tagName, x: b.x, y: b.y, width: b.width, height: b.height, ...Object.fromEntries([...s].map((k) => [k, s.getPropertyValue(k)])) }; })); };
     const theirs = await look(await openPage(t, r, size));

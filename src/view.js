@@ -1,11 +1,13 @@
 // The state of a surface as a page gets it.
 import { NO_ASK } from './ask.js';
+import { fileLabel } from './context.js';
+import { storedId } from './files.js';
 import { hash } from './items.js';
 import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
 import { fixedTexts } from './template.js';
 
-export function createView({ store, updates, files, link, tracked, finished, open }) {
+export function createView({ store, updates, files, link, tracked, finished, open, older }) {
   const { allKeys, keysNow, entriesNow, planProblem, askAt, marked, needs } = open;
   function view(s) {
     const surface = store.read(s); const st = store.state(s); const t = tracked.get(s); const row = t?.row ?? null; const keys = allKeys(s);
@@ -19,7 +21,7 @@ export function createView({ store, updates, files, link, tracked, finished, ope
     const { $ask: ask = NO_ASK.$ask, $answer: answer = NO_ASK.$answer } = store.meta(s).context;
     return {
       name: s, title: surface.title, session: surface.session, order: surface.order,
-      items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i)])),
+      items: Object.fromEntries(Object.entries(surface.items).map(([n, i]) => [n, shown(s, n, i, done)])),
       // When the conductor last sent anything, each entry, and each mark. Beside the items: in them it would draw an item again that is still the same.
       at: store.meta(s).at, sentAt: store.times(s), askedAt: Object.fromEntries(marked(s).map(({ ref, at }) => [ref, at])), needs: needs(s),
       // The AskUserQuestion, whether cc waits on it, and where it is shown: address → question ids.
@@ -29,9 +31,15 @@ export function createView({ store, updates, files, link, tracked, finished, ope
     };
   }
   /** What a page draws of an item. `keys[name]` changes whenever it must be drawn again. */
-  function shown(s, name, item) {
-    const { kind, title, data, waiting } = item; const sources = sourcesOf(s, name);
-    return { kind, title, data, keys: keysNow(s, name, item), entries: entriesNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting } : {}), ...(sources.length ? { sources } : {}) };
+  function shown(s, name, item, done) {
+    const { kind, title, data, waiting } = item; const sources = sourcesOf(s, name); const old = done ? [] : oldOf(s, name);
+    return { kind, title, data, keys: keysNow(s, name, item), entries: entriesNow(s, name, item), components: store.record(s, name).components, ...(waiting ? { waiting } : {}), ...(sources.length ? { sources } : {}), ...(old.length ? { older: old } : {}) };
+  }
+  /** The files of this item whose last content that worked it still holds, by their labels. */
+  function oldOf(s, name) {
+    const { shows } = store.made(s).get(name); const { sources } = store.meta(s);
+    const still = (older.get(s) ?? []).filter(([path, stored]) => sources[path] && storedId(sources[path]) === stored && shows(path));
+    return [...new Set(still.map(([path]) => fileLabel(sources[path].file)))];
   }
   /** The projects on other systems that this item's files come from: `[{project, system, at, unreachable}]`, with `at` of the file read longest ago. */
   function sourcesOf(s, name) {

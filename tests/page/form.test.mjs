@@ -124,7 +124,7 @@ describe('what was sent ends', { concurrency: 4 }, () => {
     const both = (words, owner = 'Kim') => ({ kind: 'page', data: { parts: [{ id: 'w', kind: 'text', data: { text: words } }, { id: 'f', ...form({ owner: { value: owner } }) }] } });
     const { r, page, shows } = await change(t, (x) => ({ x: x.file('page.json', both('one')) }));
     r.file('page.json', both('two')); await page.getByText('two', { exact: true }).waitFor(); await shows('Ada');
-    const { source } = (await r.tool('search_library', { name: 'form' })).matches[0];
+    const { source } = (await r.tool('search_library', { name: 'form', source: true })).matches[0];
     await r.put(undefined, { components: { Form: source.replace('Choose…', 'Pick one…') } }); await page.locator('option', { hasText: 'Pick one…' }).first().waitFor({ state: 'attached' }); await shows('Ada');
     r.file('page.json', both('two', 'Bo')); await shows('Bo');
   });

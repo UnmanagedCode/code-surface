@@ -6,7 +6,7 @@ When the user asks for a surface, or a message starts with `Automatic message fr
 
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
 - Send the layout once. After that, `set` only the pieces that changed: one card, one step, one value.
-- A surface starts empty and shows only what its layout names: where you expect input, include a way to send it, such as an item of kind `message-bar`.
+- A surface starts empty and shows only what its layout names, one item below the other. An item of kind `top-strip` gives it its title and the way back to the list; where you expect input, include a way to send it, such as an item of kind `message-bar`.
 - Start with `code-surface__search_library`. If a template fits the job, name it in `template` when you create the surface, follow the guide in the answer, and `set` what its `no_data` lists. If none fits, compose a layout from the kinds the library lists.
 - Before you first use a kind that no template brought, look it up with `search_library({name})`: its example is the data it takes.
 - Give the entries of a list ids, and keep them and the item names: updates, comments and drafts hang on them.
@@ -27,7 +27,7 @@ When the user asks for a surface, or a message starts with `Automatic message fr
   ````
 - Mark a plan item `verified` only if you checked it.
 - For data that a worker produces, name its file in `sources` instead of copying it.
-- Write what the user changed on the surface into the context, with `set`: `unwritten` lists what is left.
+- Write what the user changed on the surface into the context, with `set`: `unwritten` lists what is left, but no ticks. A tick reaches you once, in the message, and the page does not keep it, so write down at once what must last.
 - Fix every entry in `problems` before you go on.
 - When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.
 
@@ -90,7 +90,7 @@ export default function Verdict({ data }) {
 - To open something over the surface, or in a panel at its edge, use `@surface/components/Dialog`: look up `dialog`.
 - Let a press send at once only what you can act on by itself; the rest, comments included, stays queued until something calls `send()`.
 - Import only from `react`, `react-dom`, `radix-ui`, `class-variance-authority`, `@surface/kit`, `@surface/ui` and `@surface/components/<Name>`: a built-in kind, or what a file you sent in `components` exports. The default export draws the kind.
-- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` with a `name` gives the source of one, or of `kit`, `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source it shows is yours to change: send your version in `components`, under its name, or another if that is taken.
+- `@surface/ui` holds shadcn/ui components in the page's look. `search_library` with a `name` gives the source of one, or of `kit`; with `source: true` also that of a kind, such as `message-bar` or `top-strip`. To change one, send and import your own version. A kind whose source you get is yours to change: send your version in `components`, under its name, or another if that is taken.
 - Draw an icon as an inline `<svg>`.
 - Take colours from the theme with classes such as `text-primary`, `bg-muted` and `border-destructive`, so it fits light and dark.
 - Load any other library with `useLibrary`, by an https address with its exact version, and use it once `lib` is there. For lines and bars use the kind `chart`; this is for thousands of points:

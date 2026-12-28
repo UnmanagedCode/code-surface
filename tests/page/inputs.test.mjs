@@ -119,6 +119,19 @@ describe('a press on something that is replaced before it is let go does nothing
   });
 });
 
+// Rule: an answered question shows what was picked, as the card of an AskUserQuestion does.
+test('an answered choice keeps the picked options marked, also after a reload, and takes no other pick', async (t) => {
+  const r = await rig(t, { items: { one: choice(), many: { kind: 'choice', data: { prompt: 'Which tests?', multi: true, options: [{ id: 'u', label: 'Unit' }, { id: 'e', label: 'End to end' }, { id: 'n', label: 'None' }] } } } });
+  const page = await openPage(t, r);
+  await page.getByRole('radio', { name: 'SQLite' }).click(); await page.getByRole('checkbox', { name: 'Unit' }).click(); await page.getByRole('checkbox', { name: 'End to end' }).click();
+  await page.send(); await page.getByText('Unit, End to end').waitFor();
+  for (const load of [false, true]) {
+    if (load) await page.reload();
+    await page.getByText('Unit, End to end').waitFor();
+    assert.deepEqual(await page.locator('.choice input').evaluateAll((all) => all.map((e) => [e.checked, e.disabled])), [[true, true], [false, true], [true, true], [true, true], [false, true]]);
+  }
+});
+
 // Rule: the server refuses a decision from a page that is behind, and what was written stays.
 test('Approve on a plan that was replaced while its page could not follow approves nothing', async (t) => {
   const r = await rig(t); await r.cc.turn(() => r.cc.plan(block(sent({ p: plan('Archive the database') })))); await settle();

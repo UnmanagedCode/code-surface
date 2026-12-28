@@ -15,6 +15,8 @@ export type ItemState = {
   waiting?: 'file' | 'content';
   /** Files read from another machine. */
   sources?: { project: string; system: string; at: number; unreachable: boolean }[];
+  /** The files that are gone or cannot be used, of which this still shows what was read before. */
+  older?: string[];
 };
 export type PlanState = { toolUseId: string; text: string; /** Submitted again with another text and the same items. */ onlyText: boolean; key: string; /** On this surface. */ decided: boolean; problem: string | null };
 export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; /** The words that a template's layout itself has. */ fixed?: string[]; /** A template's layout has a place for the conductor's question. */ asks?: boolean; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
@@ -24,8 +26,8 @@ export type AskQuestion = { id: string; header?: string; question: string; multi
 export type AskState = { id: string; questions: AskQuestion[]; waits: boolean; said: Record<string, { picks: string[]; words: string }>; at: Record<string, string[]> };
 export type ServerState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
-  /** The question's address → what the user answered here, and to which version of it. */
-  answered: Record<string, { key: string; said: string }>;
+  /** The question's address → what the user answered here, in words and as option ids, and to which version of it. */
+  answered: Record<string, { key: string; said: string; picks?: string[] }>;
   plans: Record<string, PlanState>; proposals: Proposal[];
   ask: AskState;
   finished: boolean; problem: string | null; css: string | null;

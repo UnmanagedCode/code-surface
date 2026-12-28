@@ -28,6 +28,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
   | `at` | When the conductor last updated the surface |
   | `sentAt` | Address → when the conductor last sent what is there: for each item, part and entry. Any other address has the time of the nearest around it (`keyAt`, `shared/names.js`) |
   | `askedAt` | Address of a mark of the conductor → when it was asked for |
+- **`older`** of an item lists the files that are gone or cannot be used, while the item holds what was read of them before.
 - **An item that waits** for its data has `waiting`: `file` or `content`. A part that waits is one of the kind `waiting`.
 - **`ask`** is the latest AskUserQuestion: `{id, questions, waits, said}` as in [`$ask` and `$answer`](#context), with `waits` false on a finished surface and on one that no session is followed for, and `at`: address of an item or part that shows it → the question ids there.
 - **`build`** in the state is the id of the built page. A page with another id reloads.
@@ -123,6 +124,8 @@ What `update_surface` answers beside a refusal:
 | A `template` that the library does not have | A refusal |
 | A [template](#template) has an item of a name that stands on the surface with another node, and it is not [left out](#template) | A refusal, which holds the template's node |
 | A `template` was named | `guide` holds its guide, and `no_data` names each name of its example that has nothing in the context and that no source fills as a whole, once and with its form, where something shows it |
+
+`propose_save` answers with `problems` when no item of kind `save-offer` shows the proposal.
 
 A link to a surface in an answer has the form `http://cc.internal/#plugin/code-surface/?s=<name>`; cc turns it into its own address.
 

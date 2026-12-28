@@ -463,7 +463,7 @@
       },
       {
         "name": "search_library",
-        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one in full: its layout and guide, its data format, or its source.",
+        "description": "Find templates and components by what they are for, and see what `@surface/ui` and `@surface/kit` hold. With `name`, returns that one: a template's layout and guide, a kind's data format, or, for what is no kind, its source.",
         "audience": "conductor",
         "inputSchema": {
           "type": "object",
@@ -476,6 +476,10 @@
               "type": "string",
               "minLength": 1,
               "description": "One template or kind, or a component of `@surface/ui` or `@surface/kit`."
+            },
+            "source": {
+              "type": "boolean",
+              "description": "With `name`: also the source of a kind, for when you want to change its component."
             },
             "project": {
               "type": "string",
@@ -592,6 +596,12 @@
           "properties": {
             "proposal": {
               "type": "string"
+            },
+            "problems": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": [

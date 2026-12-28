@@ -67,9 +67,10 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
     for (const f of fields) if (asked.has(f.ref)) f.about = undefined;
     for (const d of [...comments, ...fields]) d.changed = isOutdated(d, shown);
 
-    const answers = [...asked.values()].filter((x) => x.said === null).map((x) => ({ ref: x.ref, key: x.key, prompt: x.data.prompt,
-      labels: x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id)).map((o) => o.label),
-      words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' })).filter((a) => a.labels.length || a.words);
+    const answers = [...asked.values()].filter((x) => x.said === null).map((x) => {
+      const chosen = x.data.options.filter((o) => picks.find((p) => p.ref === x.ref)?.picks?.includes(o.id));
+      return { ref: x.ref, key: x.key, prompt: x.data.prompt, picks: chosen.map((o) => o.id), labels: chosen.map((o) => o.label), words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' };
+    }).filter((a) => a.labels.length || a.words);
     const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
     const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
     // Question id → `{picks, words}` of what answers it here.
@@ -97,7 +98,7 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
     }
     if (paired) closeAsk(s, waited.id, paired, replies);
     update(s, (now) => {
-      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref] || waitsAt(store.read(s).items, ref)), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
+      now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref] || waitsAt(store.read(s).items, ref)), ...answers.map((a) => [a.ref, { key: a.key, said: said(a), picks: a.picks }])]);
       now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);
       now.values = Object.fromEntries(Object.entries({ ...unwritten(s), ...values }).filter(([, v]) => v.value !== v.start));
       if (plan && now.plan?.toolUseId === plan.toolUseId) now.plan.decided = plan.action;

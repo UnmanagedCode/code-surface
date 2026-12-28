@@ -72,6 +72,29 @@ test('a half-written file keeps what was there; one that stays wrong is told to 
   assert.equal(shown(r).data.text, 'better', 'a file that vanished');
 });
 
+// Rule: the page says that what it shows of a file is old, but not while the file is only being written.
+test('an item says which of its files is gone or cannot be used, until the file is right again or the surface is finished', async (t) => {
+  const r = await world(t); await r.put({ a: r.file('a.json', text('good')), b: text('beside') });
+  const file = path.join(r.dir, 'a.json'); const older = () => r.view().items.a.older;
+  r.file('a.json', '{"kind": "te'); await r.later(400);
+  r.file('a.json', text('better')); await r.later(1100);
+  assert.equal(older(), undefined, 'it was being written');
+  r.file('a.json', '{"kind": "nonsense"}'); await r.later(400); await r.later(1100);
+  assert.deepEqual([older(), r.view().items.b.older], [[file], undefined]);
+  r.file('a.json', text('right')); await r.later(400); assert.equal(older(), undefined);
+  fs.rmSync(file); await r.later(400); assert.equal(older(), undefined); await r.later(1100); assert.deepEqual(older(), [file]);
+  // What was known is of one file and of what was stored of it: read here before the follower looks again.
+  const broken = async (name) => { r.file(name, '{"kind": "nonsense"}'); await r.later(400); await r.later(1100); assert.equal(older()?.length, 1); };
+  const send = (source) => r.put({ a: source });
+  r.file('a.json', text('right')); await r.later(400);
+  await broken('a.json'); const same = r.file('a.json', text('fixed')); await send(same); assert.equal(older(), undefined, 'the same source again, fixed');
+  await broken('a.json'); await send(r.file('other.json', text('other'))); assert.equal(older(), undefined, 'another file');
+  await broken('other.json'); const absent = r.file('absent.json', text('none')); fs.rmSync(absent.file.path); await send(absent);
+  assert.deepEqual([r.view().items.a.waiting, older()], ['file', undefined], 'a file that is not there yet');
+  await send(r.file('a.json', text('last'))); await broken('a.json');
+  await r.put(undefined, { finished: true }); assert.equal(older(), undefined);
+});
+
 test('a file that does not exist yet, one that is too large and an unknown project', async (t) => {
   const r = await world(t);
   const v = await r.put({ a: { file: { project: 'here', path: 'later.json' } } });

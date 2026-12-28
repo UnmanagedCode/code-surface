@@ -24,19 +24,16 @@ function change(id: string, ref: string, next: (old: AskDraft | undefined, multi
   drafts.set('answers', id, picks.length || words ? { question: id, ref, picks, words, label: q.question, labels } : null);
 }
 
-/** `{ open, answerOf, pick, write }`, to draw your latest AskUserQuestion yourself: bind to `$ask`, whose questions and options have ids.
- *  `open`: you still wait on it. `answerOf(questionId)` gives `{ picked, words, said }`: the option ids and own words that are entered, and once it is answered what the user said, else ''.
- *  `pick(questionId, optionId)` picks or takes back, one or several as the question allows; `write(questionId, words)` holds own words or a note. Both do nothing once it is no longer open.
- *  An answer waits for a send of what is queued, such as `send()`. */
+/** For components: see `@surface/kit`. */
 export function useAsk() {
   const address = useContext(Address);
-  const { open, said } = useSurface((s) => ({ open: s.ask.waits && !s.finished, said: s.ask.said }));
+  const { id, questions, open, shown, said } = useSurface((s) => ({ id: s.ask.id, questions: s.ask.questions, open: s.ask.waits && !s.finished, shown: Object.keys(s.ask.at).length > 0, said: s.ask.said }));
   const entered = useStable(drafts.subscribe, () => drafts.all('answers'));
   return {
-    open,
-    answerOf: (id: string): { picked: string[]; words: string; said: string } => {
-      const d: AskDraft | undefined = open ? entered[id] : undefined;
-      return { picked: d?.picks ?? [], words: d?.words ?? '', said: said[id] ?? '' };
+    id, questions, open, shown,
+    answerOf: (question: string): { picked: string[]; words: string; answered: boolean } => {
+      const d: AskDraft | undefined = open ? entered[question] : undefined; const sent = open ? undefined : said[question];
+      return { picked: sent?.picks ?? d?.picks ?? [], words: sent?.words ?? d?.words ?? '', answered: !!sent };
     },
     pick: (id: string, option: string) => change(id, address, (old, multi) => {
       if (!openQuestion(id)!.options.some((o) => o.id === option)) return {};

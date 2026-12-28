@@ -1,8 +1,9 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
 import { isJudged, isOutdated, itemOf, keyAt, pickIs, placed, waitsAt } from '../shared/names.js';
+import { written } from './ask.js';
 import { isObject } from './context.js';
 import { titlesOf } from './items.js';
-import { approveText, ccAnswer, plainParts, rejectText, said, str } from './message.js';
+import { approveText, plainParts, rejectText, said, str } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
 
@@ -73,10 +74,9 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       words: fields.find((f) => f.ref === x.ref && !f.changed)?.value ?? '' })).filter((a) => a.labels.length || a.words);
     const order = Object.keys(keys); ticks.sort((a, b) => order.indexOf(a.ref) - order.indexOf(b.ref));
     const titles = Object.assign({}, ...Object.entries(store.read(s).items).map(([n, i]) => titlesOf(n, i)));
-    const paired = waited && ccAnswer(waited.questions, waited.questions.map((x) => {
-      const d = mine.find((m) => m.question === x.id);
-      return d && { labels: x.options.filter((o) => d.picks.includes(o.id)).map((o) => o.label), words: d.words };
-    }));
+    // Question id → `{picks, words}` of what answers it here.
+    const replies = Object.fromEntries((waited?.questions ?? []).flatMap((x) => { const d = mine.find((m) => m.question === x.id); return d ? [[x.id, { picks: x.options.filter((o) => d.picks.includes(o.id)).map((o) => o.id), words: d.words }]] : []; }));
+    const paired = waited && written(waited.questions, replies);
     const plain = plainParts({ text, answers, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
     const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired, plain].filter(Boolean).join('\n\n');
     if (!message) throw refusal('INVALID', 'There is nothing to send.');
@@ -96,7 +96,7 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
       if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'plan' }).catch((x) => console.error('could not restore plan mode:', x.message));
       throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);
     }
-    if (paired) closeAsk(s, waited.id, paired);
+    if (paired) closeAsk(s, waited.id, paired, replies);
     update(s, (now) => {
       now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref] || waitsAt(store.read(s).items, ref)), ...answers.map((a) => [a.ref, { key: a.key, said: said(a) }])]);
       now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);

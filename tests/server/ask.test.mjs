@@ -58,13 +58,20 @@ describe('a question', { concurrency: 8 }, () => {
   test("answered on cc's card in chat is closed, with the answer as the agent reads it", async (t) => {
     const { r, id } = await asked(t);
     r.cc.echo('Answer to "Which store?": "SQLite" (note: "for now")\n\nAnd more'); await closed(r, id);
-    assert.deepEqual(said(r), ['"SQLite" (note: "for now")']);
+    assert.deepEqual(said(r), [{ picks: ['1'], words: 'for now' }]);
+  });
+  for (const [body, picks, words] of [
+    ['(own answer) "SQLite"', [], 'SQLite'], ['"sqlite"', [], 'sqlite'], ['"Files", "Both"', ['2'], 'Both'], ['"Both" (note: "say \\"when\\"")', [], 'Both, say "when"'], ['SQLite, please', [], 'SQLite, please'], ['"SQLite" or so', [], '"SQLite" or so'],
+  ]) test(`answered in chat with ${body} chooses exactly the options whose labels are quoted, and keeps the rest as words`, async (t) => {
+    const { r } = await asked(t);
+    r.cc.echo(`Answer to "Which store?": ${body}`); await closed(r);
+    assert.deepEqual(said(r), [{ picks, words }]);
   });
   test('of several is closed with each answer by its question; one without an answer has none', async (t) => {
     const { r } = await asked(t, [STORE, TAGS, { question: 'Other?', options: [] }]);
     r.cc.echo('My answers:\n1. "Which store?": (own answer) "Redis"\n2. "Which tags?": "A", "B"\n3. "Other?": (no answer)'); await closed(r);
     const [a, b] = context(r).$ask.questions;
-    assert.deepEqual(context(r).$answer.said, { [a.id]: '(own answer) "Redis"', [b.id]: '"A", "B"' });
+    assert.deepEqual(context(r).$answer.said, { [a.id]: { picks: [], words: 'Redis' }, [b.id]: { picks: ['1', '2'], words: '' } });
   });
   test('is closed by any other message of the user, without an answer', async (t) => {
     const { r, id } = await asked(t);
@@ -87,7 +94,7 @@ describe('a question', { concurrency: 8 }, () => {
     const { r, id } = await asked(t);
     await r.stop(); await r.boot(); await settle(); assert.ok(is(r, true, id)());
     await r.stop(); r.cc.echo('Answer to "Which store?": "Files"'); await r.boot(); await closed(r, id);
-    assert.deepEqual(said(r), ['"Files"']);
+    assert.deepEqual(said(r), [{ picks: ['2'], words: '' }]);
   });
   for (const how of ['before', 'after']) test(`is closed while no session runs, and open again when it is resumed and subscribed ${how} the replay`, async (t) => {
     const { r, id } = await asked(t);

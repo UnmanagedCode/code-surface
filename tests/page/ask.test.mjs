@@ -10,7 +10,7 @@ const PICKER = `import { Card, Part, useAsk } from '@surface/kit';
 export default ({ data }) => { const { open, answerOf, pick, write } = useAsk();
   return <Card>{data.questions.map((q) => { const a = answerOf(q.id); return <Part key={q.id} id={q.id} label={q.question} className="pt-4"><p>{q.question}</p>
     {q.options.map((o) => <button key={o.id} type="button" aria-pressed={a.picked.includes(o.id)} disabled={!open} onClick={() => pick(q.id, o.id)}>{o.label}</button>)}
-    <input aria-label={'Own words on ' + q.question} disabled={!open} value={a.words} onChange={(e) => write(q.id, e.target.value)} />{a.said && <p>Said: {a.said}</p>}</Part>; })}</Card>; };`;
+    <input aria-label={'Own words on ' + q.question} disabled={!open} value={a.words} onChange={(e) => write(q.id, e.target.value)} />{a.answered && <p>Said: {a.picked.join()} {a.words}</p>}</Part>; })}</Card>; };`;
 
 /** A page whose surface shows the question in the items `names`, each with a component of the agent's own, and which cc asks these questions on. */
 async function shown(t, questions = [STORE], names = ['one']) {
@@ -37,7 +37,8 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await page.send();
     await until('the message', () => r.cc.prompts().length);
     assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": "SQLite" (note: "for now")\n2. "Which tags?": "B"');
-    await at('one').getByText('Said: "SQLite" (note: "for now")').waitFor();
+    await at('one').getByText('Said: 1 for now').waitFor();
+    assert.equal(await pressed(at('one'), 'SQLite'), true, 'it stays chosen');
     assert.equal(await at('one').getByRole('button', { name: 'Files' }).isDisabled(), true);
     await noCount(page);
   });
@@ -47,7 +48,7 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await press(at('one'), 'Files'); assert.equal(await pressed(at('two'), 'Files'), true);
     await page.getByRole('button', { name: '1 to send' }).waitFor();
     await page.send(); await until('the message', () => r.cc.prompts().length);
-    for (const name of ['one', 'two']) await at(name).getByText('Said: "Files"').waitFor();
+    for (const name of ['one', 'two']) await at(name).getByText('Said: 2').waitFor();
   });
 
   test('a pick for an earlier ask is listed as not sent, shows nowhere, and never goes out', async (t) => {
@@ -83,7 +84,7 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await lose({ r, page });
     await page.evaluate(() => { window.said = []; new MutationObserver(() => { if (document.body.innerText.includes('not sent')) window.said.push(1); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
     await press(at('one'), 'Files'); await page.send();
-    await at('one').getByText('Said: "Files"').waitFor();
+    await at('one').getByText('Said: 2').waitFor();
     await until('nothing to be left to send', async () => !(await page.getByRole('button', { name: /to send|not sent/ }).count()));
     assert.equal(await page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.includes(':answers:')) ?? '')), null);
     assert.equal(await page.evaluate(() => window.said.length), 0);
@@ -129,7 +130,7 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
   test('a question answered in chat closes on the page', async (t) => {
     const { r, at } = await shown(t);
     r.cc.echo('Answer to "Which store?": "Files"');
-    await at('one').getByText('Said: "Files"').waitFor();
+    await at('one').getByText('Said: 2').waitFor();
     assert.equal(await at('one').getByRole('button', { name: 'SQLite' }).isDisabled(), true);
   });
 });
@@ -160,8 +161,9 @@ describe('the ready-made component', { concurrency: 4 }, () => {
     await button.click();
     await until('the message', () => r.cc.prompts().length);
     assert.equal(r.cc.prompts()[0], 'My answers:\n1. "Which store?": "SQLite" (note: "for now")\n2. "Which tags?": "B"');
-    await q.getByText('You answered: "SQLite" (note: "for now")').waitFor(); await q.getByText('You answered: "B"').waitFor();
+    await q.getByText('You answered, with the note: for now').waitFor(); await q.getByText('You answered.', { exact: true }).waitFor();
     assert.deepEqual([await button.count(), await q.getByRole('textbox').count(), await q.getByRole('radio', { name: 'Files' }).isDisabled()], [0, 0, true]);
+    assert.deepEqual(await Promise.all([q.getByRole('radio', { name: /^SQLite/ }), q.getByRole('checkbox', { name: 'B', exact: true }), q.getByRole('checkbox', { name: 'A', exact: true })].map((x) => x.isChecked())), [true, true, false]);
   });
 
   test('its button says that it takes along what else is queued, and does', async (t) => {
@@ -174,6 +176,23 @@ describe('the ready-made component', { concurrency: 4 }, () => {
     await until('the label', async () => await button.innerText() === 'Send answer with 2 notes');
     await button.click(); await until('the message', () => r.cc.prompts().length);
     assert.match(r.cc.prompts()[0], /^Answer to "Which store\?": \(own answer\) "Redis"\n\nand this\n\nOn "Files" \(q\/[0-9a-f]{12}-1\/2\): too many$/);
+  });
+
+  test('marks what an answer in chat chose, and shows the rest of it as the user wrote it', async (t) => {
+    const { r, q } = await ready(t);
+    r.cc.ask([TAGS]); await q.getByText('Which tags?').waitFor();
+    r.cc.echo('Answer to "Which tags?": "B", "C" (note: "say \\"when\\"")');
+    await q.getByText('You answered, with the note: C, say "when"').waitFor();
+    assert.equal(await q.getByRole('checkbox', { name: 'B', exact: true }).isChecked(), true);
+  });
+
+  test('takes no layout that binds it to less than the whole question, and is called "Question" without a title', async (t) => {
+    const { r, page, q } = await ready(t);
+    assert.match((await r.tool('update_surface', { surface: 'demo', layout: { half: { kind: 'ask', bind: { questions: '$ask/questions' } } } })).error, /bind the item to "\$ask"/);
+    await r.put(undefined, { layout: { inner: { kind: 'page', parts: [{ id: 'p', kind: 'ask', bind: '$ask' }] } } });
+    r.cc.ask([STORE]); await q.getByRole('heading', { name: 'Question' }).waitFor();
+    const part = page.locator('.item[data-ref=inner]'); await part.getByText('Which store?').waitFor();
+    assert.equal(await part.getByRole('heading', { name: 'Question' }).count(), 0, 'as an entry of parts it has no frame of its own');
   });
 
   test('says that a question which closed without an answer is not waited for, or on a finished surface not answered here', async (t) => {

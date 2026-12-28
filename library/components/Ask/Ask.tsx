@@ -4,12 +4,12 @@ import { Badge, Button, cn, Input } from '@surface/ui';
 
 // Draws what `$ask` holds, and answers it with `useAsk`. To draw your question in your own way, start from here.
 export const fields = { id: 'text', questions: [{ id: 'text', header: 'text', question: 'text', multiSelect: 'flag', options: [{ id: 'text', label: 'text', description: 'text', preview: 'text' }] }] };
-export const check = (data) => (Array.isArray(data.questions) ? null : '"questions" must be a list: bind the item to "$ask".');
+export const check = (data) => (typeof data.id === 'string' && Array.isArray(data.questions) ? null : 'It needs "id" and "questions": bind the item to "$ask".');
 
 export default function Ask({ data, title }) {
-  const { open, answerOf, pick, write } = useAsk();
+  const { id: latest, open, answerOf, pick, write } = useAsk();
   const address = useAddress();
-  const { latest, finished } = useSurface((s) => ({ latest: s.ask.id, finished: s.finished }));
+  const finished = useSurface((s) => s.finished);
   const others = useQueue().entries.filter((e) => !e.asked).length;
   const [busy, setBusy] = useState(false);
   if (!data.questions.length) return null;
@@ -18,17 +18,17 @@ export default function Ask({ data, title }) {
   const active = current && open; const closed = current && !open;
   const answers = data.questions.map((q) => answerOf(q.id));
   const complete = answers.every((a) => a.picked.length || a.words.trim());
-  const said = answers.some((a) => a.said);
+  const said = answers.some((a) => a.answered);
   const submit = async () => { setBusy(true); try { await send(); } finally { setBusy(false); } };
 
-  return <Card title={title}>
+  return <Card title={title} untitled="Question">
     {closed && !said && <p className="mb-2 text-sm text-muted-foreground">{finished ? 'Not answered here.' : 'Not answered. The conductor no longer waits for this.'}</p>}
     {/* The ids are new with every ask, so these are new elements: a press that began on an earlier question does nothing. */}
     {data.questions.map((q, i) => { const a = answers[i]; return <Part key={q.id} id={q.id} label={q.question} className="pt-4 pb-2">
       <div role="group" aria-label={q.question}>
         {q.header && <Badge variant="secondary" className="mb-1">{q.header}</Badge>}
         <p className="pb-2 font-semibold [overflow-wrap:anywhere]">{q.question}</p>
-        {closed && said && <p className="mb-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{a.said ? <>You answered: <strong>{a.said}</strong></> : 'Not answered.'}</p>}
+        {closed && said && <p className="mb-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">{a.answered ? <>You answered{a.words ? <>{a.picked.length ? ', with the note: ' : ' in your own words: '}<strong className="whitespace-pre-wrap">{a.words}</strong></> : '.'}</> : 'Not answered.'}</p>}
         <div className="clear-right grid grid-cols-1 gap-2">{q.options.map((o) => <Part key={o.id} id={o.id} label={o.label} className={cn('rounded-lg border px-3 pt-4 pb-2.5', a.picked.includes(o.id) && 'border-primary bg-accent')}>
           <label className={cn('block', active && 'cursor-pointer')}>
             <span className="flex gap-2.5">

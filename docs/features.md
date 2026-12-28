@@ -29,11 +29,11 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 ## The conductor's question
 
-When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place. The ready-made `ask` shows every question with its options, descriptions and previews, and nothing until something is asked. Its **Send answer** takes an answer for each question, and sends everything else that is queued along with it, saying how much that is.
+When the conductor asks a question and waits for the answer (cc's AskUserQuestion), the same question stands on the surface, wherever the conductor gave it a place. The ready-made `ask` shows every question with its options, descriptions and previews, and nothing until something is asked; after the answer the chosen options stay marked, with your own words as you typed them. Its **Send answer** takes an answer for each question, and sends everything else that is queued along with it, saying how much that is.
 
 - **Answer it there**: pick, or write your own words, or a note beside a pick, and send. It goes out as the answer to that question, as from cc's card in chat. A question left without an answer goes out as "no answer".
 - **One question in several places** has one draft, and closes in all of them together. The count at the top holds it once.
-- **It stays open as long as the conductor waits.** An answer on cc's card closes it on the surface, with what you said. So does any other message of yours, from the chat or the surface, without an answer: the page then says that the conductor no longer waits.
+- **It stays open as long as the conductor waits.** An answer on cc's card closes it on the surface, with what you chose and wrote. So does any other message of yours, from the chat or the surface, without an answer: the page then says that the conductor no longer waits.
 - **A comment on it** goes out as words, not as an answer. Sent alone it closes the question.
 - **A pick made for an earlier question is never sent as the answer to a new one**, also when the words are the same: it is listed as "no longer asked".
 

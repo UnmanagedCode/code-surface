@@ -64,7 +64,7 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     await r.submit({ text: 'Thanks', answers: [reply(r, 0, ['1'], 'for now'), pick(['unit'], 'q', { label: 'Which tests?' })] });
     assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "SQLite" (note: "for now")\n\nThanks\n\nMy answer to "Which tests?" (q): Unit');
     assert.ok(r.cc.events.at(-1).questionAnswer, 'cc pairs it with the question');
-    assert.deepEqual([r.view().ask.waits, Object.values(r.view().ask.said)], [false, ['"SQLite" (note: "for now")']]);
+    assert.deepEqual([r.view().ask.waits, Object.values(r.view().ask.said)], [false, [{ picks: ['1'], words: 'for now' }]]);
     assert.equal((await r.submit({ answers: [reply(r, 0, ['2'])] })).code, 'STALE'); assert.equal(r.cc.prompts().length, 1);
   });
   test('to several questions goes out together, and names the one without an answer', async (t) => {
@@ -108,6 +108,12 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     assert.deepEqual(r.cc.prompts(), []);
     await r.submit({ answers: [reply(r, 0, ['2'], '', { labels: ['Delete all'], label: 'x' })] });
     assert.equal(r.cc.prompts()[0], 'Answer to "Which store?": "Files"');
+  });
+  test('keeps which option was chosen, also of two with one label, over a restart of the plugin', async (t) => {
+    const { r } = await waiting(t, [{ question: 'Which?', options: [{ label: 'Same' }, { label: 'Same' }] }]);
+    await r.submit({ answers: [reply(r, 0, ['2'])] });
+    await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
+    await r.stop(); await r.boot(); await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
   });
   test('that may not have arrived leaves the question to what cc says of it', async (t) => {
     const { r } = await waiting(t); r.cc.hooks.prompt = () => 'vanish';

@@ -1,6 +1,6 @@
 // The core: follows each open surface's session, applies its plan blocks, and holds what submits, reminders and the page's state share.
 import { EventEmitter } from 'node:events';
-import { answersIn, askOf, NO_ASK } from './ask.js';
+import { answersIn, askOf, NO_ASK, written } from './ask.js';
 import { background } from './background.js';
 import { readBlocks } from './blocks.js';
 import { stamp } from './context.js';
@@ -65,7 +65,10 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     // may only be older than that; a rewind took it away when all that is left was read.
     const rewound = !asked && t.whole && !!t.had && t.had === was?.id;
     if (asked) t.had = null;
-    const said = waits ? {} : stamped ? answersIn(ask.questions, t.stamp.text) : (!asked && !rewound && meta.context.$answer?.said) || {};
+    const kept = was?.id === ask.id && !rewound ? meta.context.$answer?.said ?? {} : {};
+    // What was sent from the surface is kept as it was there: of two options with one label the message cannot tell which.
+    const sent = stamped && written(ask.questions, kept);
+    const said = waits ? {} : stamped ? (sent && `${t.stamp.text}\n\n`.startsWith(`${sent}\n\n`) ? kept : answersIn(ask.questions, t.stamp.text)) : asked ? {} : kept;
     const answer = { waits, said };
     if (JSON.stringify([was, meta.context.$answer]) === JSON.stringify([ask, answer])) return;
     const isNew = ask.id !== (was?.id ?? ''); const at = Math.max(Date.now(), meta.at + 1);
@@ -73,11 +76,11 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     if (isNew && waits && Object.keys(open.askAt(s)).length) spoke(s, { id: t.instId, seq: t.question._seq });
   }
   /** An answer from the page was delivered: that question is over, before cc's echo of it tells. */
-  function closeAsk(s, id, message) {
+  function closeAsk(s, id, message, said) {
     const t = tracked.get(s); const { context } = store.meta(s);
     if (t) { t.closed = id; t.stamp = { toolUseId: id, text: message }; } // cc's echo may still be on its way
     if (context.$ask.id !== id) return; // a newer one has come meanwhile
-    store.save(s, { context: { ...context, $answer: { waits: false, said: answersIn(context.$ask.questions, message) } } });
+    store.save(s, { context: { ...context, $answer: { waits: false, said } } });
     changed(s);
   }
   async function refresh() {

@@ -20,7 +20,7 @@ import { ID_RE } from '../../../shared/names.js';
  *  `useLibrary(url, { styles, global })` loads a library from the web. */
 export { Draw, useLibrary };
 
-/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
+/** `<Card title>`: the frame of the built-in kinds, with a title, a comment button and the marks for what waits on the user or changed. `untitled` is its title when `title` is none. In a layout of your own, `className` changes its width and margins; `mark={false}` leaves out the marks, also in what it holds.
  *  An entry of `parts` has its title and comment button already: a `Card` with the same title or none draws only what it holds there. */
 export { Card } from '@/components/Card';
 /** `<Dock>` keeps what it holds at the bottom edge of the screen, `<Dock edge="top">` at the top, wherever it stands in your component. The rest of the surface scrolls beside it, never behind it.
@@ -84,6 +84,11 @@ export function useDraft<T = any>(section: Exclude<Section, 'answers' | 'text'>,
  *  Where the options stand beside the field in your data and not in it, as entries of their own, name the one picked: `enter(id, label, value, start, address)`.
  *  Pass the same `start` wherever you read or enter a value: a read without it does not show what was sent. What was sent shows until you write that entry again, or `start` is another, such as through a file: write the new value into the context. */
 export { useValues } from '@/state/values';
+/** `{ id, questions, open, shown, answerOf, pick, write }`, to draw your latest AskUserQuestion yourself: bind to `$ask`, whose questions and options have ids.
+ *  `id` and `questions` are those of your latest ask; data with another `id` is not what you wait on. `open`: you still wait on it. `shown`: something on the surface shows it.
+ *  `answerOf(questionId)` gives `{ picked, words, answered }`: the ids of the chosen options and the own words or note, while it is open as they are entered and after that as the user answered; `answered` once they did.
+ *  `pick(questionId, optionId)` picks or takes back, one or several as the question allows; `write(questionId, words)` holds own words or a note. Both do nothing once it is no longer open.
+ *  An answer waits for a send of what is queued, such as `send()`. */
 export { useAsk } from '@/state/ask';
 /** `{ commented, keyOf }`, for comments on what has only a position, such as a line by its number, so that they follow it when others come or go above.
  *  Give a list of `{ ref, label, holds }`, made with `useMemo`: the address, and in `holds` a list of texts that each tell the thing there from all others by exact comparison: with one in common it is the same thing. Leave `holds` out where two are alike.

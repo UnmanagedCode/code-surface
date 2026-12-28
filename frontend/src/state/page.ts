@@ -20,8 +20,8 @@ export type PlanState = { toolUseId: string; text: string; /** Submitted again w
 export type Proposal = { id: string; hash: string; type: 'component' | 'template'; name: string; description: string; /** A template's. */ guide?: string; scope: string; /** Its example, or null for a component file that only exports `parts`. */ drawn: ItemState | null; parts?: string[] };
 /** A question of the conductor's AskUserQuestion, as `$ask` holds it. */
 export type AskQuestion = { id: string; header?: string; question: string; multiSelect: boolean; options: { id: string; label: string; description?: string; preview?: string }[] };
-/** The latest AskUserQuestion. `waits`: cc waits on it; `said`: question id → the answer as the conductor reads it; `at`: address that shows it → the question ids there. */
-export type AskState = { id: string; questions: AskQuestion[]; waits: boolean; said: Record<string, string>; at: Record<string, string[]> };
+/** The latest AskUserQuestion. `waits`: cc waits on it; `said`: question id → the chosen option ids and own words of its answer; `at`: address that shows it → the question ids there. */
+export type AskState = { id: string; questions: AskQuestion[]; waits: boolean; said: Record<string, { picks: string[]; words: string }>; at: Record<string, string[]> };
 export type ServerState = {
   build: string; name: string; title: string; session: string | null; order: string[]; items: Record<string, ItemState>;
   /** The question's address → what the user answered here, and to which version of it. */

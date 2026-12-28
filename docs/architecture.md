@@ -30,6 +30,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/files.js` | Files that fill a piece of the context, local and on other Systems |
 | `src/follower.js` | Following those files while a surface is in use: when changed content is shown, and when the conductor hears of it |
 | `src/library.js` | Lookup, proposals, saving |
+| `src/template.js` | What a template says under an update, the form of its example, and what saving a layout as one takes |
 | `src/store.js`, `src/items.js` | Storage; what can be read from an item, its content keys and times |
 | `src/background.js` | Work that nobody waits for: its errors go to the log |
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
@@ -39,7 +40,7 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
-| `library/templates/<name>/` | Built-in templates: `template.json` (description, layout, context, order) and `guide.md` |
+| `library/templates/<name>/` | Built-in [templates](#templates): `template.json` (description, layout, context) and `guide.md` |
 
 `npm run build` makes two builds: `frontend/dist` for the browser and `frontend/dist-node` for the workshop. `scripts/after-build.mjs` adds the shipped stylesheet, the list of its classes, and `about.json` with a build id and each kind's description and example. The id names the cache directory and makes open pages reload after an update.
 
@@ -91,7 +92,7 @@ A surface has a layout, which component stands where and what it is bound to, an
 - Items are keyed by name and drawn again only when they change, so scroll, focus and typed text stay. A new version of a component replaces the old one at once, and `useDraft` and `useKept` values survive it. The page takes a new state only once the components in it are loaded (`onState`, `pages/Surface.tsx`), so nothing on screen gives way to "Loading".
 - One active surface per session. Another session can take a surface over only when its own has ended or the surface is finished. Workers are refused.
 - Data with a field that the component does not list in the `fields` it exports is refused, with the names it could have had. This holds for an agent's component too; one without `fields` takes any. An export of that name in another form than `Fields` (`runtime/fields.ts`) is refused itself, on the component (`badFields`). Where a file fills the whole data of an item or part, such a field is ignored, since its writer sees no refusal.
-- Items stand in the order they were sent, after those already there; with a template, after the template's. `order` overrides it.
+- Items stand in the order they were sent, after those already there. `order` overrides it.
 
 ### Input counts for what was on screen
 Three questions, each with a rule of its own (`state/entries.ts` on the page, `src/submit.js` on the server):
@@ -198,6 +199,16 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.
 - Nothing is sent once a new turn has started, after finishing, or before the first open.
 - A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the surface instead.
+
+## Templates
+
+Their form: [protocol.md](protocol.md#template).
+
+- **The bottom layer of an update**: `startFrom` puts the call's `layout` on the template's, and `apply` (`src/updates.js`) goes on as with any layout. So all or nothing, order, times, waiting and unsent input need no rule of their own. A template never changes or removes an item, so what the user entered there stays.
+- **Copies only**: a surface gets the layout and the components, and keeps the name for a conductor that needs the guide again. A change of the library entry changes no surface.
+- **The example never enters a surface.** It gives `no_data` the forms, and draws the offer to save.
+- **Saving** (`toSave`, `exampleProblems`) takes the layout from the surface and the data from the call, so no data and no file path of a surface is saved. Every item is drawn once with the example.
+- **The offer shows** the drawn example, the words that the layout itself has (`fixedTexts`), the components it brings and the guide.
 
 ## Components
 
@@ -323,6 +334,9 @@ Questions and turns:
 Input and components:
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
+- The offer of a template does not show item names, paths and ids, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part.
+- Naming a template again brings back the items of it that were taken out.
+- A surface that has a component of a name that a template brings keeps its own.
 - A component that loops for ever only in the browser freezes the page until the conductor replaces it.
 - A component that draws itself without end is stopped only by the limit of the whole job.
 - A very busy machine can get a component refused for taking too long; sending it again helps.

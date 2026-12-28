@@ -7,8 +7,8 @@ When the user asks for a surface, or a message starts with `Automatic message fr
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
 - Send the layout once. After that, `set` only the pieces that changed: one card, one step, one value.
 - A surface starts empty and shows only what its layout names: where you expect input, include a way to send it, such as an item of kind `message-bar`.
-- Start with `code-surface__search_library` for a template that fits the job, and follow its guide. If none fits, compose a layout from the kinds it lists.
-- Before you first use a kind, look it up with `search_library({name})`: its example is the data it takes.
+- Start with `code-surface__search_library`. If a template fits the job, name it in `template` when you create the surface, follow the guide in the answer, and `set` what its `no_data` lists. If none fits, compose a layout from the kinds the library lists.
+- Before you first use a kind that no template brought, look it up with `search_library({name})`: its example is the data it takes.
 - Give the entries of a list ids, and keep them and the item names: updates, comments and drafts hang on them.
 - In each update, remove what is done and put what needs the user above what is only there to look up.
 - For what you need answered before you go on, ask with AskUserQuestion only: your latest one is in the context at `$ask`. Give it a fixed place in your first layout, with `{"kind": "ask", "bind": "$ask"}`: it shows nothing until you ask, and your latest question after that.

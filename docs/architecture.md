@@ -148,7 +148,7 @@ An ask is open exactly while cc waits on it:
 | Interrupt, worker's wake-up, message of a plugin | unchanged: cc goes on waiting |
 | Newer ask; plan | the new questions; over |
 | Session not running | not waiting, until it is resumed |
-| Rewind | as cc has it then: an earlier ask is the latest again, or over |
+| Rewind | as cc has it then: an earlier ask is the latest again, or over. An answer that the history no longer holds is gone from `said`; one that is only older than the events cc returns stays |
 | Another session takes the surface over | both empty |
 
 Two orders that need a rule:
@@ -157,6 +157,10 @@ Two orders that need a rule:
 - **A question can arrive while the rows are read.** `take` then leaves the surface alone: that event has asked for another refresh, whose rows are newer.
 
 A new ask that cc waits on and the surface shows counts as an update of the conductor.
+
+A send accepts an answer by the latest ask and stamp among cc's latest events and what was kept of them (`createSubmit`), so their number makes no difference while the plugin runs.
+
+A draft that is on its way, or may have arrived (`tried`, `state/drafts.ts`), is not listed as not sent, and leaves once cc reports an answer to its question.
 
 On the page a draft of an answer is `answers:<question id>` (`state/ask.ts`), whichever place it was made in, with no content key: it counts while its question is open, and is listed as not sent after that (`now`, `state/entries.ts`), leaving with the next full send. Marks stand on every place that shows its question; the count holds the ask once. It is shown where an innermost item or part would show `$ask/questions/<id>` (`askAt`, `src/open.js`); that decides too whether the [reminder](#reminders) comes, and what waits on the user.
 
@@ -302,6 +306,8 @@ Those that a user should know before starting are in the [README](../README.md#k
 
 Questions and turns:
 - After a restart of the plugin, an AskUserQuestion that is older than cc's last 500 events reads as over, though cc may still wait on it.
+- After a context renewal and then a restart of cc, the replayed history begins at the renewal: an AskUserQuestion asked before it reads as over, though cc may still wait on it. Guessing which question cc waits on could put an answer on the wrong one.
+- A rewind to before an AskUserQuestion that happens while the plugin is not following the session leaves the question's answer on the surface.
 - A `choice` answered in chat stays open on the surface until the conductor changes it; on a finished surface it reads "Not answered here".
 - An identical question put up again stays answered.
 - A question asked only in chat, beside an update, is not announced.

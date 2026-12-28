@@ -56,7 +56,8 @@ function now(all: Pending): Now {
     const key = keyNow(c as any); const at = placeOf({ ...c, holds } as any, key, positionsAt(c.ref, key));
     return { ...c, place: at && { ref: at.ref, label: at.label, key } };
   });
-  const answers = p.answers.filter((a) => a.question === undefined || !!openQuestion(a.question) || (gone.answers.push(a), false));
+  // One that may have arrived is not said to be not sent.
+  const answers = p.answers.filter((a) => a.question === undefined || !!openQuestion(a.question) || !!a.tried || (gone.answers.push(a), false));
   return { ...p, answers, comments, fields, gone, kept };
 }
 let last: { of: unknown[]; is: Now } | null = null;

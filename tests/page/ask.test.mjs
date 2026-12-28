@@ -75,6 +75,35 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     assert.equal(await pressed(at('one'), 'Files'), false);
   });
 
+  for (const [how, lose] of [
+    ['cc did not confirm it', ({ r }) => { r.cc.hooks.prompt = () => 'arrive-unconfirmed'; }],
+    ["the plugin's reply was lost", ({ page }) => page.route('**/api/submit*', async (route) => { await route.fetch(); await route.abort(); })],
+  ]) test(`an answer that arrived though ${how} is done, and is never called not sent`, async (t) => {
+    const { r, page, at } = await shown(t);
+    await lose({ r, page });
+    await page.evaluate(() => { window.said = []; new MutationObserver(() => { if (document.body.innerText.includes('not sent')) window.said.push(1); }).observe(document.body, { subtree: true, childList: true, characterData: true }); });
+    await press(at('one'), 'Files'); await page.send();
+    await at('one').getByText('Said: "Files"').waitFor();
+    await until('nothing to be left to send', async () => !(await page.getByRole('button', { name: /to send|not sent/ }).count()));
+    assert.equal(await page.evaluate(() => localStorage.getItem(Object.keys(localStorage).find((k) => k.includes(':answers:')) ?? '')), null);
+    assert.equal(await page.evaluate(() => window.said.length), 0);
+    assert.equal(r.cc.prompts().length, 1);
+  });
+
+  test('an answer that may not have arrived is not called not sent, until a send of it is refused', async (t) => {
+    const { r, page, at } = await shown(t);
+    r.cc.hooks.prompt = () => 'vanish';
+    await press(at('one'), 'Files'); await page.send();
+    await page.getByRole('alert').waitFor();
+    r.cc.hooks.prompt = null;
+    r.cc.echo('never mind'); // closes the question without an answer
+    await until('it to be closed', async () => at('one').getByRole('button', { name: 'Files' }).isDisabled());
+    await page.getByRole('button', { name: '1 to send' }).waitFor();
+    assert.equal(await page.getByText('not sent', { exact: false }).count(), 0);
+    await page.send();
+    await page.getByRole('button', { name: '1 not sent' }).waitFor();
+  });
+
   test('waits on the user in every place, counts once, and until every question has an answer', async (t) => {
     const { page, at } = await shown(t, [STORE, TAGS], ['one', 'two']);
     const both = async (words) => { for (const name of ['one', 'two']) await pillIs(at(name), words); };

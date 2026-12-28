@@ -4,7 +4,7 @@ import * as drafts from './drafts';
 import { calledOf, isOld, pending, usePending } from './entries';
 import { isJudged, itemOf, placed, waitsAt } from '../../../shared/names.js';
 import { sentValues } from './values';
-import { getState, setState, useSurface, type At, type Decision, type Refusal } from './page';
+import { getState, setState, subscribe as watchPage, useSurface, type At, type Decision, type Refusal } from './page';
 
 /** One thing the user entered and has not sent. */
 export type Entry = At & {
@@ -101,6 +101,14 @@ function refused(r: Omit<Refusal, 'id'>) {
   else setState({ refusals: [...getState().refusals, { id: ++lastId, ...r }] });
 }
 
+/** The versions of the answers to the AskUserQuestion that are on their way right now. */
+const going = new Set<string>();
+/** An answer that may have arrived is done once cc reports an answer to its question. */
+function done() {
+  for (const [id, d] of Object.entries(drafts.all('answers'))) if (d.tried && !going.has(drafts.stored('answers', id)!.rev) && getState().ask.said[id]) drafts.set('answers', id, null);
+}
+watchPage(done); drafts.subscribe(done);
+
 const FINISHED = 'This surface is finished. Reopen it to send.';
 const UNREACHED = 'The plugin could not be reached. What you wrote is still here; sending it again will not send it twice.';
 /** Resolves to whether it went. What did not go stays queued, marked as refused. */
@@ -112,6 +120,10 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
   const only = (section: 'answers' | 'comments' | 'ticks' | 'fields') => all[section].filter((d) => has(at, { section, key: d.key, rev: d.rev }));
   const sent = { ...(at.some((a) => a.section === 'text') ? { text: all.text, textRev: all.textRev } : { text: '' }), answers: only('answers'), comments: only('comments'), ticks: only('ticks'), fields: only('fields') };
   const keep = sentValues(sent.fields); const told = everything || plan ? goneNow().filter((e) => !e.waits) : [];
+  // Until it is confirmed, an answer to the AskUserQuestion may have arrived, also for a page that is loaded anew.
+  const answers = sent.answers.filter((d) => d.question !== undefined);
+  for (const d of answers) { going.add(d.rev); drafts.tried(d.key, d.rev, true); }
+  const arrived = () => { for (const d of answers) going.delete(d.rev); done(); };
   trying(at, plan);
   try {
     const { left = [] } = await post('submit', { ...sent, plan }) as { left?: At[] }; const isOut = (section: At['section']) => (d: { key: string }) => left.some((l) => l.section === section && l.key === d.key); const went = (section: 'answers' | 'ticks' | 'fields') => sent[section].filter((d) => !isOut(section)(d));
@@ -120,9 +132,13 @@ async function submit(chosen: Entry[], { plan, all: everything }: { plan?: Decis
     if (open && before) setState({ before: drafts.leftOf('comments', before, open.rev, open.text) }); // a cancel restores no more than is left of it
     for (const e of goneNow()) if (has(told, e) && !e.waits) e.remove(); // the user could see that these are not sent
     setState({ refusals: getState().refusals.map((r) => ({ ...r, later: true })) });
+    arrived();
     return true;
   } catch (e) {
     const { message, code, details } = e as Error & { code?: string; details?: { held?: At[] } };
+    // Only a refusal says that it did not arrive.
+    if (code !== 'UNSURE' && !(e instanceof TypeError)) for (const d of answers) drafts.tried(d.key, d.rev, false);
+    arrived();
     const held = at.filter((a) => details?.held?.some((h) => h.section === a.section && h.key === a.key));
     refused({ message: e instanceof TypeError ? UNREACHED : message, at, held, plan, over: !!plan && code === 'STALE' && !held.length, all: everything, unsure: code === 'UNSURE' });
     return false;

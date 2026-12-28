@@ -103,6 +103,24 @@ describe('a question', { concurrency: 8 }, () => {
     assert.deepEqual(said(r), [], 'the answer was rewound away');
     r.cc.set({ awaitingUser: null, awaitingUserSource: null }); r.cc.rewind(1); await closed(r, first);
   });
+  for (const [where, keep] of [['before its answer', (r) => r.cc.events.findIndex((e) => e.questionAnswer)], ['before it', (r) => r.cc.events.findIndex((e) => e.kind === 'user_question')], ['to nothing', () => 0]])
+    test(`that was answered and then rewound to ${where} is closed with nothing said`, async (t) => {
+      const { r, id } = await asked(t);
+      r.cc.echo('Answer to "Which store?": "Files"'); await until('the answer', () => said(r).length);
+      r.cc.rewind(keep(r)); r.cc.echo('once more');
+      await until('nothing said', () => !said(r).length);
+      assert.deepEqual([context(r).$ask.id, context(r).$answer.waits], [id, false]);
+    });
+  test('keeps its answer when it is older than the events that cc sends', async (t) => {
+    const { r } = await asked(t);
+    r.cc.echo('Answer to "Which store?": "Files"'); await until('the answer', () => said(r).length);
+    const before = said(r);
+    for (let i = 0; i < 6; i++) r.cc.say('working');
+    r.cc.ring = 3; r.cc.rewind(r.cc.events.length); // the replay holds all of it, what cc sends of it does not
+    await until('the replay to be read', () => r.app.surfaces.tracked.get('demo').lastSeq === r.cc.events.length - 1);
+    await settle(); assert.deepEqual(said(r), before);
+    await r.stop(); await r.boot(); await settle(); assert.deepEqual(said(r), before);
+  });
   test('after Finish and Reopen is what cc says of it then', async (t) => {
     const { r, id } = await asked(t);
     await reopen(r); await settle(); assert.ok(is(r, true, id)());

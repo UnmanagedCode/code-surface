@@ -23,7 +23,8 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Refresh** under an item with a file from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. Nothing that you had not sent shows then: a value is as you sent it last, or as the conductor gave it. All of it is there again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
-- On a phone a long title of the strip takes two lines. With both counts there, **waiting** shows as its number alone. The pill beside **Send** is its number alone.
+- On a phone a long title of the strip takes two lines, and each count has its number over its word. The pill beside **Send** is its number alone.
+- A table that is wider than its card has a shade at its right edge while there is more to the right.
 - Escape closes one thing for each press, the first of these that is open: a diagram under **Enlarge**, the session, pointing, the comment box (while the focus is in it or nowhere), an item's own dialog, which closes only once no comment box is open.
 - A scoring table wider than its card keeps each total beside its name, has buttons to scroll it, and names an empty score that is out of view; pressing that goes there.
 

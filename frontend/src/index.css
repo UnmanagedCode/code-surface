@@ -55,6 +55,9 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
+  /* Chromium draws an unchecked box or radio of a dark page as a flat grey one, which reads as disabled: here it is an outline. */
+  input:where([type=checkbox], [type=radio]):not(:checked, :disabled, [type=checkbox]:indeterminate) { appearance: none; width: 13px; height: 13px; border: 1px solid var(--muted-foreground); border-radius: 3px; }
+  input[type=radio]:not(:checked, :disabled) { border-radius: 50%; }
 }
 
 @layer components {
@@ -101,6 +104,12 @@
     table { display: block; overflow-x: auto; } th, td { @apply min-w-24 max-w-96 border-b px-2.5 py-1.5 text-left align-top; }
     img { max-width: 100%; height: auto; }
   }
+  /* A table that scrolls sideways has a shade at its right edge while there is more to the right: a phone shows no scrollbar.
+     A table that fits has no scroll position to go by, and so no shade. */
+  .md table, .free table { animation: more-inside linear; animation-timeline: scroll(self inline); }
+  /* In the kind `table` the comment buttons stay at that edge: the shade is beside them. */
+  .table-side::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 14px; pointer-events: none; opacity: 0; background: linear-gradient(to left, var(--shade), transparent); animation: more-beside linear; animation-timeline: scroll(nearest inline); }
+  .md table, .free table, .table-side::before { --shade: color-mix(in oklab, var(--foreground) 22%, transparent); }
   .free :is(input:not([type=checkbox], [type=radio]), select, textarea) { @apply rounded-md border border-input bg-background px-2.5 py-1.5; }
   .free button { @apply rounded-md border border-input bg-card px-3 py-1.5; }
   /* What stands in for a component that is not drawn, where no card gives it room. */
@@ -118,4 +127,6 @@
   .waits[data-aim=part], [data-aim=part] > .frame { outline-offset: -3px !important; }
   .waits[data-aim=it], [data-aim=it] > .frame { outline-offset: -4px !important; }
 }
+@keyframes more-inside { from, 99% { box-shadow: inset -14px 0 12px -12px var(--shade); } to { box-shadow: inset 0 0 0 0 transparent; } }
+@keyframes more-beside { from, 99% { opacity: 1; } to { opacity: 0; } }
 @media (max-width: 720px) { .part textarea, .part input, .free textarea, .free input { font-size: 16px; } }

@@ -239,3 +239,33 @@ export default function Own({ title }) { return <Card title={title}><span classN
     }
   }
 });
+
+test('on a phone both counts show their word, beside a whole title, and the strip keeps its height', async (t) => {
+  const r = await rig(t, { items: { ask: choice(), note: text('one') } });
+  await r.put(undefined, { title: 'Release 4.19 settings' });
+  const page = await openPage(t, r, { width: 390 });
+  const title = page.getByRole('heading', { level: 1 }); await title.getByText('Release 4.19 settings').waitFor();
+  const height = () => page.locator('header').evaluate((e) => e.getBoundingClientRect().height);
+  const before = await height();
+  await r.put({ ask: { ...choice(), needs_you: true }, note: text('two') });
+  for (const [name, word] of [[/waiting on you/, /waiting/], [/changed/, /changed/]]) assert.match(await page.getByRole('button', { name }).innerText(), word);
+  assert.ok(await title.evaluate((h) => h.scrollWidth <= h.clientWidth && h.scrollHeight <= h.clientHeight + 1), 'the title is whole');
+  assert.equal(await height(), before);
+  assert.ok(await inside(page));
+});
+
+test('a table that is wider than the screen says that more is to the right, until it is scrolled there', async (t) => {
+  const columns = ['name', 'latency', 'durability', 'operations', 'notes'].map((id) => ({ id, label: id }));
+  const row = { id: 'a', name: 'SQLite', latency: '0.2 ms', durability: 'fsync on commit', operations: 'none at all', notes: 'One writer at a time, readers go on.' };
+  const md = `|${columns.map((c) => c.label).join('|')}|\n|${columns.map(() => '---').join('|')}|\n|${columns.map((c) => row[c.id]).join('|')}|`;
+  const r = await rig(t, { items: { tab: { kind: 'table', data: { columns, rows: [row] } }, md: text(md), small: { kind: 'table', data: { columns: [columns[0]], rows: [row] } } } });
+  const page = await openPage(t, r, { width: 390 });
+  const more = () => page.evaluate(() => {
+    const shade = (ref) => getComputedStyle(document.querySelector(`.item[data-ref=${ref}] tbody .table-side`), '::before').opacity !== '0';
+    return [shade('tab'), getComputedStyle(document.querySelector('.item[data-ref=md] table')).boxShadow.includes('-14px'), shade('small')];
+  });
+  await page.locator('.item[data-ref=md] table').waitFor();
+  await until('the shades', async () => String(await more()) === 'true,true,false');
+  await page.evaluate(() => { for (const at of ['.item[data-ref=tab] .overflow-x-auto', '.item[data-ref=md] table']) document.querySelector(at).scrollLeft = 9999; });
+  await until('them to go at the end', async () => String(await more()) === 'false,false,false');
+});

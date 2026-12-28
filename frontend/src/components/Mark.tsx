@@ -23,13 +23,13 @@ export function PartMark({ address }: { address: string }) {
 /** Pixels of padding: the label's height, less the space that a line has above its letters. */
 const ROOM = 12;
 
-const COUNT = 'count inline-flex h-7 flex-none cursor-pointer items-center gap-1 rounded-full border px-2.25 text-[13px] font-semibold whitespace-nowrap md:gap-1.5 md:px-2.5';
+/** On a phone the number stands over its word, so that both counts have a word and leave the title room. */
+const COUNT = 'count inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-[13px] font-semibold whitespace-nowrap max-md:h-8 max-md:flex-col max-md:justify-center max-md:gap-0 max-md:rounded-lg max-md:px-1 max-md:text-[10px] max-md:leading-tight';
 export function Attention({ className }: { className?: string }) {
   const { waiting, changed, jump } = useAttention();
   if (!waiting.length && !changed.length) return null;
-  return <div data-ui className={cn('flex flex-none gap-2', className)}>
+  return <div data-ui className={cn('flex flex-none gap-1 md:gap-2', className)}>
     {waiting.length > 0 && <button type="button" data-is="waiting" className={cn(COUNT, LOOK.waiting)} aria-label={`${waiting.length} waiting on you. Go to the next`} onClick={() => jump(waiting)}>{waiting.length}<span>waiting<span className="max-md:hidden"> on you</span></span></button>}
-    {changed.length > 0 && <button type="button" data-is="changed" className={cn(COUNT, LOOK.changed)} aria-label={`${changed.length} changed. Go to the next`} onClick={() => jump(changed)}>
-      <span aria-hidden className="h-3.25 w-0.75 rounded-full bg-news md:hidden" />{changed.length}<span className="max-md:hidden">changed</span></button>}
+    {changed.length > 0 && <button type="button" data-is="changed" className={cn(COUNT, LOOK.changed)} aria-label={`${changed.length} changed. Go to the next`} onClick={() => jump(changed)}>{changed.length}<span>changed</span></button>}
   </div>;
 }

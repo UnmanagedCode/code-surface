@@ -41,7 +41,7 @@ export default function Table({ data }: { data: any }) {
     {!closed && old.map((d) => <Warn key={d.key}>“{d.label}” changed or was removed after you ticked it. Tick it again if it still holds. <Button type="button" variant="outline" size="sm" onClick={() => drafts.set('ticks', d.key, null)}>Discard</Button></Warn>)}</>;
 }
 /** The comment buttons stay in view while a wide table scrolls under them. */
-const side = 'sticky right-0 w-px bg-card p-0';
+const side = 'table-side sticky right-0 w-px bg-card p-0';
 function Line({ r, data, sides, closed }: { r: Row; data: any; sides: string[]; closed: boolean }) {
   const ref = `${useAddress()}/${r.id}`; const name = nameOf(r, data.columns); const key = useKeys(ref)[ref];
   const { button, box } = useComment(ref, name); const { value: ticked, set } = useEntry('ticks', ref); const { marks, ...place } = usePlace(ref, useMarked());

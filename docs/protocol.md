@@ -28,6 +28,7 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
   | `at` | When the conductor last updated the surface |
   | `sentAt` | Address → when the conductor last sent what is there: for each item, part and entry. Any other address has the time of the nearest around it (`keyAt`, `shared/names.js`) |
   | `askedAt` | Address of a mark of the conductor → when it was asked for |
+- **`older`** of an item lists the files that are gone or cannot be used, while the item holds what was read of them before.
 - **An item that waits** for its data has `waiting`: `file` or `content`. A part that waits is one of the kind `waiting`.
 - **`ask`** is the latest AskUserQuestion: `{id, questions, waits, said}` as in [`$ask` and `$answer`](#context), with `waits` false on a finished surface and on one that no session is followed for, and `at`: address of an item or part that shows it → the question ids there.
 - **`build`** in the state is the id of the built page. A page with another id reloads.

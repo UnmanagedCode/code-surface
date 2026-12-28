@@ -254,6 +254,7 @@ Entries of the library that come with the plugin: one directory each in `library
 - **Changed content is taken in together** (`takeIn`, `src/follower.js`): files that change together may belong together. If it is refused, the files behind what is refused are left out, and the rest is tried again. So one bad file does not hold up another item.
 - **Content that cannot be used** leaves the last that worked. It is tried again when it changes or when the surface does, and the conductor hears of it once it has stayed that way for `SETTLE_MS`, since a file is often written in more than one go.
 - **A file that is gone or cannot be reached** leaves what was last read. Where nothing was read yet, what shows the piece waits. An unreachable System is said on the item.
+- **Old content** is said on the card too: of a file that has been gone or unusable for `SETTLE_MS`, while the context holds what was read of it. The follower hands the paths to `surfaces`, which keeps them in memory: after a restart it takes a look to say it again. A finished surface says nothing.
 - It is no update of the conductor, so it counts for no time and no mark. A kind that a file names and the surface does not have yet is taken from the library, as in an update.
 - **A picture** is served only at an address made from a file that the surface names. It is read first when its place is not known, as after a restart.
 
@@ -346,6 +347,8 @@ Questions and turns:
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
 
 Input and components:
+- Only an item with a card says that a file of it is gone or unusable: an agent-made component without `Card` shows the old content without a word.
+- A picture is served from its file: once that is gone, a page that loads anew cannot show it, though its card says that the file is gone.
 - A box in free HTML, or a field in an agent-made component that does not give its options to `useValues`, goes out marked after a change; it is not held.
 - An agent-made component that reuses its own elements for other content can take a press meant for the old content.
 - The offer of a template does not show item names, paths and ids, numbers, flags and key names in `settings`, text in a component's source that the example does not draw, or what the example has below a name that the layout shows only in part. All of these but the source's text are saved as they are.

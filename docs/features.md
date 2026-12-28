@@ -73,7 +73,7 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 - An update can change one card, row or section: only that is marked, and what you are typing elsewhere, also beside it, stays.
 - The same data can stand in more than one place, such as a board and a table, and changes in all of them. What you enter belongs to the place where you entered it.
 - Where data is still to come, "Waiting for content." or "Waiting for a file to be written." stands in its place, and gives way to it. On a finished surface it reads "This was never filled in."
-- What comes from a file changes on the page soon after the file does. If the file is gone or cannot be used, its last good content stays, also on a finished surface and after a restart.
+- What comes from a file changes on the page soon after the file does. If the file is gone or cannot be used, its last good content stays, also on a finished surface and after a restart. The card then says which file it is, and that what comes from it is not up to date; a finished surface does not.
 - A part that fails in your browser is replaced by a short notice; the conductor hears of it at once.
 - While the plugin cannot be reached, the page and the list keep what they show, say so, and go on by themselves afterwards.
 - A conductor that ends a turn without updating the surface gets one automatic reminder. If the next turn is no better, a notice with a link to the session appears.

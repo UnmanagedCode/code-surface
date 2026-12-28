@@ -251,6 +251,14 @@ test('a plan inside another layout has the full text and the decision, and can b
   assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
 });
 
+test('a card says that a file of its content is gone', async (t) => {
+  let clock = 1000; const r = await rig(t, { options: { now: () => clock, pollMs: 1e6 } }); const report = r.file('report.json', text('the report')); await r.put({ a: report });
+  const page = await openPage(t, r); await page.getByText('the report').waitFor();
+  fs.rmSync(report.file.path); await r.app.follower.tick(); clock += 1100; await r.app.follower.tick();
+  await page.locator('.item[data-ref=a]').getByText('report.json is gone or cannot be used').waitFor();
+  assert.equal(await page.getByText('the report').isVisible(), true);
+});
+
 test('a picture whose file is not there yet appears as soon as it is written', async (t) => {
   const r = await rig(t); const late = r.file('late.png', PNG); const { path: file } = late.file;
   fs.rmSync(file);

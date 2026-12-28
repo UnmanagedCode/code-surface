@@ -3,7 +3,7 @@ import { isJudged, isOutdated, itemOf, keyAt, pickIs, placed, waitsAt } from '..
 import { written } from './ask.js';
 import { isObject } from './context.js';
 import { titlesOf } from './items.js';
-import { approveText, plainParts, rejectText, said, str } from './message.js';
+import { approveText, plainParts, rejectText, said, str, unanswered } from './message.js';
 import { DECIDED, isAsk, isPlan, pending } from './open.js';
 import { refusal } from './refusals.js';
 
@@ -77,9 +77,10 @@ export function createSubmit({ store, link, cc, tracked, finished, update, open,
     // Question id → `{picks, words}` of what answers it here.
     const replies = Object.fromEntries((waited?.questions ?? []).flatMap((x) => { const d = mine.find((m) => m.question === x.id); return d ? [[x.id, { picks: x.options.filter((o) => d.picks.includes(o.id)).map((o) => o.id), words: d.words }]] : []; }));
     const paired = waited && written(waited.questions, replies);
-    const plain = plainParts({ text, answers, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) });
-    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired, plain].filter(Boolean).join('\n\n');
-    if (!message) throw refusal('INVALID', 'There is nothing to send.');
+    const plain = plainParts({ text, answers, comments: comments.filter((c) => c.text).map((c) => placed(c, keys)), ticks: ticks.map((x) => ({ ...x, of: keyAt(titles, x.ref) })), fields: fields.filter((f) => f.value && !answers.some((a) => a.ref === f.ref && !f.changed)) }, asking?.questions);
+    if (!plan && !paired && !plain) throw refusal('INVALID', 'There is nothing to send.');
+    // Any message ends cc's wait on a question.
+    const message = plan ? (plan.action === 'approve' ? approveText : rejectText)(plain) : [paired, plain, waited && !paired && unanswered(waited.questions)].filter(Boolean).join('\n\n');
 
     // What is sent settles the marks it is about, if it was entered on what the conductor sent last, after it asked: what a file changed since makes no difference.
     const times = store.times(s); const paths = store.paths(s); const isAfter = (d, at) => !d.seen || same(d) || (d.itemAt >= keyAt(times, d.ref) && d.itemAt >= at);

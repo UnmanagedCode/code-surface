@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Dock, send, SendStatus, usePoint, useQueue, useSurface } from '@surface/kit';
+import { Dock, send, SendStatus, useAsk, usePoint, useQueue, useSurface } from '@surface/kit';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 
@@ -22,6 +22,9 @@ export default function MessageBar() {
   const [point, setPoint] = usePoint();
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const ask = useAsk();
+  // Any message ends your AskUserQuestion, so the user is told while one that is shown is not answered in full.
+  const missing = ask.open && ask.shown && entries.length ? ask.questions.filter((q) => { const a = ask.answerOf(q.id); return !a.picked.length && !a.words.trim(); }).length : 0;
   const others = entries.filter((e) => e.section !== 'text'); const listed = [...others, ...gone];
   const count = others.length ? `${others.length} to send` : `${gone.length} not sent`;
   if (finished) return null;
@@ -41,6 +44,7 @@ export default function MessageBar() {
           <button type="button" className="cursor-pointer px-1 py-1 text-sm text-muted-foreground underline" aria-label={`Remove: ${line}`} onClick={e.remove}>Remove</button>
         </li>;
       })}</ul>}
+      {missing > 0 && <p className="px-3 text-sm text-muted-foreground" role="status">Sending also ends the question: {ask.questions.length === 1 ? 'it has' : `${missing} of ${ask.questions.length} ${missing > 1 ? 'have' : 'has'}`} no answer yet.</p>}
       {point && text && <p className="px-3 text-sm text-muted-foreground" role="status">{TAP}</p>}
       <div className={`flex items-end gap-1 rounded-3xl border bg-background p-1 has-[textarea:focus-visible]:ring-[3px] has-[textarea:focus-visible]:ring-ring pointer-coarse:gap-2 ${point ? 'border-primary' : ''}`}>
         <Button type="button" variant="ghost" size="icon" className={`${ROUND} ${point ? 'bg-primary/15 text-primary hover:bg-primary/15 hover:text-primary dark:hover:bg-primary/15' : 'text-muted-foreground'}`}

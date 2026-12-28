@@ -34,7 +34,8 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 - **Answer it there**: pick, or write your own words, or a note beside a pick, and send. It goes out as the answer to that question, as from cc's card in chat. A question left without an answer goes out as "no answer".
 - **One question in several places** has one draft, and closes in all of them together. The count at the top holds it once.
 - **It stays open as long as the conductor waits.** An answer on cc's card closes it on the surface, with what you chose and wrote. So does any other message of yours, from the chat or the surface, without an answer: the page then says that the conductor no longer waits.
-- **A comment on it** goes out as words, not as an answer. Sent alone it closes the question.
+- **A comment on it** goes out as words, not as an answer, naming the question or option. Sent alone it closes the question, and the conductor is told that it was not answered.
+- **Before a send ends it unanswered**, the message bar says so: while something is queued and a question that the surface shows lacks an answer, `Sending also ends the question: 1 of 2 has no answer yet.` The send takes no extra click.
 - **A pick made for an earlier question is never sent as the answer to a new one**, also when the words are the same: it is listed as "no longer asked".
 
 ## What waits and what changed

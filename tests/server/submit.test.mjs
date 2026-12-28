@@ -5,6 +5,8 @@ import { describe, test } from 'node:test';
 import { block, choice, plan, rig, sent, settle, text, until } from '../rig.mjs';
 
 const QUESTION = { question: 'Which store?', multiSelect: false, options: [{ label: 'SQLite' }, { label: 'Files' }] };
+/** What a message adds that ends the question without an answer. */
+const ENDED = 'Your question "Which store?" was not answered and no longer waits: ask again if you still need it.';
 const pick = (picks, ref = 'q', more = {}) => ({ ref, picks, label: 'Which store?', ...more });
 const words = (value, ref = 'q', label = 'Which store?') => ({ ref, value, label });
 const TABLE = (name = 'Lock-in') => ({ kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }], rows: [{ id: 'l', name }, { id: 'm', name: 'Other' }] } });
@@ -115,6 +117,20 @@ describe('an answer to the AskUserQuestion', { concurrency: 8 }, () => {
     await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
     await r.stop(); await r.boot(); await settle(); assert.deepEqual(Object.values(r.view().ask.said), [{ picks: ['2'], words: '' }]);
   });
+  test('that is not given is said to the conductor, whose question the message ends: one line, also for several', async (t) => {
+    const { r } = await waiting(t, [QUESTION, TAGS, { question: 'Other?', options: [] }]);
+    await r.submit({ text: 'later' });
+    assert.equal(r.cc.prompts()[0], 'later\n\nYour questions "Which store?", "Which tags?" and "Other?" were not answered and no longer wait: ask again if you still need them.');
+    await until('it to be closed', () => !r.view().ask.waits);
+    await r.submit({ text: 'and' }); assert.equal(r.cc.prompts()[1], 'and', 'nothing waits now');
+  });
+  test('a comment on the question, on one of its options, or on words in it says which', async (t) => {
+    const { r } = await waiting(t, [QUESTION], { a: text('x') });
+    await r.put(undefined, { layout: { a: { kind: 'own', bind: '$ask' } }, ...OWN });
+    const q = r.view().ask.questions[0].id;
+    await r.submit({ answers: [reply(r, 0, ['1'])], comments: [{ ref: `a/${q}`, label: 'x', text: 'why?' }, { ref: `a/${q}/2`, label: 'x', text: 'no' }, { ref: `a/${q}/2`, label: 'x', quote: 'Fi', text: 'eh' }, { ref: 'a', label: 'All', text: 'ok' }] });
+    assert.equal(r.cc.prompts()[0].split('\n\n')[1], 'On your question "Which store?": why?\nOn the option "Files" of your question "Which store?": no\nOn "Fi" in the option "Files" of your question "Which store?": eh\nOn "All" (a): ok');
+  });
   test('that may not have arrived leaves the question to what cc says of it', async (t) => {
     const { r } = await waiting(t); r.cc.hooks.prompt = () => 'vanish';
     assert.equal((await r.submit({ answers: [reply(r, 0, ['1'])] })).code, 'UNSURE');
@@ -133,7 +149,7 @@ describe('an answer to a choice', { concurrency: 8 }, () => {
     const r = await rig(t);
     await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     await r.submit({ answers: [pick(['sqlite'])], fields: [words('for now')] });
-    assert.equal(r.cc.prompts()[0], 'My answer to "Which store?" (q): SQLite. Note: for now');
+    assert.equal(r.cc.prompts()[0], `My answer to "Which store?" (q): SQLite. Note: for now\n\n${ENDED}`);
     assert.equal(r.cc.events.at(-1).questionAnswer, undefined);
   });
   test('to any other question is plain text naming it, whatever was said in chat; it counts once, until the question changes', async (t) => {
@@ -147,11 +163,11 @@ describe('an answer to a choice', { concurrency: 8 }, () => {
     await r.put({ q: choice() }); assert.equal(r.said('q'), 'Files', 'the same question sent again');
     await r.put({ q: choice('Which queue?') }); assert.equal(r.said('q'), null);
   });
-  test('that was not given leaves the question open', async (t) => {
+  test('that was not given leaves the choice open, though the message ends the AskUserQuestion', async (t) => {
     const r = await rig(t);
     await r.put({ q: choice() }); r.cc.ask([QUESTION]);
     await r.submit({ text: 'What is the difference?' });
-    assert.equal(r.cc.prompts()[0], 'What is the difference?'); assert.equal(r.said('q'), null);
+    assert.equal(r.cc.prompts()[0], `What is the difference?\n\n${ENDED}`); assert.equal(r.said('q'), null);
     assert.equal((await r.submit({ answers: [pick(['files'])] })).ok, true);
   });
 });

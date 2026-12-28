@@ -33,13 +33,26 @@ const name = (d) => squash(d.label, d.ref);
 const mark = (d) => (d.changed ? ' [written about an earlier version of it]' : '');
 /** What a comment is on: an element, or something in it, by its words and, where these are not enough, which one it is. */
 const on = (c) => (c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${name(c)}` : `"${name(c)}"`);
+/** What a comment on a question of the AskUserQuestion, or on one of its options, is on: its address is made of ids, which say nothing. Null for any other. */
+function onAsked(c, questions) {
+  const steps = c.ref.split('/'); const at = steps.findIndex((step) => questions.some((x) => x.id === step));
+  if (at < 0) return null;
+  const question = questions.find((x) => x.id === steps[at]); const option = question.options.find((o) => o.id === steps[at + 1]);
+  const what = `${option ? `the option "${squash(option.label)}" of ` : ''}your question "${squash(question.question)}"`;
+  return c.quote || c.spot ? `${c.quote ? `"${squash(c.quote)}"` : 'an element without text'}${c.spot ? ` [${squash(c.spot)}]` : ''} in ${what}` : what;
+}
+/** What the conductor is told when a message ends its AskUserQuestion without an answer to any of it. */
+export function unanswered(questions) {
+  const names = questions.map((x) => q(squash(x.question))); const many = names.length > 1;
+  return `Your question${many ? 's' : ''} ${many ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} ${many ? 'were' : 'was'} not answered and no longer wait${many ? '' : 's'}: ask again if you still need ${many ? 'them' : 'it'}.`;
+}
 /** Everything but the plan decision and the answers that already went out in code-conductor's format. `ticks`: `[{ref, label, of}]`, with `of` the title around it. */
-export function plainParts({ text, answers, comments, ticks, fields }) {
+export function plainParts({ text, answers, comments, ticks, fields }, questions = []) {
   const tables = Map.groupBy(ticks, (t) => t.ref.slice(0, t.ref.lastIndexOf('/')));
   return [
     text,
     answers.map((a) => `My answer to "${squash(a.prompt)}" (${a.ref}): ${a.labels.length ? a.labels.map((l) => squash(l)).join(', ') + (a.words ? `. Note: ${a.words}` : '') : `(own answer) ${a.words}`}`).join('\n'),
-    comments.map((c) => `On ${on(c)} (${c.ref})${mark(c)}: ${c.text}`).join('\n'),
+    comments.map((c) => { const asked = onAsked(c, questions); return `On ${asked ?? `${on(c)} (${c.ref})`}${mark(c)}: ${c.text}`; }).join('\n'),
     [...tables].map(([ref, rows]) => `Ticked in "${squash(rows[0].of, ref)}" (${ref}): ${rows.map(name).join(', ')}`).join('\n'),
     fields.map((f) => `"${name(f)}" (${f.ref})${mark(f)}: ${f.value}`).join('\n'),
   ].filter(Boolean).join('\n\n');

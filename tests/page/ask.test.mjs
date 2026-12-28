@@ -59,7 +59,7 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await page.getByText('(no longer asked, so not sent)').waitFor();
     assert.equal(await pressed(at('one'), 'Files'), false);
     await page.box.fill('and this'); await page.send(); await until('the message', () => r.cc.prompts().length);
-    assert.equal(r.cc.prompts()[0], 'and this');
+    assert.equal(r.cc.prompts()[0], 'and this\n\nYour question "Which store?" was not answered and no longer waits: ask again if you still need it.');
     await tray.waitFor({ state: 'detached' }); // it was seen not to be sent
   });
 
@@ -115,6 +115,26 @@ describe('the AskUserQuestion on the page', { concurrency: 4 }, () => {
     await both('Not sent yet'); await noCount(page);
     await press(at('two'), 'A');
     await both('Waiting on you'); await waiting(page, 1);
+  });
+
+  test('the message bar says before a send that it ends a question which is not answered in full', async (t) => {
+    const { page, at } = await shown(t, [STORE, TAGS]);
+    const warned = (words) => page.getByText(`Sending also ends the question: ${words} no answer yet.`).waitFor();
+    const quiet = () => page.getByText('Sending also ends the question', { exact: false }).waitFor({ state: 'detached' });
+    await quiet(); // nothing is queued
+    await page.box.fill('one moment'); await warned('2 of 2 have');
+    await press(at('one'), 'Files'); await warned('1 of 2 has');
+    await page.getByLabel('Own words on Which tags?').fill('C'); await quiet();
+    await press(at('one'), 'Files'); await warned('1 of 2 has');
+  });
+
+  test('the message bar says nothing of a question that the surface does not show', async (t) => {
+    const r = await rig(t);
+    r.cc.echo('go'); r.cc.ask([STORE]);
+    const page = await openPage(t, r);
+    await until('the question', () => r.view().ask.waits);
+    await page.box.fill('one moment'); await sleep(150);
+    assert.equal(await page.getByText('Sending also ends the question', { exact: false }).count(), 0);
   });
 
   test('a finished surface shows nothing that was not sent; after Reopen the pick is back', async (t) => {
@@ -175,7 +195,7 @@ describe('the ready-made component', { concurrency: 4 }, () => {
     await page.box.fill('and this');
     await until('the label', async () => await button.innerText() === 'Send answer with 2 notes');
     await button.click(); await until('the message', () => r.cc.prompts().length);
-    assert.match(r.cc.prompts()[0], /^Answer to "Which store\?": \(own answer\) "Redis"\n\nand this\n\nOn "Files" \(q\/[0-9a-f]{12}-1\/2\): too many$/);
+    assert.match(r.cc.prompts()[0], /^Answer to "Which store\?": \(own answer\) "Redis"\n\nand this\n\nOn the option "Files" of your question "Which store\?": too many$/);
   });
 
   test('marks what an answer in chat chose, and shows the rest of it as the user wrote it', async (t) => {

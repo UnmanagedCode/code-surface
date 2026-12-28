@@ -4,11 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BUILT_IN, COMPONENT_RE, componentOf, isBuiltIn, kindOf, NAME_RE } from '../shared/names.js';
 import { change, isObject } from './context.js';
-import { componentsIn, formProblems, hash } from './items.js';
-import { nodeProblems, resolve } from './layout.js';
+import { componentsIn, hash } from './items.js';
 import { refusal } from './refusals.js';
 import { readJson, writeAtomic } from './store.js';
-import { formOf } from './template.js';
+import { exampleProblems, formOf, toSave } from './template.js';
 import { exportsOf, usesOf } from './workshop/compile.js';
 import { toBuild } from './workshop/index.js';
 
@@ -102,7 +101,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       const meta = store.meta(s);
       if (a.project !== undefined) await library.checkProject(a.project);
       if (!a.description?.trim()) bad('description', 'Say what it is for: that is how it is found again.');
-      let example = null; let parts; let sources = {}; let order; let name = a.name; const made = new Map();
+      let example = null; let parts; let sources = {}; let layout; let context; let made = new Map(); let name = a.name;
       const take = (n) => { if (sources[n] || !meta.components[n]) return; sources[n] = store.componentSource(s, n, meta.components[n]); usesOf(sources[n]).forEach(take); };
       if (a.type === 'component') {
         if (!/^[A-Z]/.test(name)) name = componentOf(name);
@@ -111,18 +110,12 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       } else {
         if (!NAME_RE.test(name)) bad('name', 'A template name is lower-case letters, digits and dashes.');
         if (!a.guide?.trim()) bad('guide', 'A template needs a guide: when it fits, what to ask first, how to update it, when it is finished.');
-        const layout = isObject(a.layout) ? a.layout : {};
-        if (!Object.keys(layout).length) bad('layout', 'A template needs a layout: item name → what stands there.');
+        if (a.layout !== undefined && !isObject(a.layout)) bad('layout', '"layout" must be an object: item name → what is to differ from the surface\'s, or null to leave the item out.');
+        layout = toSave(meta.layout, store.read(s).order, isObject(a.layout) ? a.layout : {});
+        if (!Object.keys(layout).length) bad('layout', 'A template needs a layout, and there is no item to save.');
         if (a.context !== undefined && !isObject(a.context)) bad('context', '"context" must be an object: context path → example data for the layout.');
-        const { context, problems: wrong } = change({}, {}, { set: isObject(a.context) ? a.context : {} }, () => null); problems.push(...wrong);
-        for (const [n, node] of Object.entries(layout)) {
-          const form = nodeProblems(n, node); problems.push(...form);
-          if (form.length) continue;
-          const r = resolve(n, node, { context, sources: {} }); made.set(n, r);
-          problems.push(...(r.problems.length || r.waiting ? r.problems : formProblems(n, r.item)));
-        }
-        order = a.order ?? Object.keys(layout);
-        for (const n of order) if (!Object.hasOwn(layout, n)) bad('order', `There is no item "${n}" in the layout.`);
+        const example = change({}, {}, { set: isObject(a.context) ? a.context : {} }, () => null); ({ context } = example);
+        const tried = exampleProblems(layout, context); ({ made } = tried); problems.push(...example.problems, ...tried.problems);
         componentsIn([layout, ...[...made.values()].map((r) => r.item)]).forEach(take);
       }
       const fail = () => refusal('INVALID', `Nothing was proposed.\n${problems.map((p) => `- ${p.where ?? p.at}: ${p.message}`).join('\n')}`, { problems: problems.map(({ takes: _, ...p }) => p) });
@@ -138,11 +131,11 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
         if (!isObject(example)) { bad('example', `Give example data, here or as "about.example" in ${name}.tsx.`); throw fail(); }
         example = { kind: kindOf(name), data: example };
       }
-      const items = parts ? [] : a.type === 'component' ? [{ address: name, spec: example, versions }] : [...made].filter(([, r]) => !r.waiting).map(([address, r]) => ({ address, spec: r.item, versions }));
+      const items = parts ? [] : a.type === 'component' ? [{ address: name, spec: example, versions }] : [...made].map(([address, r]) => ({ address, spec: r.item, versions }));
       problems.push(...(await workshop.tryOut({ components: build, known, items })).problems);
       if (problems.length) throw fail();
 
-      const content = { type: a.type, name, description: a.description.trim(), project: a.project ?? null, components: versions, ...(a.type === 'component' ? { example, ...(parts ? { parts } : {}) } : { layout: a.layout, context: a.context ?? {}, order, guide: a.guide }) };
+      const content = { type: a.type, name, description: a.description.trim(), project: a.project ?? null, components: versions, ...(a.type === 'component' ? { example, ...(parts ? { parts } : {}) } : { layout, context, guide: a.guide }) };
       for (const p of store.proposals(s)) if (p.type === a.type && p.name === name) store.removeProposal(s, p.id);
       const id = crypto.randomUUID().slice(0, 8);
       store.putProposal(s, { id, at: Date.now(), hash: hash(content), ...content });
@@ -159,7 +152,7 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
       const names_ = Object.keys(p.components);
       const tmp = path.join(dir, `.${n}.${process.pid}`);
       for (const c of names_) writeAtomic(path.join(tmp, `${c}.tsx`), store.componentSource(s, c, p.components[c]));
-      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ savedAt: Date.now(), description: p.description, components: names_, ...(p.type === 'component' ? { example: p.example?.data ?? null } : { layout: p.layout, context: p.context, order: p.order, guide: p.guide }) }, null, 2));
+      writeAtomic(path.join(tmp, 'entry.json'), JSON.stringify({ savedAt: Date.now(), description: p.description, components: names_, ...(p.type === 'component' ? { example: p.example?.data ?? null } : { layout: p.layout, context: p.context, guide: p.guide }) }, null, 2));
       fs.renameSync(tmp, path.join(dir, `${n}`));
       store.removeProposal(s, p.id);
       outcome(s, `the user saved the ${p.type} ${p.name} for ${p.project ? `the project ${p.project}` : 'all projects'}.`);

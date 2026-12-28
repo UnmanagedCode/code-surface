@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { formOf, startFrom } from '../../src/template.js';
+import { fixedTexts, formOf, startFrom } from '../../src/template.js';
 import { rig, sent, text } from '../rig.mjs';
 
 const GAUGE = (word = 'at') => `export const about = { description: 'One number.', example: { value: 3 } };
@@ -21,6 +21,10 @@ const save = async (r, a) => {
   const v = await r.tool('propose_save', { type: 'template', description: 'x', guide: 'Ask.', ...a }); assert.ok(v.proposal, v.error);
   const p = r.view().proposals.find((x) => x.id === v.proposal); assert.equal((await r.post('save', { id: p.id, hash: p.hash })).status, 200);
 };
+
+test('the words a layout has itself are its titles and the texts of its settings, of parts too, each once, without ids and kinds', () => {
+  assert.deepEqual(fixedTexts({ a: { kind: 'table', title: 'Risks', bind: 'x', settings: { tick: true, columns: [{ id: 'name', label: 'Risk' }] } }, b: { kind: 'page', title: { bind: 'h' }, parts: [{ id: 'c', kind: 'comment', title: 'Risks', settings: { prompt: 'What else?', kind: 'comment' } }] } }), ['Risks', 'Risk', 'What else?']);
+});
 
 test('the form of sample values: the keys of objects, those not in every one, lists, and types other than text', () => {
   assert.equal(formOf([[{ id: 'a', label: 'A' }, { id: 'b', label: 'B', recommended: true }]]), '[{id, label, recommended?: true|false}]');
@@ -85,6 +89,16 @@ test('on a surface with items, those keep node, time and place, the new ones com
   assert.match(v.error, /"layout": \{"deciding": \{"kind":"text",/);
   await r.put(undefined, { template: 'compare-options', layout: { deciding: null } });
   assert.deepEqual(r.view().order, ['top', 'mine', 'options', 'pick', 'bar']);
+});
+
+test('a template saved from a filled surface is put up by one call on another and filled with set alone', async (t) => {
+  const r = await rig(t, { items: { top: { kind: 'top-strip' }, what: text('the job'), q: { kind: 'choice', data: { prompt: 'Now?', options: [{ id: 'y', label: 'Yes' }] } } } });
+  const context = { what: { text: 'x' }, q: { prompt: 'Then?', options: [{ id: 'n', label: 'No' }] } };
+  await save(r, { name: 'ask', context });
+  const up = await elsewhere(r, { template: 'ask' });
+  assert.deepEqual([up.error, up.no_data], [undefined, ['what (text): what = {text}', 'q (choice): q = {prompt, options: [{id, label}]}']]);
+  const v = await elsewhere(r, { set: context });
+  assert.deepEqual([v.problems, v.no_data, r.app.store.read('other-2').order], [[], [], ['top', 'what', 'q']]);
 });
 
 test('the components of a template come along, all of them; one sent in the call wins; the library entry has no tie to the surface', async (t) => {

@@ -102,7 +102,30 @@ test('an offer is refused when its example does not draw, or something it needs 
   assert.match(await why({ type: 'component', name: 'Gauge', description: ' ' }), /what it is for/);
   assert.match(await why({ type: 'template', name: 'x', ...example({ a: text('a') }) }), /needs a guide/);
   assert.match(await why({ type: 'template', name: 'x', guide: 'g', ...example({ a: { kind: 'nonsense' } }) }), /"nonsense"/);
-  assert.match(await why({ type: 'template', name: 'x', guide: 'g', ...example({ a: text('a') }), order: ['b'] }), /no item "b" in the layout/);
+  assert.deepEqual([r.view().proposals, files(r)], [[], []]);
+});
+
+test('a template saved from a surface has its layout in order, without the offer and with the call\'s changes on top, and none of its data or files', async (t) => {
+  const r = await rig(t);
+  const rows = r.file('secret-rows.json', [{ id: 'a', n: 'SECRET row' }]);
+  await r.put({ top: { kind: 'top-strip' }, offers: { kind: 'save-offer' }, what: { kind: 'text', title: 'About SECRET', data: { text: 'SECRET words' } }, gone: text('SECRET gone'), rows: { kind: 'table', data: { columns: [{ id: 'n', label: 'N' }], rows } } });
+  const v = await r.tool('propose_save', { type: 'template', name: 'listed', description: 'A list', guide: 'Ask.', layout: { gone: null, what: { kind: 'text', title: 'What', bind: 'what' }, extra: { kind: 'text', bind: 'extra' } },
+    context: { what: { text: 'made up' }, rows: { columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'z', n: 'made up row' }] }, extra: { text: 'more' } } });
+  assert.ok(v.proposal, v.error);
+  await save(r, r.view().proposals[0]);
+  const entry = fs.readFileSync(path.join(r.data, 'library/all/templates/listed/1/entry.json'), 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(entry).layout), ['top', 'what', 'rows', 'extra']);
+  for (const s of ['SECRET', rows.file.path]) assert.ok(!entry.includes(s), s);
+});
+
+// Rule: a template is saved only with an example that has all that the layout shows, shows all of it, and draws.
+test('an example of a template that lacks something, has something over or does not draw is refused', async (t) => {
+  const r = await rig(t, { items: { a: text('the job') } });
+  const why = async (a) => (await r.tool('propose_save', { type: 'template', name: 'x', description: 'x', guide: 'g', ...a })).error;
+  assert.match(await why({}), /a: The example has nothing at "a"\. Give "context" some: what this surface holds is not saved\./);
+  assert.match(await why({ context: { a: { text: 'x' }, zz: 'x' } }), /zz: Nothing in the layout shows this\./);
+  assert.match(await why({ context: { a: { text: 5 } } }), /"text" must be/);
+  assert.match(await why({ layout: { a: null } }), /there is no item to save/);
   assert.deepEqual([r.view().proposals, files(r)], [[], []]);
 });
 

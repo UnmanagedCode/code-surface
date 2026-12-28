@@ -54,6 +54,16 @@ test('the card of a template shows its guide, which Save stores with it', async 
   await page.locator('.proposal').getByText('Ask what to measure.').waitFor();
 });
 
+test('the card of a template shows its example, the words that stay the same, the components it brings and its guide, and nothing of the surface\'s data', async (t) => {
+  const r = await rig(t, { offers: true, items: { a: { kind: 'text', title: 'Every time', data: { text: 'secret of this job' } } } });
+  await r.put({ g: { kind: 'gauge', data: { word: 'secret number' } } }, { components: { Gauge: STAMP().replace('Stamp', 'Gauge') } });
+  const page = await openPage(t, r);
+  await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask first.', context: { a: { text: 'made-up words' }, g: { word: 'made-up number' } } });
+  const card = page.locator('.proposal');
+  for (const s of ['made-up words', 'made-up number', 'The same for every job, so none of it should be about this one: “Every time”.', 'It brings its own components: Gauge.', 'Ask first.']) await card.getByText(s).first().waitFor();
+  assert.doesNotMatch(await card.innerText(), /secret/);
+});
+
 test('an offer whose example fails in the browser shows the notice, is told, and the page goes on', async (t) => {
   const r = await rig(t, { offers: true, items: { a: text('hello') } });
   await r.put(undefined, { components: { Stamp: STAMP('null.x;') } });
@@ -67,7 +77,7 @@ test('an offer whose example fails in the browser shows the notice, is told, and
 // Pins: where an offer shows is the conductor's to say, and what is only an example takes nothing from the page.
 test('an offer shows only where a save-offer item is; the bar in the example of a template does not hide what the page says', async (t) => {
   const r = await plain(t, { items: { a: text('hello') } }); const page = await openPage(t, r, { wait: false }); await page.getByText('hello').waitFor();
-  const layout = { b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
+  const layout = { a: null, b: { kind: 'message-bar' }, s: { kind: 'top-strip' } };
   await r.tool('propose_save', { type: 'template', name: 'measure', description: 'Measure something', guide: 'Ask.', layout });
   await settle(); assert.equal((await page.locator('body').innerText()).trim(), 'hello');
   await r.put({ offers: { kind: 'save-offer' } }); const card = page.locator('.proposal'); await card.locator('footer').waitFor();

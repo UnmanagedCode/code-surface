@@ -3,6 +3,7 @@ import { NO_ASK } from './ask.js';
 import { hash } from './items.js';
 import { resolve } from './layout.js';
 import { DECIDED } from './open.js';
+import { fixedTexts } from './template.js';
 
 export function createView({ store, updates, files, link, tracked, finished, open }) {
   const { allKeys, keysNow, entriesNow, planProblem, askAt, marked, needs } = open;
@@ -46,8 +47,8 @@ export function createView({ store, updates, files, link, tracked, finished, ope
   /** What a template lays out is drawn as the parts of one page. */
   function proposalView(p) {
     const partOf = (n) => { const { item, waiting } = resolve(n, p.layout[n], { context: p.context, sources: {} }); return { id: n, ...item, ...(waiting ? { kind: 'waiting', data: { for: waiting } } : {}) }; };
-    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: p.order.map(partOf) } };
-    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, scope: p.project ? `the project ${p.project}` : 'all projects',
+    const spec = p.type === 'component' ? p.example : { kind: 'page', data: { parts: Object.keys(p.layout).map(partOf) } };
+    return { id: p.id, hash: p.hash, type: p.type, name: p.name, description: p.description, guide: p.guide, ...(p.type === 'template' ? { fixed: fixedTexts(p.layout) } : {}), scope: p.project ? `the project ${p.project}` : 'all projects',
       parts: p.parts, drawn: spec && { kind: spec.kind, title: spec.title, data: spec.data ?? {}, keys: { [`proposal:${p.id}`]: hash([p.hash]) }, entries: {}, components: p.components } };
   }
   return view;

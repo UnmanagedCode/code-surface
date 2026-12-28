@@ -1,6 +1,9 @@
-// A template is a layout, example data for it and a guide. It is the bottom layer of an update; what that takes of one is worked out here,
-// without the surface or the library.
+// A template is a layout, example data for it and a guide. It is the bottom layer of an update. What that takes of one, and what saving a
+// surface's layout as one takes, is worked out here, without the surface or the library.
+import { NAME_RE } from '../shared/names.js';
 import { isObject } from './context.js';
+import { formProblems } from './items.js';
+import { nodeProblems, resolve } from './layout.js';
 
 /** The types a value can have, in the order in which a form names them, each with how the values of that type are written. */
 const TYPES = [
@@ -31,4 +34,41 @@ export function startFrom(template, own, here) {
     else if (JSON.stringify(node) !== JSON.stringify(here[name].node)) problems.push({ at: name, message: `The surface has another item of this name than the template. Say in "layout" which is to stand there: null for neither, or the template's: "layout": {${JSON.stringify(name)}: ${JSON.stringify(node)}}.` });
   }
   return { nodes: Object.fromEntries([...nodes, ...Object.entries(own).filter(([name]) => !Object.hasOwn(template.layout, name))]), problems };
+}
+
+/** The layout to save from a surface: its nodes (`layout`, name → `{node}`) in its `order`, without the items that show offers, with `changes`
+ *  on top, meant as the `layout` of an update. */
+export function toSave(layout, order, changes) {
+  const nodes = new Map(order.map((name) => [name, layout[name].node]).filter(([, node]) => node.kind !== 'save-offer'));
+  for (const [name, node] of Object.entries(changes)) if (node === null) nodes.delete(name); else nodes.set(name, node);
+  return Object.fromEntries(nodes);
+}
+
+/** What keeps a layout and its example from being a template: `{made, problems}`, `made`: item name → what `resolve` made of the example.
+ *  The example has all that the layout waits for, and nothing that it does not show. */
+export function exampleProblems(layout, context) {
+  const made = new Map(); const problems = []; const bad = (at, message) => { problems.push({ at, message }); };
+  for (const [name, node] of Object.entries(layout)) {
+    const form = NAME_RE.test(name) ? nodeProblems(name, node) : [{ at: name, message: 'An item name is lower-case letters, digits and dashes.' }]; problems.push(...form);
+    if (form.length) continue;
+    const r = resolve(name, node, { context, sources: {} }); made.set(name, r);
+    problems.push(...(r.problems.length || r.waiting ? r.problems : formProblems(name, r.item)));
+    for (const { at, paths } of r.waits) for (const path of paths) bad(at, `The example has nothing at "${path}". Give "context" some: what this surface holds is not saved.`);
+  }
+  // Of a node that is wrong itself, what it shows is not known.
+  if (made.size === Object.keys(layout).length) for (const name of Object.keys(context)) if (![...made.values()].some((r) => r.shows(name))) bad(name, 'Nothing in the layout shows this.');
+  return { made, problems };
+}
+
+/** The words that a layout itself has, each once: its titles and the texts in `settings`, those of parts too, apart from ids and kinds. */
+export function fixedTexts(layout) {
+  const out = new Set();
+  const texts = (v, key) => {
+    if (Array.isArray(v)) v.forEach((x) => texts(x, key));
+    else if (isObject(v)) for (const [k, x] of Object.entries(v)) texts(x, k);
+    else if (typeof v === 'string' && v && key !== 'id' && key !== 'kind') out.add(v);
+  };
+  const walk = ({ title, settings, parts = [] }) => { if (typeof title === 'string') texts(title); texts(settings); parts.forEach(walk); };
+  Object.values(layout).forEach(walk);
+  return [...out];
 }

@@ -114,7 +114,7 @@ const Line = memo(function Line({ row, id, at, draftKey, label, digits, fresh, w
   const [draft, setDraft] = useDraft('comments', draftKey); const set = (v) => { onEnter(id); setDraft(v && { ...v, ref: at, label }); }; const box = useRef(null); const button = useRef(null); const goTo = useRef(null);
   useEffect(() => { goTo.current?.current?.focus(); goTo.current = null; }, [!draft]);
   const open = () => { if (draft?.text) return box.current.focus(); goTo.current = draft ? button : box; set(draft ? null : { text: '' }); };
-  return <div className={`${fresh ? 'fresh' : ''} ${waits ? 'relative rounded-xs inset-ring-2 inset-ring-warning' : ''}`} data-ref={at} data-label={label}>
+  return <div className={`${fresh ? 'fresh' : ''} ${waits ? 'relative rounded-xs inset-ring-2 inset-ring-warning' : ''}`} data-ref={at} data-label={label} data-whole>
     <div className={`flex ${LOOK[row.sign]}`}>
       <button ref={button} type="button" data-ui data-line disabled={closed} tabIndex={stop ? 0 : -1} onFocus={() => onStop(row.id)} onClick={open} aria-label={`Comment on ${label}`} aria-expanded={!!draft}
         className={`flex flex-none items-start gap-1.5 rounded-sm px-1 text-right tabular-nums select-none enabled:cursor-pointer ${draft ? 'bg-primary text-primary-foreground' : 'text-muted-foreground enabled:hover:bg-accent'} ${RING}`}>
@@ -126,7 +126,7 @@ const Line = memo(function Line({ row, id, at, draftKey, label, digits, fresh, w
     {draft && <div data-ui className="p-2 font-sans">
       <Textarea ref={box} rows={2} disabled={closed} aria-label={`Your comment on ${label}`} placeholder="Comment on this line" value={draft.text} onChange={(e) => set({ ...draft, text: e.target.value })} />
       {!closed && <Button type="button" variant="link" size="sm" className="px-0" onClick={() => { goTo.current = button; set(null); }}>Remove</Button>}</div>}
-    {/* Outside the text, so that Point quotes the code alone; last, so that nothing above it moves when it goes. */}
+    {/* Last, so that nothing above it moves when it goes. */}
     {waits && <Mark address={at} className="static ml-2 rounded-full font-sans" />}
   </div>;
 });

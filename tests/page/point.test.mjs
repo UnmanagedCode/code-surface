@@ -158,7 +158,7 @@ test('two edges of a diagram have a comment each, and a box is named with its la
   const middle = (l) => ({ click: async () => { const { x, y } = await l.evaluate((e) => { const p = e.getPointAtLength(e.getTotalLength() / 2).matrixTransform(e.getScreenCTM()); return { x: p.x, y: p.y }; }); await page.mouse.click(x, y); } });
   const box = { click: async () => { const b = await page.locator('.diagram .node rect').first().boundingBox(); await page.mouse.click(b.x + 4, b.y + b.height / 2); } };
   const out = await send(r, page, [middle(lines.nth(0)), middle(lines.nth(1)), box]); assert.equal(out.length, 3); assert.equal(new Set(out.map((l) => l.replace(/\d+$/, ''))).size, 3, out.join('\n'));
-  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.match(out[2], /^On an element without text \[<rect.*> in <g> "App"\] in Flow \(flow\): 2$/);
+  for (const l of out.slice(0, 2)) assert.match(l, /^On an element without text \[<path.*> in <\w+> "App Store Disk".*\] in Flow \(flow\): \d$/); assert.equal(out[2], 'On "App" in Flow (flow): 2');
 });
 
 // Pins: classes that only the source of `@surface/ui` has are not sent, and tell nothing apart; those of the agent are.

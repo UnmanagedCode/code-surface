@@ -7,6 +7,6 @@ export const fields = { prompt: 'text', placeholder: 'text' };
 export const check = (d: any) => (typeof d.prompt === 'string' && d.prompt ? null : '"prompt" must say what to write about.');
 export default function Comment({ data }: { data: any }) {
   const ref = useAddress(); const { value, old, set } = useEntry('fields', ref);
-  return <><label className="block"><span className="mb-1.5 block font-semibold">{data.prompt}</span><Textarea rows={3} disabled={useFinished()} placeholder={data.placeholder ?? ''} value={value?.value ?? ''}
+  return <><label className="block" data-whole><span className="mb-1.5 block font-semibold">{data.prompt}</span><Textarea rows={3} disabled={useFinished()} placeholder={data.placeholder ?? ''} value={value?.value ?? ''}
     onChange={(e) => set(e.target.value ? { ref, label: data.prompt, value: e.target.value } : null)} /></label><Aged old={old} /></>;
 }

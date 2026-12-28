@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { until } from '../rig.mjs';
-import { openPage, rig } from './browser.mjs';
+import { browser, openPage, rig } from './browser.mjs';
 
 const point = (page) => page.getByRole('button', { name: 'Point', exact: true }).click();
 const field = (page) => page.getByLabel('Your comment', { exact: true });
@@ -117,4 +117,94 @@ test('words in a longer paragraph are not a look-alike, and the same start of tw
   const [short, second] = await send(r, page, [main.getByText('Yes', { exact: true }).first(), main.getByText('Two.')]);
   assert.equal(short, 'On "Yes" in Sketch (x): 0');
   assert.match(second, /, number 2 of 2 with these words\] in Sketch \(x\): 1$/);
+});
+
+/** Points at the middle of it, or `dx`, `dy` from its upper left corner: a click there, on whatever is on top. */
+const spot = (page, target, dx, dy) => ({ click: async () => { await target.scrollIntoViewIfNeeded(); const b = await target.boundingBox(); await page.mouse.click(b.x + (dx ?? b.width / 2), b.y + (dy ?? b.height / 2)); } });
+/** Points at each, sends it on its own, and compares the line of the message. */
+async function lines(r, page, cases) {
+  for (const [i, [what, target, line]] of cases.entries()) {
+    await point(page); await target.click(); await field(page).fill('x'); await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.send(); await until(what, () => r.cc.prompts().length > i); assert.equal(r.cc.prompts()[i], `${line}: x`, what);
+  }
+}
+const open = async (t, items) => { const r = await rig(t); assert.deepEqual((await r.put(items)).problems, []); const page = await openPage(t, r, { width: 1280, height: 900 }); return { r, page, it: (name) => page.locator(`main .item[data-ref=${name}]`) }; };
+
+// Pins: what each kind marks or draws as one thing is named whole, and what it keeps apart is not.
+describe('what each kind names', { concurrency: 4 }, () => {
+  test('a question, a comment field and a comparison', async (t) => {
+    const { r, page, it } = await open(t, {
+      c: { kind: 'choice', data: { prompt: 'Which store?', detail: 'Pick one.\n\nIt is **kept**.', options: [{ id: 'sqlite', label: 'SQLite', description: 'One **file**.', recommended: true }] } },
+      w: { kind: 'comment', data: { prompt: 'What worries you?' } },
+      k: { kind: 'compare', title: 'Stores', data: { criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'sqlite', title: 'SQLite', recommended: true, values: { speed: 'Very **fast**' }, pros: ['Has `transactions`'] }] } } });
+    await lines(r, page, [
+      ['words in an option', it('c').getByText('file', { exact: true }), 'On "SQLite" (c/sqlite)'], ['its radio', it('c').getByRole('radio'), 'On "SQLite" (c/sqlite)'],
+      ['the prompt', it('c').getByText('Which store?'), 'On "Which store?" in c (c)'], ['a paragraph of the detail', it('c').getByText('kept'), 'On "It is kept." in c (c)'],
+      ['a field', it('w').locator('textarea'), 'On "What worries you?" in w (w)'], ['its prompt', it('w').getByText('What worries you?'), 'On "What worries you?" in w (w)'],
+      ['a value', it('k').getByText('fast'), 'On "Speed Very fast" in SQLite (k/sqlite)'], ['its criterion', it('k').getByText('Speed', { exact: true }), 'On "Speed Very fast" in SQLite (k/sqlite)'],
+      ['a pro', it('k').getByText('transactions'), 'On "Has transactions" in SQLite (k/sqlite)'], ['the title', it('k').getByRole('heading', { name: 'SQLite' }), 'On "SQLite" (k/sqlite)'], ['a tag', it('k').getByText('Recommended'), 'On "Recommended" in SQLite (k/sqlite)']]);
+  });
+
+  test('a plan, an idea and diagrams', async (t) => {
+    const { r, page, it } = await open(t, {
+      p: { kind: 'plan', title: 'Move', data: { items: [{ id: 'one', title: 'Add the schema', text: 'One table.', verified: true, basis: 'Ran it' }] } },
+      i: { kind: 'idea', title: 'Mail', data: { pitch: 'One mail.', sections: [{ id: 'who', title: 'Who it is for', text: 'People.', status: 'assumption' }] } },
+      d: { kind: 'diagram', title: 'Flow', data: { mermaid: 'graph LR; App-->Store', caption: 'Data flow' } },
+      u: { kind: 'diagram', title: 'Classes', data: { mermaid: 'classDiagram\n class Store {\n +save()\n +load()\n }' } } });
+    await it('d').locator('.node').first().waitFor(); await it('u').getByText('+save()').waitFor();
+    await lines(r, page, [
+      ['the title of a step', it('p').getByText('Add the schema'), 'On "Add the schema" (p/one)'], ['its tag', it('p').getByText('Verified', { exact: true }), 'On "Add the schema" (p/one)'],
+      ['its basis', it('p').getByText('Ran it'), 'On "Basis: Ran it" in Add the schema (p/one)'], ['the tag of a section', it('i').getByText('Assumption'), 'On "Who it is for" (i/who)'],
+      ['the label of a box', it('d').locator('.node').first().getByText('App'), 'On "App" in Flow (d)'], ['the box', spot(page, it('d').locator('.node rect').first(), 4), 'On "App" in Flow (d)'],
+      ['a member of a class', it('u').getByText('+save()'), 'On "+save()" in Classes (u)']]);
+  });
+
+  test('a board, charts, a form, scores and a timeline', async (t) => {
+    const series = [{ id: 'a', label: 'Median' }];
+    const { r, page, it } = await open(t, {
+      b: { kind: 'board', title: 'Work', data: { lanes: [{ id: 'todo', label: 'To do' }], cards: [{ id: 'login', title: 'Fix the login', text: 'Fails on **Safari**.', lane: 'todo' }] } },
+      one: { kind: 'chart', title: 'One', data: { type: 'bars', x: 'x', series, rows: [{ id: 'r1', x: 'Alpha', a: 4 }] } },
+      two: { kind: 'chart', title: 'Two', data: { type: 'bars', x: 'x', series: [...series, { id: 'b', label: 'Slowest' }], rows: [{ id: 'r1', x: 'Beta', a: 4, b: 9 }] } },
+      l: { kind: 'chart', title: 'Lines', data: { type: 'lines', x: 'x', unit: 'ms', series, rows: [{ id: 'r1', x: 'Mon', a: 4 }, { id: 'r2', x: 'Tue', a: 9 }] } },
+      f: { kind: 'form', title: 'Setup', data: { fields: [{ id: 'size', label: 'Size', type: 'number', unit: 'MB', min: 1, value: 3 }] } },
+      s: { kind: 'scores', title: 'Scores', data: { max: 5, criteria: [{ id: 'speed', label: 'Speed' }], options: [{ id: 'files', title: 'JSON files', scores: { speed: 2 } }] } },
+      m: { kind: 'timeline', title: 'When', data: { events: [{ id: 'go', title: 'Go live', at: '2026-03-02', state: 'done', text: 'All of it.' }] } } });
+    await it('l').locator('[data-plot]').waitFor();
+    await lines(r, page, [
+      ['the text of a card', it('b').getByText('Safari'), 'On "Fix the login" (b/login)'], ['the title of a lane', it('b').getByRole('heading', { name: /To do/ }), 'On "To do 1" in Work (b)'],
+      ['the name of a bar', it('one').getByText('Alpha'), 'On "Alpha" (one/r1)'], ['its value', it('one').getByText('4', { exact: true }), 'On "Alpha" (one/r1)'],
+      ['one series of two', it('two').getByText('9', { exact: true }), 'On "Slowest 9" in Beta (two/r1)'],
+      ['the plot', it('l').locator('[data-plot]'), 'On "Plot" in Lines (l)'], ['the scale', spot(page, it('l').locator('[data-axis] span').last(), 4, -2), 'On "4 6 8 10" in Lines (l)'],
+      ['a label under the axis', it('l').locator('[data-label-x]:visible').first(), 'On "Mon" in Lines (l)'], ['a value in the list', it('l').locator('li span.font-semibold'), 'On "Median 9 ms" in Tue (l/r2)'],
+      ['the label of a field', it('f').getByText('Size', { exact: true }), 'On "Size" (f/size)'], ['its control', it('f').locator('input'), 'On "Size" (f/size)'], ['its unit', it('f').getByText('MB'), 'On "Size" (f/size)'], ['its hint', it('f').getByText('from 1'), 'On "Size" (f/size)'],
+      ['a total', it('s').getByText('Highest'), 'On "JSON files 2 out of 5 Highest" in Scores (s)'], ['a score cell', spot(page, it('s').locator('tbody td').nth(1), 3, 3), 'On "Speed" in Scores (s)'],
+      ['the date of an event', it('m').locator('time'), 'On "2026-03-02Done" in Go live (m/go)'], ['its title', it('m').getByText('Go live'), 'On "Go live" (m/go)'], ['its text', it('m').getByText('All of it.'), 'On "All of it." in Go live (m/go)'],
+      ['its dot', spot(page, it('m').locator('li > span[aria-hidden]')), 'On "Go live" (m/go)']]);
+  });
+
+  test('a question of the conductor', async (t) => {
+    const r = await rig(t); await r.put(undefined, { layout: { q: { kind: 'ask', bind: '$ask' } } }); r.cc.echo('go');
+    r.cc.ask([{ header: 'Store', question: 'Which store?', options: [{ label: 'SQLite', description: 'One **file**.', preview: 'data/app.db' }, { label: 'Files' }] }]);
+    const page = await openPage(t, r); const q = page.locator('.item[data-ref=q]'); await q.getByText('data/app.db').waitFor();
+    for (const [what, at, quote] of [['the description of an option', q.getByText('file', { exact: true }), undefined], ['its preview', q.getByText('data/app.db'), undefined], ['its radio', q.getByRole('radio').first(), undefined],
+      ['the question', q.getByText('Which store?', { exact: true }), undefined], ['its header', q.getByText('Store', { exact: true }), 'Store']]) {
+      const { draft } = await tap(page, at); assert.deepEqual([draft.label, draft.quote], [what.startsWith('the q') ? 'Which store?' : what.includes('header') ? 'Which store?' : 'SQLite', quote], what);
+    }
+  });
+});
+
+// Pins: an option that is taller than the screen still shows both sides of its outline, and the box says which one it is.
+test('a long option on a phone', async (t) => {
+  const context = await (await browser()).newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }); t.after(() => context.close());
+  const r = await rig(t); await r.put(undefined, { layout: { q: { kind: 'ask', bind: '$ask' } } }); r.cc.echo('go');
+  const preview = Array.from({ length: 80 }, (_, i) => (i === 3 ? 'x'.repeat(200) : `line ${i + 1} of the preview`)).join('\n');
+  r.cc.ask([{ question: 'Which one?', options: [{ label: 'The long one', preview }, { label: 'Short' }] }]);
+  const page = await openPage(t, r, { context }); const pre = page.locator('.item[data-ref=q] pre'); await pre.waitFor();
+  await point(page); await pre.tap(); await field(page).waitFor(); const [draft] = await comments(page); assert.deepEqual([draft.label, draft.quote], ['The long one', undefined]);
+  await page.locator('.pointed').getByText('On The long one').waitFor();
+  const seen = await page.locator('[data-aim=it]').evaluate((e) => {
+    const b = e.getBoundingClientRect(); const s = getComputedStyle(e); const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth); const main = document.querySelector('main');
+    return { style: s.outlineStyle, height: b.height, left: b.left - out, right: b.right + out, sideways: [document.documentElement, main].some((x) => x.scrollWidth > x.clientWidth) };
+  });
+  assert.ok(seen.style === 'solid' && seen.height > 844 && seen.left >= 0 && seen.right <= 390 && !seen.sideways, JSON.stringify(seen));
 });

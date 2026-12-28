@@ -125,7 +125,7 @@ export default function Scores({ data, title }) {
         {/* An open comment box would fill a narrow screen if it stayed at the top: then the total stays alone, in a row of its own with the name. */}
         <tbody className="block @4xl:table-row-group">{options.map((o, i) => <tr key={o.id} className="group mt-4 flex flex-wrap @4xl:table-row">
           <th scope="row" className={`${STAYS} min-w-0 flex-1 @max-4xl:has-[textarea]:static @max-4xl:has-[textarea]:basis-full @4xl:left-0 @4xl:pl-2.5`}><Part id={o.id} label={o.title} className="px-2 pt-4 pb-2 @4xl:w-48"><Inline text={o.title} /></Part></th>
-          <td className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${beside}`}>
+          <td data-whole className={`${STAYS} px-2 text-right whitespace-nowrap tabular-nums @max-4xl:group-has-[textarea]:basis-full @4xl:text-left ${beside}`}>
             <span inert className="sr-only @max-4xl:group-has-[textarea]:hidden"><Inline text={o.title} /></span>
             <span className="float-left hidden max-w-3/5 truncate font-semibold @max-4xl:group-has-[textarea]:block"><Inline text={o.title} /></span>
             <strong className="text-lg">{totals[i] ?? '–'}</strong>

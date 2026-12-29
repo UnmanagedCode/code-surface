@@ -55,6 +55,27 @@ When the conductor asks a question and waits for the answer (cc's AskUserQuestio
 - "Changed" is per browser: a phone and a desktop each keep their own. "Waiting on you" is the same everywhere, and the list of surfaces shows it too.
 - An agent's own component has these marks only where it uses `Card`, `Part` or the marks of `@surface/kit`.
 
+## Following several agents
+
+When the conductor gives work to several agents, `agent-timeline` and `agent-cards` show it live: both read the feed that the agents append to while they work.
+
+- **The timeline** has a line per agent and a node per event, in order of time; long pauses are shortened. Tap a node to read it below, or go through all events with **Previous** and **Next**. A dashed line runs on while an agent is at work. An event of a type that nobody declared stands under its own name.
+- **At the edges**: where a line has no node in view, its nearest event before and after waits half transparent at that edge. A tap goes there.
+- **Follow latest** keeps the newest event in view and shows it. It is off once you scroll away, pick an event or enter its text to comment on it, so a new event takes nothing away from you; a press turns it on again and goes to the end.
+- **A comment** on an event names that event.
+- **An entry of the feed without an agent or a text** is not drawn; a line under the timeline counts them.
+- **A card** shows the task, status, summary and findings of an agent, what it does now, and a button for its session.
+- **The status** on a card is the first that fits:
+
+  | When | Status |
+  |---|---|
+  | The agent has started at most once, and its report says so | Done or Blocked |
+  | Its latest start is followed by a "done" in the feed; a correction after that changes nothing | Done |
+  | It has any event, or its report says that it works | Working |
+  | Else | Waiting |
+
+How a conductor sets this up: [guide.md](../library/components/AgentTimeline/guide.md).
+
 ## Sending and changes
 
 - After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.

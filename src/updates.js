@@ -4,7 +4,7 @@ import path from 'node:path';
 import { askedBy, COMPONENT_RE, entriesOf, ID_RE, isBuiltIn, itemOf, keyAt, NAME_RE, noComponent, taken, waitsAt } from '../shared/names.js';
 import { ownPieces } from './ask.js';
 import { background } from './background.js';
-import { at as contextAt, change as changeContext, fileLabel, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf } from './context.js';
+import { at as contextAt, change as changeContext, fileLabel, fillIn, isObject, lies, pathsIn, sourceProblem, stamp, stepsOf, storedSource } from './context.js';
 import { componentsIn, eachPart, formProblems, hash, NAMED, plansOf, strangersIn } from './items.js';
 import { isRebound, kindsIn, nodeProblems, resolve, unfilled, wayOut } from './layout.js';
 import { refusal } from './refusals.js';
@@ -165,6 +165,7 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
     const { context, sources, touched, problems: wrong } = changeContext(meta.context, meta.sources, change, (p) => (contents.get(p)?.value === undefined ? null : contents.get(p)));
     problems.push(...wrong);
     for (const [p, c] of contents) {
+      if (c.broken) notes.push(leftOut(p, change.sources[p].file, c.broken));
       if (c.problem) bad(p, c.problem);
       else if (c.value === undefined) {
         const isKept = !!sources[stepsOf(p)?.join('/')]?.hash; // one that was never there is no problem, and counts as data to come
@@ -190,20 +191,21 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
   }
 
   /**
-   * New content of files, `[{path, value, hash}]`, all of it or none. It is no update of the conductor, so it has no time.
+   * New content of files, `[{path, value, hash, broken?}]`, all of it or none. It is no update of the conductor, so it has no time.
    * Resolves to `{problems, broken}`. With problems nothing was changed: `at` is the path where the content cannot stand there, else the item, part or component that it does not go with.
    */
   async function fill(s, contents) {
     const { layout, sources: old, written, context: was } = store.meta(s); let context = was; const sources = { ...old }; const problems = [];
-    for (const { path: p, value, hash: is } of contents) {
-      const r = fillIn(context, p, value);
-      if (r.problem) problems.push({ at: p, message: r.problem }); else { ({ context } = r); sources[p] = { ...sources[p], hash: is }; }
+    for (const c of contents) {
+      const { path: p } = c; const r = fillIn(context, p, c.value);
+      if (r.problem) problems.push({ at: p, message: r.problem }); else { ({ context } = r); sources[p] = storedSource(sources[p].file, c); }
     }
     if (problems.length) return { problems };
     const { problems: refusals, save } = await bring(s, { layout: { ...layout }, context, sources, written }, { touched: contents.map((c) => c.path) });
     if (refusals.length) return { problems: refusals };
     save();
-    return { problems: [], broken: await prepare(s) };
+    const unusable = contents.map(({ path: p, broken = [] }) => ({ p, lines: broken.filter(({ line }) => line > (old[p].told ?? 0)) })).filter(({ lines }) => lines.length);
+    return { problems: [], broken: [...unusable.map(({ p, lines }) => leftOut(p, old[p].file, lines)), ...await prepare(s)] };
   }
 
   /** The page's stylesheet file for the components in use, or null when there are none. */
@@ -234,6 +236,8 @@ export function createUpdates({ store, workshop, cacheDir, files, library }) {
 }
 
 const first10 = (all, between = ', ') => all.slice(0, 10).join(between) + (all.length > 10 ? ` and ${all.length - 10} more` : '');
+/** The lines of a list that could not be used, as one problem at its path. */
+const leftOut = (at, file, lines) => ({ at, message: `Left out of ${fileLabel(file)}: ${first10(lines.map(({ line, why }) => `line ${line} ${why}`), '; ')}.` });
 const isMark = (v) => typeof v === 'boolean' || (Array.isArray(v) && v.every((id) => typeof id === 'string' && id.split('/').every((x) => ID_RE.test(x))));
 /** A problem with an item or a part, with the paths of this update that it shows and its kind, which of its files are not there yet, and what to bind instead when that is the way out.
  *  `all`: the same problem of several parts of one `each`; `toFill`: `[{path, from}]`, the sources without content. */

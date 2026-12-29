@@ -14,6 +14,8 @@ import { toBuild } from './workshop/index.js';
 const dirs = (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch (e) { if (e.code === 'ENOENT') return []; throw e; } };
 /** A project name is also a directory name in the library. */
 const PROJECT_RE = /^(?!\.+$)[^/\\]+$/;
+/** An entry whose description can name a file beside it: `{dir}` there stands for its directory. */
+const withDir = (dir, e) => ({ ...e, description: e.description.replaceAll('{dir}', () => dir) });
 const PLURAL = { component: 'components', template: 'templates' };
 
 /** `abouts`: built-in component → `{description, example, keyed?}`; `shippedDir` holds the components and templates that come with the plugin, `srcDir` the source of what components import. */
@@ -36,21 +38,21 @@ export function createLibrary({ dataDir, shippedDir, srcDir, abouts, store, surf
     const dir = path.join(scopeDir(project), PLURAL[type], name);
     const newest = dirs(dir).map(Number).filter((n) => n > 0).sort((a, b) => b - a)[0];
     if (!newest) return null;
-    const e = readJson(path.join(dir, `${newest}`, 'entry.json'));
-    const components = Object.fromEntries(e.components.map((n) => [n, fs.readFileSync(path.join(dir, `${newest}`, `${n}.tsx`), 'utf8')]));
-    return { ...e, type, name, scope: project ? 'project' : 'all', components };
+    const own = path.join(dir, `${newest}`); const e = readJson(path.join(own, 'entry.json'));
+    const components = Object.fromEntries(e.components.map((n) => [n, fs.readFileSync(path.join(own, `${n}.tsx`), 'utf8')]));
+    return withDir(own, { ...e, type, name, scope: project ? 'project' : 'all', components });
   }
   /** A component that comes with the plugin, in the form of a saved one. With an `example` of null it draws no kind and only gives its parts. */
   function shipped(name) {
     const dir = path.join(shippedDir, PLURAL.component, name);
     if (!COMPONENT_RE.test(name) || !fs.existsSync(path.join(dir, 'component.json'))) return null;
-    return { type: 'component', name, scope: 'built-in', ...readJson(path.join(dir, 'component.json')), components: { [name]: fs.readFileSync(path.join(dir, `${name}.tsx`), 'utf8') } };
+    return withDir(dir, { type: 'component', name, scope: 'built-in', ...readJson(path.join(dir, 'component.json')), components: { [name]: fs.readFileSync(path.join(dir, `${name}.tsx`), 'utf8') } });
   }
   function builtIn(type, name) {
     if (type === 'component') return shipped(name) ?? (isBuiltIn(name) && abouts[name] ? { type, name, scope: 'built-in', ...abouts[name], components: shown[name] ? { [name]: shown[name] } : {} } : null);
     const dir = path.join(shippedDir, PLURAL.template, name);
     if (!NAME_RE.test(name) || !fs.existsSync(path.join(dir, 'template.json'))) return null;
-    return { type, name, scope: 'built-in', ...readJson(path.join(dir, 'template.json')), guide: fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), components: {} };
+    return withDir(dir, { type, name, scope: 'built-in', ...readJson(path.join(dir, 'template.json')), guide: fs.readFileSync(path.join(dir, 'guide.md'), 'utf8'), components: {} });
   }
   /** What a kind says of the keys of its entries, for `keyedEntries`. */
   const keyedOf = (kind) => (isBuiltIn(componentOf(kind)) ? abouts[componentOf(kind)]?.keyed : null);

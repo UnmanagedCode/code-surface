@@ -1,7 +1,9 @@
 // Rule: the skill, the kinds' own examples and the templates are all that a conductor reads, so every example in them
 // works exactly as written.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { componentOf } from '../../shared/names.js';
 import { NO_ASK } from '../../src/ask.js';
@@ -121,4 +123,29 @@ test('the skill\'s components work: one as a kind of its own, one that sends a p
   await page.send();
   await until('the message', () => r.cc.prompts().length === 2);
   assert.match(r.cc.prompts()[1], /windy/); assert.match(r.cc.prompts()[1], /too far/); assert.doesNotMatch(r.cc.prompts()[1], /Go on/);
+});
+
+test('the guide of agent-timeline works as written: its files, its update with an event of the script, its types and one more agent later', async (t) => {
+  const r = await rig(t); const { description } = (await r.tool('search_library', { name: 'agent-timeline' })).matches[0];
+  const at = /`([^`]*guide\.md)`/.exec(description)[1]; const words = fs.readFileSync(at, 'utf8'); const feeds = path.join(r.dir, 'feeds'); fs.mkdirSync(feeds);
+  const real = (s) => s.replaceAll('<directory>', feeds).replaceAll('<path of post.mjs>', path.join(path.dirname(at), 'post.mjs'));
+  const run = (line) => execFileSync('sh', ['-c', real(line)]);
+  run(/^ *node "<path of post\.mjs>".* conductor note .*$/m.exec(words)[0]);
+  const update = JSON.parse(real(/```json\n(\{ "layout"[\s\S]*?)```/.exec(words)[1]));
+  const v = await r.put(undefined, update); assert.deepEqual(v.problems, []); assert.equal(v.no_data.length, 1); assert.match(v.no_data[0], /reports\/docs/);
+  const page = await openPage(t, r); assert.deepEqual(r.view().order, ['top', 'timeline', 'agents', 'bar']);
+  for (const name of ['Send', 'Finish', 'All surfaces']) await page.getByRole('button', { name, exact: true }).waitFor(); // the user can comment, finish and go back
+  const line = (name) => page.locator('.item[data-ref=timeline]').getByRole('group', { name }); const card = (id) => page.locator(`[data-ref="agents/${id}"]`);
+  await line('conductor').getByRole('button', { name: /Two agents start on the docs/ }).waitFor(); await card('docs').getByText('Waiting', { exact: true }).waitFor();
+  // What the brief tells an agent.
+  const brief = /```markdown\n([\s\S]*?)```/.exec(words)[1]; const command = /^ *node .*$/m.exec(brief)[0];
+  for (const type of [...brief.matchAll(/^- `(\w+)`:/gm)].map((m) => m[1])) run(command.replace('<type>', type).replace('<text>', `It says ${type}.`));
+  fs.writeFileSync(path.join(feeds, 'docs.json'), /^ *(\{"status".*)$/m.exec(brief)[1]);
+  assert.deepEqual(await until('all five', async () => { const all = await line('Docs agent').getByRole('button').evaluateAll((l) => l.map((b) => /, (\w+): /.exec(b.ariaLabel)[1])); return all.length === 5 && all; }), ['Started', 'Note', 'Finding', 'Problem', 'Done']);
+  await card('docs').getByText('one sentence').waitFor();
+  fs.appendFileSync(path.join(feeds, 'feed.jsonl'), /^\{"at".*$/m.exec(words)[0] + '\n'); await line('Docs agent').getByRole('button', { name: /The commands are checked/ }).waitFor();
+  // One more agent.
+  const more = await r.put(undefined, { set: { 'roster/code': { id: 'code', name: 'Code agent' } }, sources: { 'reports/code': { file: { path: path.join(feeds, 'code.json') } } } }); assert.deepEqual(more.problems, []);
+  run(command.replace(' docs ', ' code ').replace('<type>', 'start').replace('<text>', 'Here too.')); await line('Code agent').getByRole('button', { name: /Here too/ }).waitFor(); await card('code').getByText('Working', { exact: true }).waitFor();
+  await r.put(undefined, { set: { 'roster/docs/session': 'worker-7' } }); await card('docs').getByRole('button', { name: 'Open session' }).waitFor(); assert.deepEqual((await r.quiet()).problems, []);
 });

@@ -242,6 +242,8 @@ Entries of the library that come with the plugin: one directory each in `library
 
 - **`<Name>.tsx`** is written as an agent's component: it imports only what `FILES` (`src/workshop/compile.js`) allows. One that draws a kind has `export default function <Name>(`, which `tests/page/shipped.test.mjs` needs, and exports `fields`, so that a stray field is refused. What it needs beyond that goes into the kit, for agents too. A lookup by name gives its source only with `source: true`, one that draws no kind always; it is read in full either way, so it is kept short.
 - **`component.json`** is `{description, example}`. The description holds the words an agent searches by, and for one that takes input how the values come back. The example is the `data` of an item and uses every field; it is null for a file that only gives parts to import.
+- **Further files** may stand in the directory, such as a guide. In the description of any entry of the library, a saved one too, `{dir}` is replaced by the directory of that entry (`withDir`, `src/library.js`), so it can tell the agent what to read or run. A saved entry has a directory per version, and saving writes only its sources and `entry.json` there: any other file has to be put beside them.
+- **`AgentTimeline`** has `guide.md`, for the conductor that sets it up, and `post.mjs`, which adds an event to a feed. It and `AgentCards` each have the rule for when an agent is done (`isDone`), since a component gives others no functions: change both.
 - **Lookup** is `find` and `library.component` in `src/library.js`; the order is in [features.md](features.md#library).
 - **A surface gets its own copy** on first use, by a kind or an import (`fetchFor`, `src/updates.js`). Like any library entry, that copy stays when the plugin is updated. It is compiled, styled and loaded only where it is used.
 - **Frame and address:** a `Card` around the whole, with `title`, and a `Part` for each thing to comment on.
@@ -254,6 +256,8 @@ Entries of the library that come with the plugin: one directory each in `library
 - A source fills a piece of the context from a file ([form](protocol.md#source)). Limits and intervals are constants in `src/files.js` and `src/follower.js`.
 - **The content is stored** in the context, with its hash in `sources`. So it is there at once after a restart, and a finished surface keeps it without reading files.
 - **When files are read**: on this machine at every poll, while a page is open or the session is followed. On another System through cc's `POST /api/exec`, only while a page is open, and less often while they do not change. Any of them when an update names it, and with **Refresh**.
+- **A list** (`listFrom`, `src/files.js`; [form](protocol.md#list)) is asked for by `list` in the reference, not by the name of the file. It is part of what makes a file the same (`refId`, `sameFile`), so one file can be a text at one path and a list at another.
+- **Lines of a list that cannot be used** hold up no other. `told` in the source is the last such line of the content that is stored (`storedSource`, `src/context.js`): `fill` tells only those after it, and an update that names the source tells all.
 - **Changed content is taken in together** (`takeIn`, `src/follower.js`): files that change together may belong together. If it is refused, the files behind what is refused are left out, and the rest is tried again. So one bad file does not hold up another item.
 - **Content that cannot be used** leaves the last that worked. It is tried again when it changes or when the surface does, and the conductor hears of it once it has stayed that way for `SETTLE_MS`, since a file is often written in more than one go.
 - **A file that is gone or cannot be reached** leaves what was last read. Where nothing was read yet, what shows the piece waits. An unreachable System is said on the item.
@@ -315,7 +319,7 @@ surfaces/<name>/surface.json        title, session, project, template, order, cu
                                     layout: item → its node, when it was sent, when it last showed other pieces, the component versions that draw it, the version that failed,
                                             its mark `needs_you` and since when
                                     context: the data, with the last content of its files
-                                    sources: path → its file and the hash of the content that is in the context
+                                    sources: path → its file, the hash of the content that is in the context, and of a list `told`, the last line that was left out
                                     written: path → when the conductor wrote it
                 components/<Name>/<hash>.tsx
                 proposals/<id>.json
@@ -390,6 +394,10 @@ Input and components:
 - A comment in `code-diff` that went along with its line is marked as written about an earlier version all the same: the item around the line changed.
 - A comment in `code-diff` goes out naming no line when its item changed while its component was not drawn, as in a closed tab. A pick in an `html` item is refused then.
 - A pick in an agent-made component whose field is no entry with an `id` goes by the whole item: once that field is removed, it is refused until the user removes it or the item is as it was.
+- An agent that is blocked after its second `start` reads Working on its card in `agent-cards`: a report has no time, so it cannot be told from one of the first job. Its `problem` stands on the timeline, and on the card until its next event.
+- A feed that grows beyond the limit of a text file is no longer read: the page keeps what it had, and the conductor is told.
+- An event with an earlier time than those that `agent-timeline` already shows moves the later nodes to the right.
+- When a list file is rewritten instead of appended to, `line-<n>` can name another entry, and a broken line before the last one told is not told.
 - A score or weight in `scores` above a lowered `max` still shows, with a note, and is sent.
 - `code-diff` shows a path as git writes it: in quotes and with codes, if it has letters outside ASCII and `core.quotePath` is on.
 - On a surface without a way to send, comments and other drafts wait unsent.

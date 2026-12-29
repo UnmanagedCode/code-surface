@@ -116,6 +116,7 @@ What `update_surface` answers beside a refusal:
 | A file that does not exist yet | The update holds. `no_data` names what shows it, and the file |
 | A file that is gone, or on a System that is not reachable | The update holds, and `problems` names the path. The page keeps what was last read from that file, or shows that it waits |
 | A file that is there but cannot be used: too large, not valid JSON, no access, an unknown project | A refusal |
+| A [list](#list) with lines that cannot be used | The update holds without them, and `problems` names them |
 | A path that nothing on the surface shows | The update holds, and `problems` names it |
 | Something is bound to a path where nothing stands | The update holds, and `no_data` names it |
 | The user sent a value, such as a moved card, that has not been written since | `unwritten` has its place on the page (`ref`), what the page showed (`value`), and the entry in the context that the change belongs to (`path`, empty when that is no one path). The server does not know which field of the entry it is: the agent sets that, for a lane its `id`, or changes the file that fills it |
@@ -230,11 +231,26 @@ Both exist on every surface, empty before the first ask. A surface does not show
 
 ### Source
 
-`{"file": {"path", "project"?, "worktree"?}}`: the file is inside its project, or has an absolute path without one. A worktree needs its project.
+`{"file": {"path", "project"?, "worktree"?, "list"?}}`: the file is inside its project, or has an absolute path without one. A worktree needs its project.
 
 - JSON becomes data, a picture its address for the `src` of an `image`, anything else a text. In the place of a list entry it must be an object.
+- `list: true` makes it a [list](#list), whatever its name. Any other value is refused. With and without it the same file is two sources.
 - One piece has one source. `set` at or in it is refused, and so is `set` around it, unless the same update names the source again. `remove` ends it.
 - A path that gets another file is empty until that file is read. The same file named again keeps what was read.
+
+### List
+
+A file with one JSON object per line, such as a `.jsonl` that several agents append to (`listFrom`, `src/files.js`).
+
+| Line | Result |
+|---|---|
+| A JSON object | An entry |
+| Empty | Skipped |
+| The last one, without a newline, that is no JSON object | Skipped without a word: it is still being written |
+| Any other that is not valid JSON or no object, or an object with an id twice in one list inside it | Left out and told |
+
+- **Ids**: an entry is `line-<n>`, with `n` its line in the file from 1, empty and broken lines included. One with a usable `id` of its own (`ID_RE`, `shared/names.js`) keeps that, unless an earlier entry has it or it has the form `line-<number>`. So no entry replaces another, and ids stay as the file grows.
+- **Told**: `<path>: Left out of <file>: line 17 is not valid JSON; line 20 is no object.` in `problems`, in the answer that names the source, and for lines that come later in the next tool answer, each line once.
 
 ### Template
 
@@ -242,7 +258,7 @@ A library entry that `update_surface` starts a surface from and `propose_save` m
 
 | Field | Holds |
 |---|---|
-| `description` | What it is for |
+| `description` | What it is for. `{dir}` in it stands for the entry's directory when it is read, as in that of a component |
 | `layout` | A [layout](#layout). Its order is the order of the items |
 | `context` | Made-up example data, by name in the [context](#context). It never enters a surface |
 | `components` | Saved ones only: the names of the components of the surface that it needs |

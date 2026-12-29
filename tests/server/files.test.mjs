@@ -313,3 +313,71 @@ describe('a piece that a file fills', () => {
     await r.submit({ comments: drafts }); assert.deepEqual(r.view().needs, ['other/a'], 'the words were from before that path was sent again');
   });
 });
+
+// Rule: with `list: true` a file is a list, one JSON object per line, for any component; a line keeps its id as the file grows, and a line that cannot be used is told once and holds up no other.
+describe('a file that is a list', () => {
+  const ROWS = `export const check = (d) => (Array.isArray(d.rows) ? null : '"rows" must be a list.');\nexport default ({ data }) => <ul>{data.rows.map((e) => <li key={e.id}>{e.n}</li>)}</ul>;`;
+  const file = (r, name = 'feed.jsonl') => path.join(r.dir, name); const list = (r, name) => ({ file: { path: file(r, name), list: true } });
+  const add = (r, words) => fs.appendFileSync(file(r), words); const rows = (r) => shown(r, 'x').data.rows; const ids = (r) => rows(r).map((e) => e.id);
+  const say = (r, change) => r.tool('update_surface', change); const told = (r) => r.app.surfaces.takeProblems('demo').map((p) => `${p.at}: ${p.message}`);
+  /** A surface whose item `x` draws the file with this text. */
+  const open = async (t, words) => {
+    const r = await world(t); r.file('feed.jsonl', words);
+    const v = await say(r, { components: { Rows: ROWS }, layout: { x: { kind: 'rows', bind: { rows: 'feed' } } }, sources: { feed: list(r) } });
+    assert.equal(v.error, undefined); return Object.assign(r, { first: v });
+  };
+
+  test('any component gets its entries, whatever the name of the file; one entry that is appended is shown', async (t) => {
+    const r = await open(t, '{"n":1}\n{"n":2}\n'); assert.deepEqual([r.first.problems, r.first.no_data], [[], []]); assert.deepEqual(rows(r), [{ n: 1, id: 'line-1' }, { n: 2, id: 'line-2' }]);
+    add(r, '{"n":3}\n'); await r.later(400); assert.deepEqual(rows(r).at(-1), { n: 3, id: 'line-3' });
+    for (const name of ['log.json', 'log.txt', 'log.png']) { r.file(name, '{"n":7}\n{"n":8}\n'); assert.equal((await say(r, { sources: { feed: list(r, name) } })).error, undefined, name); assert.deepEqual(rows(r).map((e) => e.n), [7, 8], name); }
+  });
+
+  test('ids stay as the file grows, also after an empty and a broken line, and a comment on one goes out unmarked', async (t) => {
+    const r = await open(t, '{"n":1}\n{"n":2}\n'); const comment = { ref: 'x/line-2', label: 'Two', text: 'why?', ...r.words('x/line-2') };
+    add(r, '\nnonsense\n{"n":5}\n'); await r.later(400); assert.deepEqual(ids(r), ['line-1', 'line-2', 'line-5']);
+    add(r, '{"n":6}\n'); await r.later(400); assert.deepEqual(ids(r), ['line-1', 'line-2', 'line-5', 'line-6']);
+    await r.submit({ comments: [comment] }); assert.deepEqual(r.cc.prompts(), ['On "Two" (x/line-2): why?']);
+  });
+
+  test('an entry keeps a usable id of its own; one that is taken, no id, or in the form of a line gives way to its line, and no entry is lost', async (t) => {
+    const r = await open(t, ['{"id":"a","n":1}', '{"id":"a","n":2}', '{"id":7,"n":3}', '{"id":"a b","n":4}', '{"id":"line-9","n":5}', '{"id":"line-6","n":6}', '{"id":"b","n":7}', ''].join('\n'));
+    assert.deepEqual(rows(r).map((e) => [e.id, e.n]), [['a', 1], ['line-2', 2], ['line-3', 3], ['line-4', 4], ['line-5', 5], ['line-6', 6], ['b', 7]]); assert.deepEqual(r.first.problems, []);
+  });
+
+  test('a last line that is half written is not shown and never told, and shown once it is whole, also without a newline', async (t) => {
+    const r = await open(t, '{"n":1}\n{"n":'); assert.deepEqual([r.first.problems, ids(r)], [[], ['line-1']]);
+    for (const ms of [400, 1100, 1100]) await r.later(ms); assert.deepEqual(told(r), []);
+    add(r, '2}'); await r.later(400); assert.deepEqual([ids(r), told(r)], [['line-1', 'line-2'], []]);
+  });
+
+  test('a line that cannot be used is left out and told once, not again when the file grows or after a restart; the next one is told alone', async (t) => {
+    const r = await open(t, '{"n":1}\n'); add(r, 'nonsense\n{"n":3}\n'); await r.later(400);
+    assert.deepEqual([ids(r), told(r)], [['line-1', 'line-3'], [`feed: Left out of ${file(r)}: line 2 is not valid JSON.`]]);
+    add(r, '{"n":4}\n'); await r.later(400); assert.deepEqual([ids(r).length, told(r)], [3, []]);
+    await r.stop(); await r.boot(); await r.later(400); add(r, '{"n":5}\n'); await r.later(400); assert.deepEqual([ids(r).length, told(r)], [4, []]);
+    add(r, '[6]\n{"n":7,"in":[{"id":"z"},{"id":"z"}]}\n{"n":8}\n'); await r.later(400);
+    assert.deepEqual([ids(r).at(-1), told(r)], ['line-8', [`feed: Left out of ${file(r)}: line 6 is no object; line 7 has the id "z" twice in one list.`]]);
+  });
+
+  test('lines that cannot be used when the source is named are in the problems of that answer, at most ten by number, and the update holds', async (t) => {
+    const r = await open(t, `{"n":1}\n${'nonsense\n'.repeat(12)}`); assert.deepEqual(ids(r), ['line-1']);
+    assert.equal(r.first.problems.length, 1); assert.match(r.first.problems[0], /^feed: Left out of .*feed\.jsonl: line 2 is not valid JSON; .*line 11 is not valid JSON and 2 more\.$/);
+    await r.later(400); assert.deepEqual((await r.quiet()).problems, []);
+  });
+
+  test('without the flag the same file stays a text, also beside the list; with a flag that is not true it is refused', async (t) => {
+    const r = await open(t, '{"n":1}\n'); const plain = { file: { path: file(r) } };
+    assert.deepEqual((await say(r, { layout: { y: { kind: 'text', bind: { text: 'raw' } } }, sources: { raw: plain } })).problems, []);
+    add(r, '{"n":2}\n'); await r.later(400); assert.deepEqual([shown(r, 'y').data.text, ids(r)], ['{"n":1}\n{"n":2}\n', ['line-1', 'line-2']]);
+    assert.match((await say(r, { sources: { feed: plain } })).error, /"rows" must be a list/, 'the flag makes it another source');
+    for (const wrong of ['yes', false]) assert.match((await say(r, { sources: { feed: { file: { path: file(r), list: wrong } } } })).error, /"list" that is not true/);
+  });
+
+  test('on another System is read, and grows', async (t) => {
+    const r = await open(t, ''); const at = path.join(r.dirs.far, 'feed.jsonl'); fs.writeFileSync(at, '{"n":1}\n');
+    assert.deepEqual((await say(r, { sources: { feed: { file: { project: 'far', path: 'feed.jsonl', list: true } } } })).problems, []); assert.deepEqual(ids(r), ['line-1']);
+    await openStream(t, r); await settle(); fs.appendFileSync(at, 'nonsense\n{"n":3}\n'); await r.later(61_000);
+    assert.deepEqual([ids(r), told(r)], [['line-1', 'line-3'], ['feed: Left out of feed.jsonl in far: line 2 is not valid JSON.']]);
+  });
+});

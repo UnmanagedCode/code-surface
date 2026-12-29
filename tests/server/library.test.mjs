@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { choice, rig, sent, settle, text } from '../rig.mjs';
+import { choice, rig, sent, settle, text, until } from '../rig.mjs';
 import { createLibrary } from '../../src/library.js';
 
 const GAUGE = (word = 'at') => `import { Part } from '@surface/kit';
@@ -241,4 +241,23 @@ test('a kind that is not there but comes with the plugin is refused with the imp
   assert.match(await why('form'), /There is no component called "form"\. If you Draw it with a computed kind, import it: import '@surface\/components\/Form';/);
   for (const other of ['nothing', 'Form']) assert.match(await why(other), new RegExp(`There is no component called "${other}"\\.(\\n|$)`), other);
   assert.equal(await why('form', "import '@surface/components/Form';\n"), '');
+});
+
+// Rule: a surface that has a component of its own never gets a later library entry of that name in its place.
+test('an own component called as one that comes with the plugin goes on with its own data, after an update beside it, a change of its file and a restart', async (t) => {
+  const r = await rig(t); const own = `export const check = (d) => (typeof d.events === 'string' ? null : '"events" must be the text of the feed.');\nexport default function AgentCards({ data }) { return <pre>{data.events}</pre>; }`;
+  const feed = (n) => r.file('feed.jsonl', '{"agent":"a","text":"x"}\n'.repeat(n)); const drawn = () => { const { kind, data } = r.view().items.x; return [kind, data.events.split('\n').length - 1]; };
+  assert.deepEqual((await r.put({ x: { kind: 'agent-cards', data: { events: feed(1) } } }, { components: { AgentCards: own } })).problems, []);
+  const same = async (n) => { assert.deepEqual(drawn(), ['agent-cards', n]); assert.equal((await r.tool('read_surface', { components: ['AgentCards'] })).full.components.AgentCards, own); assert.deepEqual((await r.quiet()).problems, []); };
+  await r.put({ y: text('beside') }); await same(1);
+  await r.stop(); await r.boot(); await same(1);
+  feed(2); await until('the file', () => drawn()[1] === 2); await same(2);
+});
+
+// Rule: any entry of the library can name a file in its own directory, a saved one like one that comes with the plugin.
+test('{dir} in a description is the directory of that entry, for a shipped and a saved one, in a search and in full', async (t) => {
+  const r = await rig(t); const both = async (name) => [(await r.tool('search_library', { name })).matches[0], (await r.tool('search_library', {})).matches.find((m) => m.type === 'component' && m.name === name)].map((m) => m.description);
+  for (const words of await both('agent-timeline')) assert.ok(fs.existsSync(/`([^`]*guide\.md)`/.exec(words)[1]), words);
+  await r.put(undefined, { components: { Gauge: GAUGE() } }); await save(r, await offer(r, { description: 'A gauge. Read {dir}/notes.md.' }));
+  for (const words of await both('gauge')) assert.equal(words, `A gauge. Read ${path.join(r.data, 'library/all/components/Gauge/1')}/notes.md.`);
 });

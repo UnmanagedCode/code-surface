@@ -1,0 +1,17 @@
+{
+  "description": "Follow several agents or workers live: a horizontal timeline with a line per agent and a node per event, which the user taps to read it. New events come in by themselves. `events` is a list source on the file that the agents append to (`\"list\": true`); `roster` names the agents; `types` adds types of the job to start, note, finding, problem and done.",
+  "example": {
+    "roster": [ { "id": "docs", "name": "Docs agent", "task": "Check the README", "session": "ab12cd34" }, { "id": "tests", "name": "Test agent" } ],
+    "types": [ { "id": "fix", "name": "Fixed", "color": "warning", "sign": "+" }, { "id": "decision", "name": "Decision", "color": "news", "sign": "?" } ],
+    "events": [
+      { "id": "line-1", "at": "2026-03-02T10:00:00Z", "agent": "docs", "type": "start", "text": "Reading the README beside the code." },
+      { "id": "line-2", "at": "2026-03-02T10:00:04Z", "agent": "tests", "type": "start", "text": "Running the suite once as it is." },
+      { "id": "line-3", "at": "2026-03-02T10:00:21Z", "agent": "tests", "type": "problem", "text": "One test needs a **port** that is taken." },
+      { "id": "line-4", "at": "2026-03-02T10:00:30Z", "agent": "docs", "type": "finding", "text": "The command `start:dev` is not in `package.json`." },
+      { "id": "line-5", "at": "2026-03-02T10:00:42Z", "agent": "tests", "type": "fix", "text": "The test now asks for a free port." },
+      { "id": "line-6", "at": "2026-03-02T10:00:55Z", "agent": "docs", "type": "decision", "text": "Left the old name in the changelog, since it was right then." },
+      { "id": "line-7", "at": "2026-03-02T10:01:10Z", "agent": "tests", "type": "note", "text": "The page tests take the longest." },
+      { "id": "line-8", "at": "2026-03-02T10:01:30Z", "agent": "docs", "type": "done", "text": "One command was wrong, the rest agrees." }
+    ]
+  }
+}

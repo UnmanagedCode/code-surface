@@ -312,6 +312,24 @@ step("a whole item in a worker's file, with fields that its kind does not know, 
   write('Second pitch', { owner: 'you' }); await f.getByText('Second pitch').waitFor();
 });
 
+step('agents that post with the script are followed live, as the guide says; a broken line is told once, and a comment names the line of its event', async () => {
+  const sid = await session('agents-demo', [slow('checked', ['Noted.'])], { does: { checked: QUIET } }); const found = await cc.tool(sid, 'search_library', { name: 'agent-timeline' });
+  const at = /`([^`]*guide\.md)`/.exec((found.structured ?? found).matches[0].description)[1]; const guide = fs.readFileSync(at, 'utf8');
+  const dir = path.join(cc.root, 'feeds'); fs.mkdirSync(dir); const feed = path.join(dir, 'feed.jsonl'); const problems = (v) => (v.structured ?? v).problems;
+  const post = (...args) => execFileSync(process.execPath, [path.join(path.dirname(at), 'post.mjs'), feed, ...args]);
+  post('conductor', 'note', 'Two agents start.');
+  assert.deepEqual(problems(await update(sid, JSON.parse(/```json\n(\{ "layout"[\s\S]*?)```/.exec(guide)[1].replaceAll('<directory>', dir)))), []);
+  const f = await open('agents-demo'); const line = f.getByRole('group', { name: 'Docs agent' }); const card = f.locator('[data-ref="agents/docs"]'); await card.getByText('Waiting', { exact: true }).waitFor();
+  post('docs', 'start', 'Reading the README.'); await line.getByRole('button', { name: /Reading the README/ }).waitFor(); await card.getByText('Now: Reading the README.').waitFor();
+  fs.appendFileSync(feed, 'no JSON\n'); post('docs', 'finding', 'One command was wrong.'); post('docs', 'done', 'The rest agrees.');
+  await line.getByRole('button', { name: /The rest agrees/ }).waitFor(); await card.getByText('Done', { exact: true }).waitFor(); await shot('agents-demo');
+  const wrong = fs.readFileSync(feed, 'utf8').split('\n').indexOf('no JSON') + 1; const own = fs.readFileSync(feed, 'utf8').split('\n').findIndex((l) => l.includes('One command')) + 1;
+  assert.deepEqual([problems(await update(sid, QUIET)), problems(await update(sid, QUIET))], [[`events: Left out of ${feed}: line ${wrong} is not valid JSON.`], []]);
+  await line.getByRole('button', { name: /One command was wrong/ }).click(); const event = f.locator(`[data-ref="timeline/line-${own}"]`); await event.getByRole('button', { name: /^Comment on/ }).click(); await event.getByRole('textbox').fill('is it checked?');
+  const from = mark(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the message to reach the CLI', () => inbox(from).length); await idle(sid);
+  assert.deepEqual(inbox(from), [`On "Docs agent: One command was wrong." (timeline/line-${own}): is it checked?`]);
+});
+
 part = 3;
 step('after a restart of cc, the plan approved before it is not taken for the plan of the next turn', async () => {
   const row = await cc.resumed([['user', 'START'], ['assistant', [{ type: 'tool_use', id: 'tu_plan', name: 'ExitPlanMode', input: { plan: '# An old plan' } }]],

@@ -253,3 +253,11 @@ test('an own component called as one that comes with the plugin goes on with its
   await r.stop(); await r.boot(); await same(1);
   feed(2); await until('the file', () => drawn()[1] === 2); await same(2);
 });
+
+// Rule: any entry of the library can name a file in its own directory, a saved one like one that comes with the plugin.
+test('{dir} in a description is the directory of that entry, for a shipped and a saved one, in a search and in full', async (t) => {
+  const r = await rig(t); const both = async (name) => [(await r.tool('search_library', { name })).matches[0], (await r.tool('search_library', {})).matches.find((m) => m.type === 'component' && m.name === name)].map((m) => m.description);
+  for (const words of await both('agent-timeline')) assert.ok(fs.existsSync(/`([^`]*guide\.md)`/.exec(words)[1]), words);
+  await r.put(undefined, { components: { Gauge: GAUGE() } }); await save(r, await offer(r, { description: 'A gauge. Read {dir}/notes.md.' }));
+  for (const words of await both('gauge')) assert.equal(words, `A gauge. Read ${path.join(r.data, 'library/all/components/Gauge/1')}/notes.md.`);
+});

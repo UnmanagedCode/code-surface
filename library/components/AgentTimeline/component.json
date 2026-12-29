@@ -1,5 +1,5 @@
 {
-  "description": "Follow several agents or workers live: a horizontal timeline with a line per agent and a node per event, which the user taps to read it. New events come in by themselves. `events` is a list source on the file that the agents append to (`\"list\": true`); `roster` names the agents; `types` adds types of the job to start, note, finding, problem and done.",
+  "description": "Follow several agents or workers live: a horizontal timeline with a line per agent and a node per event, which the user taps to read it. New events come in by themselves. `events` is a list source on the file that the agents append to (`\"list\": true`); `roster` names the agents; `types` adds types of the job to start, note, finding, problem and done. Before you use it, read `{dir}/guide.md`: how to set up the files, brief the agents and add one later.",
   "example": {
     "roster": [ { "id": "docs", "name": "Docs agent", "task": "Check the README", "session": "ab12cd34" }, { "id": "tests", "name": "Test agent" } ],
     "types": [ { "id": "fix", "name": "Fixed", "color": "warning", "sign": "+" }, { "id": "decision", "name": "Decision", "color": "news", "sign": "?" } ],

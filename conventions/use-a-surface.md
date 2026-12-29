@@ -26,7 +26,8 @@ When the user asks for a surface, or a message starts with `Automatic message fr
   ```
   ````
 - Mark a plan item `verified` only if you checked it.
-- For data that a worker produces, name its file in `sources` instead of copying it.
+- For data that a worker produces, name its file in `sources` instead of copying it. A file that grows line by line, such as `.jsonl`, is a list with `"list": true` beside its `path`.
+- To let the user follow several agents at work, use `agent-timeline` and `agent-cards`: `search_library({name: "agent-timeline"})` names the guide for the files, the briefs and adding an agent later.
 - Write what the user changed on the surface into the context, with `set`: `unwritten` lists what is left, but no ticks. A tick reaches you once, in the message, and the page does not keep it, so write down at once what must last.
 - Fix every entry in `problems` before you go on.
 - When the job is done, offer what is worth reusing with `code-surface__propose_save`. Set `finished: true` when the user says the job is done.

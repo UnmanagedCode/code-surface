@@ -55,7 +55,7 @@
             },
             "sources": {
               "type": "object",
-              "description": "Context path → `{file: {project, worktree?, path}}`, or only an absolute `path`: the file fills that piece, and so does each change to it. JSON becomes data, a picture the `src` of an `image`, anything else a text. To end it, `remove` the path."
+              "description": "Context path → `{file: {project, worktree?, path}}`, or only an absolute `path`: the file fills that piece, and so does each change to it. JSON becomes data, a picture the `src` of an `image`, anything else a text. With `list: true` beside `path`, the file is a list that can grow, one JSON object per line; an entry without an `id` gets `line-<n>`. To end it, `remove` the path."
             },
             "needs_you": {
               "type": "object",

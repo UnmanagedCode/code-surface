@@ -77,8 +77,10 @@ const without = (context, steps) => (at(context, steps) === undefined ? context 
 /** `{context}` with the content of its source at a path, or `{problem}`. */
 export const fillIn = (context, path, value) => put(context, path.split('/'), value);
 
-const sameFile = (a, b) => ['project', 'worktree', 'path'].every((k) => a[k] === b[k]);
+const sameFile = (a, b) => ['project', 'worktree', 'path', 'list'].every((k) => a[k] === b[k]);
 export const fileLabel = (r) => (r.project ? `${r.path} in ${r.project}${r.worktree ? ` (${r.worktree})` : ''}` : r.path);
+/** A source as it is stored, with this content in the context. `told`: the last line of a list that was left out, so that each such line is told once. */
+export const storedSource = (file, { hash, broken }) => ({ file, hash, ...(broken?.length ? { told: broken.at(-1).line } : {}) });
 /** Who else writes a piece, and with that why a write there is refused; or null. `again`: sources that the same call names, which may be written around. */
 function filledBy(sources, path, again = {}) {
   const over = Object.keys(sources).find((s) => lies(path, s));
@@ -91,20 +93,21 @@ function refProblem(r) {
   if (!isObject(r) || typeof r.path !== 'string' || !r.path) return 'must be an object with a "path"';
   if (r.project === undefined && r.worktree !== undefined) return 'names a worktree but no project';
   if ([r.project, r.worktree].some((x) => x !== undefined && typeof x !== 'string')) return '"project" and "worktree" must be names';
+  if (r.list !== undefined && r.list !== true) return 'has a "list" that is not true: write true, or leave it out';
   if (r.project === undefined && !/^(\/|[A-Za-z]:[\\/])/.test(r.path)) return 'needs a "project", or an absolute path';
   if (r.project !== undefined && /^(\/|[A-Za-z]:|\\)/.test(r.path)) return 'must be a path inside its project';
   return null;
 }
 /** What is wrong with the form of a source, or null. */
 export function sourceProblem(v) {
-  if (!isObject(v) || Object.keys(v).length !== 1 || !Object.hasOwn(v, 'file')) return 'A source is {"file": {"project", "worktree"?, "path"}}.';
+  if (!isObject(v) || Object.keys(v).length !== 1 || !Object.hasOwn(v, 'file')) return 'A source is {"file": {"project", "worktree"?, "path", "list"?}}.';
   const wrong = refProblem(v.file);
   return wrong && `"file" ${wrong}.`;
 }
 
 const SHAPES = { set: 'an object: context path → value.', remove: 'a list of context paths.', list_order: 'an object: path of a list → ids.', sources: 'an object: context path → {"file": …}.' };
 /**
- * Applies what an update says about the context: `{remove, set, sources, list_order}`, in this order. `contentOf(path)` gives `{value, hash}` of a source
+ * Applies what an update says about the context: `{remove, set, sources, list_order}`, in this order. `contentOf(path)` gives `{value, hash, broken?}` of a source
  * that could be read; without that, its piece is empty, or stays as it was when it names the same file.
  * Gives `{context, sources, touched, problems}`; `touched`: `[{path, as}]`, what was written and the name under which its time is kept (`stamp`): the same, but `<list>/` for what a list lost or moved.
  */
@@ -158,7 +161,7 @@ export function change(context, sources, asked, contentOf = () => null) {
     const { holder, problem } = holderOf(context, steps); const isNew = Array.isArray(holder) && !ID_RE.test(steps.at(-1));
     const next = problem ? { problem } : isNew ? { problem: 'An id is letters, digits and . _ : -' } : content ? put(context, steps, content.value) : { context: same ? context : without(context, steps) };
     if (next.problem) { bad(path, next.problem); continue; }
-    ({ context } = next); sources[path] = { file: structuredClone(file), ...(content ? { hash: content.hash } : same && old.hash && at(context, steps) !== undefined ? { hash: old.hash } : {}) }; wrote(path);
+    ({ context } = next); sources[path] = content ? storedSource(structuredClone(file), content) : same && old.hash && at(context, steps) !== undefined ? old : { file: structuredClone(file) }; wrote(path);
   }
 
   for (const { given, path, steps } of targets(Object.keys(asked.list_order ?? {}), true)) {

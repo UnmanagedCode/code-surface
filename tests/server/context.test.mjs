@@ -64,7 +64,7 @@ describe('a refusal names the path, and what there is', () => {
     ['the id of an entry', { remove: ['board/cards/c1/id'] }, 'board/cards/c1/id: An entry of a list keeps its "id".'],
     ['the order of no list', { list_order: { board: ['a'] } }, 'board: This is not a list.'],
     ['an order with unknown or double ids', { list_order: { 'board/cards': ['c9'], 'board/lanes': ['todo', 'todo'] } }, 'board/cards: There is no entry "c9" in it.', 'board/lanes: It names "todo" twice.'],
-    ['a source of the wrong form', { sources: { x: { path: 'a' }, y: { file: { path: 'a' } }, z: { file: { worktree: 'w', path: '/a' } } } }, 'x: A source is {"file": {"project", "worktree"?, "path"}}.', 'y: "file" needs a "project", or an absolute path.', 'z: "file" names a worktree but no project.'],
+    ['a source of the wrong form', { sources: { x: { path: 'a' }, y: { file: { path: 'a' } }, z: { file: { worktree: 'w', path: '/a' } } } }, 'x: A source is {"file": {"project", "worktree"?, "path", "list"?}}.', 'y: "file" needs a "project", or an absolute path.', 'z: "file" names a worktree but no project.'],
     ['two sources in one another', { sources: { a: file('a.json'), 'a/b': file('b.json') } }, 'a/b: "a" and "a/b" lie in one another: send one of them.'],
   ]) test(what, () => assert.deepEqual(refused(asked), says));
   test('at most ten names', () => assert.match(change({ o: Object.fromEntries([...'abcdefghijkl'].map((k) => [k, 1])) }, {}, { set: { 'o/x/y': 1 } }).problems[0].message, /"i", "j", …\.$/));

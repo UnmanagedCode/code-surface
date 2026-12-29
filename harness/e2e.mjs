@@ -313,7 +313,7 @@ step("a whole item in a worker's file, with fields that its kind does not know, 
 });
 
 step('agents that post with the script are followed live, as the guide says; a broken line is told once, and a comment names the line of its event', async () => {
-  const sid = await session('agents-demo', [slow('checked', ['Noted.'])], { does: { checked: QUIET } }); const found = await cc.tool(sid, 'search_library', { name: 'agent-timeline' });
+  const sid = await session('agents-demo', [slow('checked', ['Noted.'])], { bare: true, does: { checked: QUIET } }); const found = await cc.tool(sid, 'search_library', { name: 'agent-timeline' });
   const at = /`([^`]*guide\.md)`/.exec((found.structured ?? found).matches[0].description)[1]; const guide = fs.readFileSync(at, 'utf8');
   const dir = path.join(cc.root, 'feeds'); fs.mkdirSync(dir); const feed = path.join(dir, 'feed.jsonl'); const problems = (v) => (v.structured ?? v).problems;
   const post = (...args) => execFileSync(process.execPath, [path.join(path.dirname(at), 'post.mjs'), feed, ...args]);

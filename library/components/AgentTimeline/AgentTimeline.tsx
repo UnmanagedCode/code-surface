@@ -49,11 +49,11 @@ function arrange(list) {
   const missed = list.length - events.length;
   const done = new Set([...Map.groupBy(events, (e) => e.agent)].filter(([, own]) => isDone(own)).map(([agent]) => agent));
   events.sort((a, b) => a.ms - b.ms); // stable: events of one moment stay as in the file
-  let x = LEFT; let labelled = -Infinity;
+  let x = LEFT; let labelled = -Infinity; let said = '';
   events.forEach((e, i) => {
     if (i) x += Math.min(MOST, Math.max(LEAST, ((e.ms - events[i - 1].ms) / 1000) * PER_SECOND));
-    e.x = x; e.tick = e.timed && x - labelled >= LABEL;
-    if (e.tick) labelled = x;
+    e.x = x; e.tick = e.timed && x - labelled >= LABEL && clock(e) !== said;
+    if (e.tick) { labelled = x; said = clock(e); }
   });
   return { events, done, missed, byAgent: Map.groupBy(events, (e) => e.agent) };
 }

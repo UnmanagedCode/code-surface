@@ -40,6 +40,11 @@ test('events of the same second stand beside each other', async (t) => {
   assert.equal(all.length, 5); for (const [i, [left]] of all.slice(1).entries()) assert.ok(left >= all[i][1], `${left} is left of ${all[i][1]}`);
 });
 
+test('a time stands on the axis once, however many events of that second there are', async (t) => {
+  const { box } = await open(t, [...Array(9).fill(5), ...Array(4).fill(6)].map((s, i) => e(s, 'a', 'note', `n${i}`)));
+  const times = await box.locator('> div > [aria-hidden] > span').allInnerTexts(); assert.equal(times.length, 2, times.join()); assert.match(times[0], /:05/); assert.match(times[1], /:06/);
+});
+
 test('nothing changes its height while the feed is scrolled on a phone', async (t) => {
   const { item, box } = await open(t, MANY, { width: 390 }); const heights = () => item.evaluate((x) => [x.querySelector('section'), ...x.querySelectorAll('[role=group]')].map((el) => el.getBoundingClientRect().height));
   const width = await box.evaluate((b) => b.scrollWidth); await scrollTo(box, 0); const first = await heights(); assert.equal(first.length, 3);

@@ -131,9 +131,11 @@ test('the guide of agent-timeline works as written: its files, its update with a
   const real = (s) => s.replaceAll('<directory>', feeds).replaceAll('<path of post.mjs>', path.join(path.dirname(at), 'post.mjs'));
   const run = (line) => execFileSync('sh', ['-c', real(line)]);
   run(/^ *node "<path of post\.mjs>".* conductor note .*$/m.exec(words)[0]);
-  const { layout, set, sources } = JSON.parse(real(/```json\n(\{ "layout"[\s\S]*?)```/.exec(words)[1]));
-  const v = await r.put(undefined, { layout, set, sources }); assert.deepEqual(v.problems, []); assert.equal(v.no_data.length, 1); assert.match(v.no_data[0], /reports\/docs/);
-  const page = await openPage(t, r, { wait: false }); const line = (name) => page.locator('.item[data-ref=timeline]').getByRole('group', { name }); const card = (id) => page.locator(`[data-ref="agents/${id}"]`);
+  const update = JSON.parse(real(/```json\n(\{ "layout"[\s\S]*?)```/.exec(words)[1]));
+  const v = await r.put(undefined, update); assert.deepEqual(v.problems, []); assert.equal(v.no_data.length, 1); assert.match(v.no_data[0], /reports\/docs/);
+  const page = await openPage(t, r); assert.deepEqual(r.view().order, ['top', 'timeline', 'agents', 'bar']);
+  for (const name of ['Send', 'Finish', 'All surfaces']) await page.getByRole('button', { name, exact: true }).waitFor(); // the user can comment, finish and go back
+  const line = (name) => page.locator('.item[data-ref=timeline]').getByRole('group', { name }); const card = (id) => page.locator(`[data-ref="agents/${id}"]`);
   await line('conductor').getByRole('button', { name: /Two agents start on the docs/ }).waitFor(); await card('docs').getByText('Waiting', { exact: true }).waitFor();
   // What the brief tells an agent.
   const brief = /```markdown\n([\s\S]*?)```/.exec(words)[1]; const command = /^ *node .*$/m.exec(brief)[0];

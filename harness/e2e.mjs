@@ -445,7 +445,7 @@ step('a choice is made, changed, noted and sent with the keyboard alone', async 
   await key('ArrowDown'); assert.ok(await f.getByLabel('Files').isChecked() && !(await f.getByLabel('SQLite').isChecked()), 'an arrow moves the pick'); 
   await key('Tab'); assert.equal(await focused(), 'Your own words on Which store?'); await page.keyboard.type('for now');
   await f.getByLabel('Unit').focus(); await key('Space'); await key('Tab'); await key('Space'); await key('Space'); assert.ok(await f.getByLabel('Unit').isChecked() && !(await f.getByLabel('End to end').isChecked()));
-  const from = mark(); await f.getByLabel('Message to the conductor').focus(); await page.keyboard.press('Control+Enter');
+  const from = mark(); await f.getByLabel('Message to the conductor').focus(); await page.keyboard.press('Enter');
   await until('the answers', () => inbox(from).length); console.log('   seen:', seen.join(' | '), '→', inbox(from)[0]);
   assert.match(inbox(from)[0], /\(q\): Files\. Note: for now[^]*\(m\): Unit\[\[cc:author:plugin-page:code-surface\]\]$/);
   assert.ok(sid);

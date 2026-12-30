@@ -16,10 +16,10 @@ async function openStream(t, r) {
   t.after(() => stop.abort());
 }
 /** The stub cc knows the project `here` on this machine and `far` on another system, whose commands run in a real shell. */
-async function world(t, options = {}) {
+async function world(t, options = {}, open = true) {
   let clock = 1_000_000;
   const far = { calls: 0, down: false };
-  const r = await rig(t, { options: { now: () => clock, pollMs: 1e6, ...options } });
+  const r = await rig(t, { open, options: { now: () => clock, pollMs: 1e6, ...options } });
   const dirs = Object.fromEntries(['here', 'far', 'tree'].map((n) => { const d = path.join(r.dir, n); fs.mkdirSync(d); return [n, d]; }));
   r.cc.hooks.http = async (req) => {
     if (req.url === '/api/projects/here/location') return { body: { system: 'local', path: dirs.here } };
@@ -182,6 +182,21 @@ test('a finished surface does not read its files', async (t) => {
   assert.equal(shown(r).data.text, 'one');
 });
 
+// Rule: an agent checks its surface before the user opens it, so a running session is enough for the files on this machine.
+test('a surface whose page was never opened follows local files while its session runs, and asks no other system', async (t) => {
+  const r = await world(t, {}, false); const isLive = () => r.app.surfaces.isLive('sess1');
+  fs.writeFileSync(path.join(r.dirs.far, 'n.txt'), 'one');
+  const first = await r.put({ a: r.file('a.json', text('one')), late: { file: { path: path.join(r.dir, 'late.json') } }, far: { kind: 'text', data: { text: { file: { project: 'far', path: 'n.txt' } } } } });
+  assert.equal(first.no_data.length, 1); const { calls } = r.far;
+  r.file('a.json', text('two')); r.file('late.json', text('there now')); await r.later(400);
+  const v = await r.tool('read_surface', { context: ['a', 'late'] });
+  assert.match(v.full.context.a, /two/); assert.match(v.full.context.late, /there now/); assert.deepEqual(v.no_data, []);
+  await r.later(61_000); assert.equal(r.far.calls, calls, 'no page, no question'); assert.equal(r.app.surfaces.tracked.has('demo'), false, 'it was never opened');
+  r.cc.set({ status: 'exited' }); await until('the session to end', () => !isLive());
+  r.file('a.json', text('three')); await r.later(400); assert.equal(shown(r).data.text, 'two');
+  r.cc.set({ status: 'idle' }); await until('the session to run again', isLive); await r.later(400); assert.equal(shown(r).data.text, 'three');
+});
+
 test('a restart of the backend: the page gets the files\' content again', async (t) => {
   const r = await world(t);
   await r.put({ a: r.file('a.json', text('one')) });
@@ -321,8 +336,8 @@ describe('a file that is a list', () => {
   const add = (r, words) => fs.appendFileSync(file(r), words); const rows = (r) => shown(r, 'x').data.rows; const ids = (r) => rows(r).map((e) => e.id);
   const say = (r, change) => r.tool('update_surface', change); const told = (r) => r.app.surfaces.takeProblems('demo').map((p) => `${p.at}: ${p.message}`);
   /** A surface whose item `x` draws the file with this text. */
-  const open = async (t, words) => {
-    const r = await world(t); r.file('feed.jsonl', words);
+  const open = async (t, words, opened = true) => {
+    const r = await world(t, {}, opened); r.file('feed.jsonl', words);
     const v = await say(r, { components: { Rows: ROWS }, layout: { x: { kind: 'rows', bind: { rows: 'feed' } } }, sources: { feed: list(r) } });
     assert.equal(v.error, undefined); return Object.assign(r, { first: v });
   };
@@ -358,6 +373,13 @@ describe('a file that is a list', () => {
     await r.stop(); await r.boot(); await r.later(400); add(r, '{"n":5}\n'); await r.later(400); assert.deepEqual([ids(r).length, told(r)], [4, []]);
     add(r, '[6]\n{"n":7,"in":[{"id":"z"},{"id":"z"}]}\n{"n":8}\n'); await r.later(400);
     assert.deepEqual([ids(r).at(-1), told(r)], ['line-8', [`feed: Left out of ${file(r)}: line 6 is no object; line 7 has the id "z" twice in one list.`]]);
+  });
+
+  test('a line that cannot be used is told in the next answer, once, also before the page was ever opened', async (t) => {
+    const r = await open(t, '{"n":1}\n', false); const read = () => r.tool('read_surface', { context: ['feed'] });
+    add(r, 'nonsense\n{"n":3}\n'); await r.later(400); const v = await read();
+    assert.deepEqual([JSON.parse(v.full.context.feed).map((e) => e.id), v.problems], [['line-1', 'line-3'], [`feed: Left out of ${file(r)}: line 2 is not valid JSON.`]]);
+    await r.later(400); assert.deepEqual((await read()).problems, []);
   });
 
   test('lines that cannot be used when the source is named are in the problems of that answer, at most ten by number, and the update holds', async (t) => {

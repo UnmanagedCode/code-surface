@@ -1,6 +1,7 @@
 // Sends what the user entered: checks it against what the surface shows and what cc says now, and refuses what no longer holds.
 import { isJudged, isOutdated, itemOf, keyAt, pickIs, placed, waitsAt } from '../shared/names.js';
 import { written } from './ask.js';
+import { PLUGIN_ID } from './cc.js';
 import { isObject } from './context.js';
 import { titlesOf } from './items.js';
 import { approveText, plainParts, rejectText, said, str, unanswered } from './message.js';
@@ -91,7 +92,8 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
     try {
       if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'bypassPermissions' });
-      await link.request({ t: 'prompt', id: row.id, text: message });
+      // cc marks it as sent from this plugin's page. An answer to its question and a plan decision go without.
+      await link.request({ t: 'prompt', id: row.id, text: message, ...(plan || paired ? {} : { plugin: PLUGIN_ID }) });
     } catch (e) {
       if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'plan' }).catch((x) => console.error('could not restore plan mode:', x.message));
       throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);

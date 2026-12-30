@@ -147,7 +147,7 @@ A link to a surface in an answer has the form `http://cc.internal/#plugin/code-s
 | Frame out | For |
 |---|---|
 | `{t: "subscribe", id}`, `{t: "unsubscribe", id}` | The events of a session |
-| `{t: "prompt", id, text, reqId}` | A message as the user |
+| `{t: "prompt", id, text, plugin?, reqId}` | What the user sends. With `plugin: "code-surface"` cc records it as `plugin-page:code-surface`, and the conductor sees it end in `[[cc:author:plugin-page:code-surface]]`. An answer to an AskUserQuestion and a plan decision go without `plugin`, also with other things beside them. With or without it, the message ends what cc waits on |
 | `{t: "mode", id, mode, reqId}` | Leaving plan mode right before an approval, and going back if that fails |
 
 | Frame in | Used for |

@@ -1,6 +1,8 @@
 // Requests to code-conductor's HTTP API.
 import { refusal } from './refusals.js';
 
+/** This plugin's id: with it, cc records a message as sent by the plugin or from its page. */
+export const PLUGIN_ID = 'code-surface';
 /** How long cc may take to confirm a reminder. */
 export const REMIND_TIMEOUT_MS = 10_000;
 
@@ -56,7 +58,7 @@ export function createCc({ ccUrl, mcpUrl }) {
   async function sendAsPlugin(sessionId, text) {
     let r; let out;
     try {
-      r = await fetch(`${mcpUrl}/tools/send_prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(REMIND_TIMEOUT_MS), body: JSON.stringify({ sessionId, text, plugin: 'code-surface' }) });
+      r = await fetch(`${mcpUrl}/tools/send_prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(REMIND_TIMEOUT_MS), body: JSON.stringify({ sessionId, text, plugin: PLUGIN_ID }) });
       out = await r.json();
     } catch (e) { throw refusal('UNSURE', `code-conductor did not confirm it: ${e.message}`); }
     if (!r.ok || out?.ok === false) throw refusal('REFUSED', `code-conductor refused: ${out?.reason ?? out?.code ?? r.status}`); // a refusal of the tool itself is a 200

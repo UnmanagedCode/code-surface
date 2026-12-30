@@ -2,7 +2,7 @@
 // thing for each press.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { choice, sleep, until } from '../rig.mjs';
+import { choice, settle, sleep, until } from '../rig.mjs';
 import { browser, openPage, rig } from './browser.mjs';
 
 const notes = (third = 'Gamma words.') => ({ kind: 'text', title: 'Notes', data: { text: `Alpha words.\n\nBeta words.\n\n${third}` } });
@@ -259,4 +259,71 @@ test('Send is busy while a send is on its way', async (t) => {
   const { r, page } = await start(t); await page.box.fill('hello'); let release; r.cc.hooks.prompt = () => new Promise((done) => { release = done; }); await page.send();
   const busy = button(page, 'Sending…'); await busy.waitFor(); assert.deepEqual([await busy.isDisabled(), await busy.getAttribute('aria-busy')], [true, 'true']);
   await until('the send', () => release); release('refuse'); await button(page, 'Send').waitFor(); assert.deepEqual([await button(page, 'Send').isEnabled(), await page.box.inputValue()], [true, 'hello']);
+});
+
+describe('Enter in the message box', { concurrency: 4 }, () => {
+  /** What holds once a send would have arrived: the box's words, and what reached the session. */
+  const after = async (r, page) => { await settle(); return [await page.box.inputValue(), r.cc.prompts()]; };
+
+  // Pins: Enter sends what is typed and what is queued as one message, and so does Enter with Control or Command.
+  for (const key of ['Enter', 'Control+Enter', 'Meta+Enter']) test(`${key} sends the words and the drafts`, async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await add(page, 'a comment'); await page.box.fill('typed'); await page.box.press(key);
+    await until('the message', () => r.cc.prompts().length); await until('an empty box', async () => !(await page.box.inputValue()));
+    assert.equal(r.cc.prompts().length, 1); assert.match(r.cc.prompts()[0], /^typed\n\n[^]*: a comment$/);
+  });
+
+  // Pins: a phone's keyboard sends by Enter too.
+  test('sends on a phone', async (t) => {
+    const r = await rig(t); await r.put({ notes: notes() }); const page = await sized(t, r, { width: 390, height: 844 });
+    await page.box.fill('hello'); await page.box.press('Enter'); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.cc.prompts(), ['hello']);
+  });
+
+  // Pins: with nothing queued, Enter sends no request and adds no line.
+  test('with nothing queued does nothing', async (t) => {
+    const { r, page } = await start(t); let requests = 0; page.on('request', (q) => { if (q.url().includes('api/submit')) requests++; });
+    await page.box.press('Enter'); assert.deepEqual([await after(r, page), requests], [['', []], 0]);
+  });
+
+  // Pins: Shift+Enter is a new line.
+  test('with Shift starts a new line', async (t) => {
+    const { r, page } = await start(t); await page.box.pressSequentially('one'); await page.box.press('Shift+Enter'); await page.box.pressSequentially('two');
+    assert.deepEqual(await after(r, page), ['one\ntwo', []]);
+    await page.box.press('Enter'); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.cc.prompts(), ['one\ntwo']);
+  });
+
+  // Pins: a key that is held down sends nothing and adds no line, only a new press does.
+  test('held down is not pressed again', async (t) => {
+    const { r, page } = await start(t); await page.box.focus(); await page.keyboard.down('Enter'); await page.box.fill('hello'); await page.keyboard.down('Enter');
+    assert.deepEqual(await after(r, page), ['hello', []]);
+    await page.keyboard.up('Enter'); await page.keyboard.press('Enter'); await until('the message', () => r.cc.prompts().length); assert.deepEqual(r.cc.prompts(), ['hello']);
+  });
+
+  // Pins: the Enter that confirms a word of an input method sends nothing.
+  test('during a composition is the input method\'s', async (t) => {
+    const { r, page } = await start(t); await page.box.fill('words'); const ime = await page.context().newCDPSession(page);
+    await ime.send('Input.imeSetComposition', { text: 'か', selectionStart: 1, selectionEnd: 1 }); await page.keyboard.press('Enter'); await settle(); assert.deepEqual(r.cc.prompts(), []);
+    await ime.send('Input.insertText', { text: 'か' }); await page.keyboard.press('Enter'); await until('the message', () => r.cc.prompts().length); assert.match(r.cc.prompts()[0], /か/);
+  });
+
+  // Pins: nor does an Enter that the key code alone tells to be an input method's, and it keeps its default.
+  test('with the key code of an input method is left alone', async (t) => {
+    const { r, page } = await start(t); await page.box.fill('words');
+    assert.equal(await page.box.evaluate((e) => e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }))), true);
+    assert.deepEqual(await after(r, page), ['words', []]);
+  });
+
+  // Pins: while a send is on its way Enter sends nothing and adds no line.
+  test('during a send does nothing', async (t) => {
+    const { r, page } = await start(t); await page.box.fill('hello'); let release; r.cc.hooks.prompt = () => new Promise((done) => { release = done; });
+    await page.box.press('Enter'); await until('the send', () => release); await page.box.press('End'); await page.box.pressSequentially(' more'); await page.box.press('Enter');
+    assert.deepEqual(await after(r, page), ['hello more', ['hello']]);
+    release(); await until('what was sent to clear', async () => (await page.box.inputValue()).trim() === 'more'); assert.deepEqual(r.cc.prompts(), ['hello']);
+  });
+
+  // Pins: in the other text fields of a surface Enter is a new line.
+  test('is a new line in the comment box and in the list of what is to send', async (t) => {
+    const { r, page } = await start(t); await aim(page, 'Alpha words.'); await field(page).fill('one'); await field(page).press('End'); await field(page).press('Enter');
+    assert.equal(await field(page).inputValue(), 'one\n'); await add(page, 'one'); await count(page).click(); const edit = page.getByLabel(/^Edit: On/); await edit.press('End'); await edit.press('Enter');
+    assert.equal(await edit.inputValue(), 'one\n'); await settle(); assert.deepEqual(r.cc.prompts(), []);
+  });
 });

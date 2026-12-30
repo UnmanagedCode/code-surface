@@ -55,12 +55,17 @@ export default function MessageBar() {
           <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" /></svg></Button>
         <Textarea rows={1} className="max-h-[30vh] min-h-9 min-w-0 flex-1 resize-none border-0 bg-transparent px-1.5 py-1.5 leading-6 text-ellipsis shadow-none placeholder:overflow-hidden placeholder:text-sm placeholder:text-ellipsis placeholder:whitespace-nowrap focus-visible:ring-0 dark:bg-transparent"
           aria-label="Message to the conductor" placeholder={point ? TAP : 'Message the conductor'} value={text} onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} />
+          onKeyDown={(e) => {
+            // The Enter that confirms a word in an input method is the input method's; Safari tells it by the key code alone.
+            if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            if (!e.repeat) void submit();
+          }} />
         {listed.length > 0 && <Button type="button" variant="outline" className={`${ROUND_PILL} ${others.length ? 'border-transparent bg-secondary text-secondary-foreground dark:bg-secondary' : 'border-dashed border-muted-foreground'}`}
           title={count} aria-expanded={open} onClick={() => setOpen(!open)}>
           {others.length || gone.length}<span className="sr-only md:not-sr-only">{others.length ? ' to send' : ' not sent'}</span></Button>}
         <Button type="button" size="icon" className={`${ROUND} disabled:pointer-events-auto ${busy ? 'disabled:opacity-100' : ''}`} disabled={!entries.length || busy}
-          aria-label={busy ? 'Sending…' : 'Send'} aria-busy={busy} title={busy ? 'Sending…' : 'Send (Ctrl/⌘+Enter)'} onClick={submit}>
+          aria-label={busy ? 'Sending…' : 'Send'} aria-busy={busy} title={busy ? 'Sending…' : 'Send (Enter; Shift+Enter for a new line)'} onClick={submit}>
           <svg aria-hidden viewBox="0 0 24 24" className={`size-5 ${busy ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={busy ? 'M21 12a9 9 0 1 1-6.219-8.56' : 'm5 12 7-7 7 7M12 19V5'} /></svg></Button>
       </div>
     </div>

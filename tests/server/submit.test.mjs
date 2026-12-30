@@ -202,6 +202,55 @@ describe('an answer to a choice', { concurrency: 8 }, () => {
   });
 });
 
+// Rule: cc records what the user sends from a surface as sent from this plugin's page, except an answer to its question and
+// a plan decision.
+describe('who cc records as the author', { concurrency: 8 }, () => {
+  const PAGE = 'plugin-page:code-surface';
+  const echo = (r) => r.cc.events.findLast((e) => e.kind === 'user_echo');
+  const ITEMS = { a: text('x'), f: { kind: 'comment', data: { prompt: 'Name' } }, tbl: TABLE(), q: choice('Which tests?', ['Unit', 'E2E']) };
+  const picked = { answers: [pick(['unit'], 'q', { label: 'Which tests?' })] };
+  const commented = { comments: [{ ref: 'a', label: 'a', text: 'hm' }] };
+
+  for (const [what, body] of Object.entries({
+    'a typed message': { text: 'hello' }, 'a comment': commented, 'a tick': { ticks: [tick('l', 'Lock-in')] },
+    'a field value': { fields: [words('Bob', 'f', 'Name')] }, 'a pick on a choice': picked,
+  })) test(`${what} alone is from the page`, async (t) => {
+    const r = await rig(t, { items: ITEMS });
+    assert.equal((await r.submit(body)).ok, true);
+    assert.equal(echo(r).author, PAGE);
+    if (body.text) assert.equal(echo(r).text, body.text);
+  });
+
+  for (const [what, body] of Object.entries({ 'a typed message': { text: 'hello' }, 'a comment': commented, 'a pick on a choice': picked })) {
+    test(`${what} that leaves a waiting question unanswered is from the page, and ends the question`, async (t) => {
+      const { r } = await waiting(t, [QUESTION], ITEMS);
+      await r.submit(body);
+      assert.equal(echo(r).author, PAGE); assert.ok(echo(r).text.endsWith(ENDED));
+      assert.equal(r.cc.row.awaitingUser, null);
+      await until('the question to be over', () => !r.view().ask.waits);
+    });
+  }
+
+  for (const [what, questions, body] of [
+    ['an answer alone', [QUESTION], (r) => ({ answers: [reply(r, 0, ['1'])] })],
+    ['an answer with text and a comment', [QUESTION], (r) => ({ answers: [reply(r, 0, ['1'])], text: 'Thanks', ...commented })],
+    ['an answer to one of two questions', [QUESTION, TAGS], (r) => ({ answers: [reply(r, 0, ['1'])] })],
+  ]) test(`${what} has no author`, async (t) => {
+    const { r } = await waiting(t, questions, ITEMS);
+    assert.equal((await r.submit(body(r))).ok, true);
+    assert.equal(echo(r).author, undefined); assert.ok(echo(r).questionAnswer);
+    assert.equal(r.view().ask.waits, false);
+  });
+
+  for (const action of ['approve', 'reject']) for (const [how, more] of [['without notes', {}], ['with notes', { text: 'note' }]]) {
+    test(`a plan decision, ${action} ${how}, has no author`, async (t) => {
+      const { r, decide } = await planned(t);
+      assert.equal((await decide(action, more)).ok, true);
+      assert.equal(echo(r).author, undefined);
+    });
+  }
+});
+
 test('a draft that already went out is left out of a later message, whichever tab sends it; a refused one has not gone out', async (t) => {
   const r = await rig(t);
   const c = { ref: 'a', label: 'A', text: 'slow', rev: 'r1' };

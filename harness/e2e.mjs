@@ -41,6 +41,8 @@ after(async () => { clearInterval(acting); await Promise.race([browser.close(), 
 
 const update = (sid, input) => cc.tool(sid, 'update_surface', input);
 const rowOf = async (sid) => (await cc.api('GET', '/api/instances')).find((r) => r.sessionId === sid);
+/** How a message ends that the user sent from a surface, other than an answer or a plan decision. */
+const PAGE = '[[cc:author:plugin-page:code-surface]]';
 // What reached the CLI after `from`: prompt texts and mode changes, in order.
 const inbox = (from = 0) => cc.received().slice(from).flatMap((l) => (promptOf(l) !== null ? [promptOf(l)] : l.request?.subtype === 'set_permission_mode' ? [`mode:${l.request.mode}`] : []));
 const mark = () => cc.received().length;
@@ -155,11 +157,11 @@ step('an answer on the surface is paired by cc with its pending AskUserQuestion;
   const { events } = await cc.api('GET', `/api/instances/${(await rowOf(sid)).id}/events`);
   const ask = events.findLast((e) => e.kind === 'user_question');
   assert.equal(events.find((e) => e.kind === 'user_echo' && e.questionAnswer)?.questionAnswer.toolUseId, ask.toolUseId, 'cc paired the answer');
-  await idle(sid); from = mark();
+  await idle(sid); assert.equal((await rowOf(sid)).awaitingUser, null); from = mark();
   await f.locator('.item[data-ref=q2]').getByText('Files').click();
   await f.getByRole('button', { name: 'Send', exact: true }).click();
   await until('the plain answer', () => inbox(from).length);
-  assert.deepEqual(inbox(from), ['My answer to "And for tests?" (q2): Files']);
+  assert.deepEqual(inbox(from), [`My answer to "And for tests?" (q2): Files${PAGE}`]);
 });
 
 step('an answer on the surface reaches its question after more events than cc returns at once', async () => {
@@ -218,13 +220,15 @@ step('an answer to another question leaves the other choice open, and ends the A
   await Promise.all([button(f).click(), button(other).click({ timeout: 1500 }).catch(() => {})]);
   await until('both tabs to clear', async () => !(await f.getByLabel('Message to the conductor').inputValue()) && !(await other.getByLabel('Message to the conductor').inputValue()));
   await until('the message to reach the CLI', () => inbox(from).length); // cc confirms before that
-  assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit\n\nYour question "Which store?" was not answered and no longer waits: ask again if you still need it.']);
+  assert.deepEqual(inbox(from), ['typed in the second tab\n\nMy answer to "Which tests?" (tests): Unit\n\nYour question "Which store?" was not answered and no longer waits: ask again if you still need it.' + PAGE]);
   await other.close(); await idle(sid);
+  assert.equal((await rowOf(sid)).awaitingUser, null);
+  await f.locator('.item[data-ref=question]').getByText('The conductor no longer waits for this').first().waitFor();
   from = mark();
   await f.locator('.item[data-ref=store]').getByText('Files').click();
   await button(f).click();
   await f.getByText('Full plan text').waitFor();
-  assert.deepEqual(inbox(from), ['My answer to "Which store?" (store): Files']);
+  assert.deepEqual(inbox(from), [`My answer to "Which store?" (store): Files${PAGE}`]);
   from = mark();
   await f.getByRole('button', { name: 'Approve', exact: true }).click();
   await f.getByText('You approved this plan').waitFor();
@@ -240,7 +244,7 @@ step('an AskUserQuestion answered in chat closes on the surface, while a choice 
   await f.getByText('You answered.', { exact: true }).waitFor(); assert.equal(await f.getByRole('button', { name: 'Send answer' }).count(), 0);
   assert.ok(await f.locator('.item[data-ref=question]').getByRole('radio', { name: 'SQLite' }).isChecked());
   let from = mark(); await f.locator('.item[data-ref=q]').getByLabel('Files').click(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the answer', () => inbox(from).length);
-  assert.deepEqual(inbox(from), ['My answer to "Which store?" (q): Files']); await f.getByText('You answered: Files').waitFor(); await sleep(150); await idle(sid);
+  assert.deepEqual(inbox(from), [`My answer to "Which store?" (q): Files${PAGE}`]); await f.getByText('You answered: Files').waitFor(); await sleep(150); await idle(sid);
   await update(sid, sent({ question: null }));
   from = mark(); await f.say('ASK'); await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER))); assert.match(inbox(from).at(-1), /ended on a question/);
 });
@@ -327,7 +331,7 @@ step('agents that post with the script are followed live, as the guide says; a b
   assert.deepEqual([problems(await update(sid, QUIET)), problems(await update(sid, QUIET))], [[`events: Left out of ${feed}: line ${wrong} is not valid JSON.`], []]);
   await line.getByRole('button', { name: /One command was wrong/ }).click(); const event = f.locator(`[data-ref="timeline/line-${own}"]`); await event.getByRole('button', { name: /^Comment on/ }).click(); await event.getByRole('textbox').fill('is it checked?');
   const from = mark(); await f.getByRole('button', { name: 'Send', exact: true }).click(); await until('the message to reach the CLI', () => inbox(from).length); await idle(sid);
-  assert.deepEqual(inbox(from), [`On "Docs agent: One command was wrong." (timeline/line-${own}): is it checked?`]);
+  assert.deepEqual(inbox(from), [`On "Docs agent: One command was wrong." (timeline/line-${own}): is it checked?${PAGE}`]);
 });
 
 part = 3;
@@ -341,7 +345,7 @@ step('after a restart of cc, the plan approved before it is not taken for the pl
   const from = mark();
   await f.say('WRITE'); await until('the turn', () => inbox(from).length); await idle(sid);
   await sleep(1500);
-  assert.deepEqual(inbox(from), ['WRITE']);
+  assert.deepEqual(inbox(from), [`WRITE${PAGE}`]);
   await f.say('QUIET');
   await until('the reminder', () => inbox(from).some((x) => x.startsWith(MARKER)));
   assert.match(inbox(from).at(-1), /ended without updating/);
@@ -443,7 +447,7 @@ step('a choice is made, changed, noted and sent with the keyboard alone', async 
   await f.getByLabel('Unit').focus(); await key('Space'); await key('Tab'); await key('Space'); await key('Space'); assert.ok(await f.getByLabel('Unit').isChecked() && !(await f.getByLabel('End to end').isChecked()));
   const from = mark(); await f.getByLabel('Message to the conductor').focus(); await page.keyboard.press('Control+Enter');
   await until('the answers', () => inbox(from).length); console.log('   seen:', seen.join(' | '), '→', inbox(from)[0]);
-  assert.match(inbox(from)[0], /\(q\): Files\. Note: for now[^]*\(m\): Unit$/);
+  assert.match(inbox(from)[0], /\(q\): Files\. Note: for now[^]*\(m\): Unit\[\[cc:author:plugin-page:code-surface\]\]$/);
   assert.ok(sid);
 });
 
@@ -479,7 +483,7 @@ step('a plan with a mistake is told when the page opens, and presented again it 
 step('a silent turn gets one reminder, then the notice, which opens the session dialog; phone width', async () => {
   await session('quiet-demo', [slow('HELLO', ['Hi.']), turn('START', ['All done.']), turn(MARKER, ['Hm.']), slow('from the dialog', ['Hi.'])], { does: { HELLO: QUIET, 'from the dialog': sent({ c: compare, q: store }) } });
   const f = await open('quiet-demo', { width: 390, height: 844 });
-  await f.say('HELLO'); await until('the first turn', () => inbox().includes('HELLO')); await sleep(300); await until('it to end', async () => (await cc.api('GET', '/api/instances')).every((x) => x.status !== 'turn'));
+  await f.say('HELLO'); await until('the first turn', () => inbox().includes(`HELLO${PAGE}`)); await sleep(300); await until('it to end', async () => (await cc.api('GET', '/api/instances')).every((x) => x.status !== 'turn'));
   const from = mark();
   await f.say('START');
   await f.getByText('The last turn ended without an update here.').waitFor();
@@ -647,7 +651,7 @@ step('a surface of two buttons only: a press reaches the conductor once and alon
     assert.deepEqual(await f.evaluate(() => { const b = document.querySelector('main .grid').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; }), await f.evaluate(() => [0, 0, innerWidth, innerHeight]), 'it has the whole frame');
     const from = mark(); await f.getByRole('button', { name: 'Yes', exact: true }).click();
     await f.getByText('It is on its way.').waitFor(); assert.equal(await f.getByRole('button', { name: 'Yes', exact: true }).count(), 0);
-    await sleep(500); assert.deepEqual(inbox(from), [`"${question}" (v): Yes`]);
+    await sleep(500); assert.deepEqual(inbox(from), [`"${question}" (v): Yes${PAGE}`]);
   }
 });
 
@@ -660,7 +664,7 @@ step('two quick presses into a running turn both arrive, in order and once', asy
     await f.getByRole('button', { name: 'Yes', exact: true }).click(); await f.getByRole('button', { name: 'No', exact: true }).click();
     assert.equal((await rowOf(sid)).status, 'turn', 'the turn still runs');
     // cc puts words of its own before a message that arrives during a turn.
-    const arrived = () => inbox(from).flatMap((x) => (/"Go on\?" \(v\): \w+$/.exec(x) ?? [])); await until('both', () => arrived().length > 1); await sleep(800);
+    const arrived = () => inbox(from).flatMap((x) => (x.endsWith(PAGE) ? /"Go on\?" \(v\): \w+$/.exec(x.slice(0, -PAGE.length)) ?? [] : [])); await until('both', () => arrived().length > 1); await sleep(800);
     assert.deepEqual(arrived(), ['"Go on?" (v): Yes', '"Go on?" (v): No']);
   }
 });
@@ -748,5 +752,5 @@ step('a card moved on a board and a filled form field arrive in one message; a p
   await until('the message to reach the CLI', () => inbox(from).length); // cc confirms before that
   await until('nothing to be left to send', async () => (await send.isDisabled()) && !(await f.getByRole('button', { name: /to send|not sent/ }).count()) && !(await f.getByText('Not sent yet').count()));
   await idle(sid);
-  assert.deepEqual(inbox(from), ['"Fix the login" (board/login): Done\n"Owner" (form/owner): Ann']);
+  assert.deepEqual(inbox(from), [`"Fix the login" (board/login): Done\n"Owner" (form/owner): Ann${PAGE}`]);
 });

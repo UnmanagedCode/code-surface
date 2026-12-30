@@ -26,11 +26,11 @@ test('a silent turn gets one reminder, marked as not from the user; a second sil
   r.cc.echo('go'); await r.cc.turn('Done.'); await reminded(r, 2);
 });
 
-test("a reminder goes out as the plugin's own message, and what the user sends as the user's", async (t) => {
+test("a reminder is recorded as the plugin's own, and what the user sends as sent from its page", async (t) => {
   const r = await started(t);
   await r.cc.turn('Done.'); await reminded(r); await r.cc.turn(r.quiet);
   assert.equal((await r.submit({ text: 'go on' })).status, 200);
-  assert.deepEqual(r.cc.frames.filter((f) => f.t === 'prompt').map((f) => f.plugin), ['code-surface', undefined]);
+  assert.deepEqual(r.cc.events.filter((e) => e.kind === 'user_echo').slice(-2).map((e) => e.author), ['plugin:code-surface', 'plugin-page:code-surface']);
 });
 
 /** Answers the reminders in the place of cc, and counts them. */

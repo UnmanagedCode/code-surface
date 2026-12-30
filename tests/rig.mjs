@@ -52,7 +52,8 @@ export async function startCc() {
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
-  /** A message to the session: as cc does, it clears what the session was waiting for, unless cc or a plugin's backend wrote it. */
+  /** A message to the session: as cc does, it clears what the session was waiting for, unless cc or a plugin's backend wrote it.
+   *  One from a plugin's page does clear it. */
   cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', ...(extra.author?.startsWith('plugin:') || /^(\[\[cc:|✅ CodeConductor has restarted)/.test(text) ? {} : { awaitingUser: null, awaitingUserSource: null }) }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };
   // As cc's correlator: the first message that opens like an answer to the latest question is stamped with it.
   const pairing = (text) => {
@@ -121,7 +122,7 @@ export async function startCc() {
         const how = await cc.hooks.prompt?.(f);
         if (how === 'refuse') return ack(false, 'not now');
         if (how === 'vanish') return s.terminate();
-        cc.echo(f.text);
+        cc.echo(f.text, f.plugin ? { author: `plugin-page:${f.plugin}` } : {});
         if (how === 'arrive-unconfirmed') return s.terminate();
         ack(true);
       }

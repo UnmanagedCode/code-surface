@@ -8,7 +8,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 
 | You do | Effect | Needs an item of kind |
 |---|---|---|
-| Type in the message box, then **Send**, the round arrow (Ctrl/⌘+Enter) | Goes to the conductor as your own message, together with everything below, as one message. While it is on its way the arrow is a turning circle and takes no press | `message-bar` |
+| Type in the message box, then **Send**, the round arrow (Ctrl/⌘+Enter) | Goes to the conductor together with everything below, as one message. The conductor sees that these are your words, sent from the surface. While it is on its way the arrow is a turning circle and takes no press | `message-bar` |
 | Pick an option, tick a row, fill a field, comment on a part | A draft in this browser, shared by its tabs. It survives updates, reloads and refused sends. Nothing is sent yet | the question, table or field; a comment button is on every card |
 | Change a value that is shown, such as a slider | A draft too; put back before the send, it is none. Once sent, the new value stays on the page until the conductor writes that entry again or the value itself changes in the data. What it changes beside it leaves it standing | one that takes values, such as `form` |
 | **Point**, the target icon, then tap anything | A comment on that element, written in a box above the message bar. Press **Point** again or Escape to stop pointing. While that box is open it is the only one for the comment; once added, a comment on a part, card, row or line of code shows there too. A solid outline shows what the tap names, a dashed one the part that the comment goes to: under the mouse before you tap; on a phone once you have tapped, while the comment box is open. If the conductor updates the item meanwhile, the solid one goes. It names what reads as one thing: a paragraph, a list item, a line, a table cell, a button (also one that is switched off), a picture, a shape in a drawing, an icon that stands alone. An option of a question, a card on a board, a field of a form and a line of code are each one thing with all in them | `message-bar` |
@@ -23,6 +23,7 @@ A surface is empty until the conductor puts something on it, and shows only that
 | **Refresh** under an item with a file from another System | Reads its files now | any with a card |
 | **Finish** / **Reopen** | Finishing stops the reminders and leaves the page to read, with nothing to enter or send. Closing the tab does not. Nothing that you had not sent shows then: a value is as you sent it last, or as the conductor gave it. All of it is there again after **Reopen** | `top-strip`; the list of surfaces has **Reopen** too |
 
+- Slash commands such as `/compact` work only in cc's chat: from a surface they reach the conductor as plain text.
 - On a phone a long title of the strip takes two lines, and each count has its number over its word. The pill beside **Send** is its number alone.
 - A table that is wider than its card has a shade at its right edge while there is more to the right.
 - Escape closes one thing for each press, the first of these that is open: a diagram under **Enlarge**, the session, pointing, the comment box (while the focus is in it or nowhere), an item's own dialog, which closes only once no comment box is open.

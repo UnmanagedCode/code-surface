@@ -1,4 +1,4 @@
-// The app's one WebSocket to code-conductor: acked frames as the user, and session events in.
+// The app's one WebSocket to code-conductor: acked frames that carry what the user does on a page, and session events in.
 // Reconnects with capped backoff; nothing is resent.
 import { EventEmitter } from 'node:events';
 import { refusal } from './refusals.js';

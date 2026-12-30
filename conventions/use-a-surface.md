@@ -1,8 +1,10 @@
 # Surfaces (only when asked)
 
-When the user asks for a surface, or a message starts with `Automatic message from Code Surface`, invoke the `cc-conductor-code-surface:use-a-surface` skill first.
+When the user asks for a surface, or a message starts with `Automatic message from Code Surface` or ends with `[[cc:author:plugin-page:code-surface]]`, invoke the `cc-conductor-code-surface:use-a-surface` skill first, unless it is loaded.
 
-<!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "Automatic message from Code Surface". -->
+A message with that ending holds the user's own words, sent from the surface: give them the same weight as words typed in chat, and put your reply on the surface.
+
+<!-- cc:skill Use when the user asks to do a job on a surface ("use a surface for this"), names a surface to continue, or a message starts with "Automatic message from Code Surface" or ends with "[[cc:author:plugin-page:code-surface]]". -->
 
 - The user looks at the surface, not the chat: whatever they need to see goes on it.
 - Send the layout once. After that, `set` only the pieces that changed: one card, one step, one value.

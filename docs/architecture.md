@@ -206,7 +206,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 | the conductor neither called `update_surface` nor submitted a plan with a block since the turn before ended | update, or say `no_change` |
 | a part failed in the browser, or a plan's block was refused; also at once when the session is idle | correct it, with the reason. Once per version or plan, and in the next tool answer |
 
-- It goes out as the plugin's own message, not the user's, through cc's tool `send_prompt` ([request](protocol.md#http)). What the user sends from the page is the user's own and goes over cc's WebSocket. A cc whose `send_prompt` does not take `plugin` refuses it.
+- It goes out as the plugin's own message, not the user's, through cc's tool `send_prompt` ([request](protocol.md#http)). What the user sends from the page goes over cc's WebSocket, and [is marked as sent from there](protocol.md#websocket-ws), except an answer to an AskUserQuestion and a plan decision. A cc whose `send_prompt` does not take `plugin` refuses it.
 - cc goes on waiting on an ask after a reminder. So the server remembers which one it reminded about (`remindedAsk` in `state.json`), and applies only the other two rows to it from then on.
 - Nothing is sent while cc waits on an ask that the surface shows: the next step is the user's.
 - A refusal (HTTP 4xx, or 200 with `ok: false`) puts a notice on the surface. So does no answer within `REMIND_TIMEOUT_MS`; the message may have arrived then, and it is not sent again.

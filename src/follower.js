@@ -72,6 +72,7 @@ export function createFollower({ store, files, updates, surfaces, pages, pollMs 
   }
   /** `check`, when nobody waits for it. */
   const look = (s) => background(`files of ${s}`, () => check(s));
-  const tick = () => background('files of the surfaces', () => Promise.all(store.list().filter((s) => pages.isOpen(s) || surfaces.tracked.has(s)).map(look)));
+  /** A running session is enough: its agent reads the surface before anyone has opened it. */
+  const tick = () => background('files of the surfaces', () => Promise.all(store.list().filter((s) => pages.isOpen(s) || surfaces.tracked.has(s) || surfaces.isLive(store.meta(s).session)).map(look)));
   return { check, look, tick, start() { timer = setInterval(tick, pollMs); }, stop() { clearInterval(timer); } };
 }

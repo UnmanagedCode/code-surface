@@ -27,7 +27,7 @@
 - Every agent in `roster` needs a source `reports/<id>` of its own: without it, its report never shows.
 - `no_data` names each report that is not written yet. That is no fault.
 - For types of your job, add `"types": "types"` to the `bind` of the timeline and set `types` to a list of `{id, name, color, sign}`: `color` is `primary`, `news`, `warning`, `success`, `danger` or `muted`, `sign` one character.
-- Once a worker runs, set `roster/docs/session` to its session id: its card then has a button that opens the session.
+- Once a worker runs, set `roster/docs/session` to its session id: its card then has a button that opens the session, and shows code-conductor's own state of it in place of Working and Waiting.
 - A component of your own can bind the same list. Let its `check` judge only that `events` is a list, skip an entry without `agent` or `text` when you draw, and if it exports `fields`, list every key you bind there, with `events: 'any'`. Otherwise one faulty line stops the feed for every item bound to it, the ready-made ones too.
 
 ## 3. The brief

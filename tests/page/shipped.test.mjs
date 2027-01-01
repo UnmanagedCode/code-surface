@@ -44,6 +44,8 @@ async function idle(page) {
   const beside = (control) => root.evaluate((e, c) => { const n = [...e.querySelectorAll('*')].indexOf(c); const copy = e.cloneNode(true); copy.querySelectorAll('*')[n]?.remove(); return copy.innerHTML; }, control);
   const sessions = () => page.getByRole('dialog', { name: 'Session' }).count();
   for (const control of await item.locator(':is(input, select, textarea, button, summary):visible:enabled').elementHandles()) {
+    // A session that an earlier control opened lies over part of the item.
+    if (await sessions()) await page.getByRole('dialog', { name: 'Session' }).getByRole('button', { name: 'Close' }).click();
     const before = await beside(control); const open = await sessions(); const uses = [() => control.click(), ...['ArrowRight', 'ArrowDown', '1', 'Enter'].map((key) => () => page.keyboard.press(key))]; let does = false;
     for (const use of uses) { await use(); does = await beside(control) !== before || await sessions() !== open; if (does) break; }
     if (!does) out.push(await control.evaluate((e) => e.outerHTML));

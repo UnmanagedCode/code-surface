@@ -7,5 +7,5 @@ const TONES: Record<SessionStatus, string> = { working: 'text-primary', worker: 
 export function SessionState({ session }: { session?: string }) {
   const { state, words, lasts } = useSession(session);
   return <span className="session-state"><span data-state={state} className={cn('inline-block whitespace-nowrap rounded-full border border-current px-2 align-middle text-xs font-semibold', TONES[state])}>{words}</span>
-    {lasts && <span className="ml-1 align-middle text-xs whitespace-nowrap text-muted-foreground">{lasts}</span>}</span>;
+    {lasts && <>{' '}<span className="align-middle text-xs whitespace-nowrap text-muted-foreground">{lasts}</span></>}</span>;
 }

@@ -261,3 +261,12 @@ test('{dir} in a description is the directory of that entry, for a shipped and a
   await r.put(undefined, { components: { Gauge: GAUGE() } }); await save(r, await offer(r, { description: 'A gauge. Read {dir}/notes.md.' }));
   for (const words of await both('gauge')) assert.equal(words, `A gauge. Read ${path.join(r.data, 'library/all/components/Gauge/1')}/notes.md.`);
 });
+
+// Rule: an agent finds the live state of a session by what it is for, as a component or as what its own component can use.
+test('search_library finds the live state of sessions by its purpose, and the kit names the hook and the label', async (t) => {
+  const r = await rig(t);
+  const names = async (query) => (await r.tool('search_library', { query })).matches.map((m) => m.name);
+  assert.equal((await names('is the worker still working'))[0], 'session-status');
+  const kit = (await r.tool('search_library', { name: 'useSession' })).matches[0];
+  assert.deepEqual([kit.name, kit.source.includes('SessionState')], ['kit', true]);
+});

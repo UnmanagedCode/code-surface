@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { block, choice, plan, sent, settle, text, until } from '../rig.mjs';
-import { openPage, rig } from './browser.mjs';
+import { openPage, rig, sentLine } from './browser.mjs';
 
 const inside = (page) => page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth && document.documentElement.scrollWidth <= innerWidth);
 /** Lines that hold fewer than `least` letters though their cell has a longer word. */
@@ -100,7 +100,7 @@ for (const [how, act, says] of [['approved', 'Approve', 'You approved this plan.
   const page = await openPage(t, r);
   await page.locator('.item[data-ref=q]').getByText('Files').click();
   await page.getByRole('button', { name: act ? new RegExp(`^${act}`) : 'Send', exact: !act }).click();
-  await page.getByText('Waiting for the next update').waitFor();
+  await sentLine(page).waitFor();
   r.cc.end(); await r.cc.turn(r.quiet, () => r.cc.ask([{ question: 'In chat?', options: [{ label: 'Yes' }, { label: 'No' }] }])); r.cc.echo('Answer to "In chat?": "Yes"'); await r.submit({ text: 'bye' }); await settle();
   await page.getByRole('button', { name: 'Finish' }).click();
   await page.getByText('This surface is finished').waitFor();

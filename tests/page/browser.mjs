@@ -10,6 +10,9 @@ let launched = null;
 export const browser = () => (launched ??= chromium.launch());
 after(async () => { if (launched) await (await launched).close(); });
 
+/** The line that says what became of a send that is on its way. */
+export const sentLine = (scope) => scope.getByText(/^Sent /);
+
 export async function openPage(t, r, { width = 1100, height = 800, context, wait = true, init } = {}) {
   const ctx = context ?? await (await browser()).newContext({ viewport: { width, height } });
   const page = await ctx.newPage();

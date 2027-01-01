@@ -7,6 +7,7 @@ import { LINK } from '@/lib/link';
 import { clock } from '@/lib/time';
 import { dismiss, openSession, retry, useRefusals, type Standing } from '@/state/actions';
 import { getState, setState, useSurface } from '@/state/page';
+import { useSession } from '@/state/sessions';
 
 const Dismiss = ({ onClick }: { onClick: () => void }) => <button type="button" className={LINK} onClick={onClick}>Dismiss</button>;
 const Note = ({ children, status }: { children: ReactNode; status?: boolean }) => <p className="rounded-lg bg-muted px-3 py-2 text-left text-sm" role={status ? 'status' : undefined}>{children}</p>;
@@ -31,6 +32,15 @@ function Refusal({ r }: { r: Standing }) {
 }
 const Notice = ({ message, children }: { message: string; children?: ReactNode }) => <Note status>{message} <Session />{children}</Note>;
 
+/** Of a conductor that has stopped while the send is still unanswered: "Idle" would not say that nothing more comes by itself. */
+const STOPPED: Partial<Record<string, string>> = { idle: 'Stopped without updating this surface', gone: 'The conductor is not running', crashed: 'The conductor has crashed' };
+/** A send that the conductor has not answered, with what it does now. */
+function Sent({ at }: { at: number }) {
+  const { state, words, lasts } = useSession();
+  // A screen reader would speak every minute that passes.
+  return <p className="text-sm text-muted-foreground" role="status">Sent {clock(at)}. {STOPPED[state] ?? words}{lasts && <span aria-live="off">, {lasts}</span>}</p>;
+}
+
 /** One that is docked is always in view, so it speaks for all: the others on the surface then show nothing. One in the layer comes first, since it covers those in a bar. */
 export function SendStatus() {
   const previewed = !!useContext(OnScreen)?.name.startsWith('proposal:'); // the example of an offer shows nothing to the user
@@ -49,7 +59,7 @@ export function SendStatus() {
     {problem && <Note>{problem}</Note>}
     {notice && <Notice message={notice.message} />}
     {refusals.map((r) => <Refusal key={r.id} r={r} />)}
-    {sent && <p className="text-sm text-muted-foreground" role="status">Sent {clock(sent.at)}. Waiting for the next update.</p>}
+    {sent && <Sent at={sent.at} />}
   </div>;
 }
 

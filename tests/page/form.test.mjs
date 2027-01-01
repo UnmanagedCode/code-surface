@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { sent, until } from '../rig.mjs';
-import { browser, openPage, rig } from './browser.mjs';
+import { browser, openPage, rig, sentLine } from './browser.mjs';
 
 const FIELDS = [
   { id: 'budget', label: 'Budget', type: 'slider', min: 0, max: 10, unit: 'k€', value: 4 }, { id: 'seats', label: 'Seats', type: 'number', min: 1, value: 25 }, { id: 'start', label: 'Start', type: 'date' },
@@ -26,7 +26,7 @@ test('every type can be changed by keyboard alone; one message holds all of it, 
   await on('Owner'); await keys.press('End'); await keys.type(' Lee');
   assert.deepEqual(await values(page), CHANGED);
   await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], MESSAGE);
-  await page.getByText('Waiting for the next update').waitFor(); assert.equal(await page.getByText('Not sent yet').count(), 0);
+  await sentLine(page).waitFor(); assert.equal(await page.getByText('Not sent yet').count(), 0);
   assert.deepEqual(await values(page), CHANGED);
   await page.reload(); await at(page, 'Budget').waitFor(); assert.deepEqual(await values(page), CHANGED);
   const other = await openPage(t, r, { context: page.context() }); await at(other, 'Budget').waitFor(); assert.deepEqual(await values(other), CHANGED);
@@ -79,7 +79,7 @@ describe('a value that is put back while its send is on its way is the last word
   });
   test('put back and picked again, it is what was sent, and nothing is queued', async (t) => {
     const { r, page } = await begin(t); const h = hold(r); await page.send(); await h.sending();
-    await at(page, 'Store').selectOption('SQLite'); await at(page, 'Store').selectOption('Files'); h.reply(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0); await shows(page, 'Files');
+    await at(page, 'Store').selectOption('SQLite'); await at(page, 'Store').selectOption('Files'); h.reply(); await arrived(r); await sentLine(page).waitFor(); await queued(page, 0); await shows(page, 'Files');
   });
   test('a refused send leaves it as it was before', async (t) => {
     const { r, page } = await begin(t); const h = hold(r); await page.send(); await h.sending();
@@ -94,7 +94,7 @@ test('a tab that still draws an older state leaves what another tab sent, and sh
   await at(behind, 'Owner').waitFor(); await behind.evaluate(() => { window.held = true; });
   await r.put({ x: form({ seats: { value: 7 } }) }); await until('the update', async () => await at(page, 'Seats').inputValue() === '7');
   const shows = (p, v) => until(`"${v}"`, async () => await at(p, 'Owner').inputValue() === v);
-  await at(page, 'Owner').fill('Ada'); await shows(behind, 'Ada'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor();
+  await at(page, 'Owner').fill('Ada'); await shows(behind, 'Ada'); await page.send(); await arrived(r); await sentLine(page).waitFor();
   await shows(behind, 'Kim'); assert.equal(await at(behind, 'Seats').inputValue(), '25', 'it is behind');
   await behind.evaluate(() => { window.held = false; }); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await behind.getByText('beside').waitFor();
   await shows(behind, 'Ada'); await shows(page, 'Ada');
@@ -104,7 +104,7 @@ test('a read without a start, before or after one that has it, does not change w
   const Lane = `import { useAddress, useValues } from '@surface/kit';
 export default function Lane({ data }) { const at = useAddress(); const { valueOf, enter } = useValues(); return <div><i>{valueOf(at)}</i><b>{valueOf(at, data.lane)}</b><i>{valueOf(at)}</i><button onClick={() => enter(at, 'Login', 'Busy', data.lane)}>Move</button></div>; }`;
   const r = await rig(t); await r.put({ x: { kind: 'lane', data: { lane: 'To do' } } }, { components: { Lane } }); const page = await openPage(t, r); const lane = page.locator('main b'); const is = (v) => until(v, async () => await lane.innerText() === v);
-  await is('To do'); await page.getByRole('button', { name: 'Move' }).click(); await is('Busy'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0);
+  await is('To do'); await page.getByRole('button', { name: 'Move' }).click(); await is('Busy'); await page.send(); await arrived(r); await sentLine(page).waitFor(); await queued(page, 0);
   assert.equal(await lane.innerText(), 'Busy'); await page.reload(); await lane.waitFor(); assert.equal(await lane.innerText(), 'Busy');
 });
 
@@ -116,7 +116,7 @@ test('of a value only spaces are nothing: they are not shown as one, and in plac
 });
 
 describe('what was sent ends', { concurrency: 4 }, () => {
-  const change = async (t, items) => { const r = await rig(t); await r.put(typeof items === 'function' ? items(r) : items); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); return { r, page, shows: (v) => until(`"${v}"`, async () => await at(page, 'Owner').inputValue() === v) }; };
+  const change = async (t, items) => { const r = await rig(t); await r.put(typeof items === 'function' ? items(r) : items); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada'); await page.send(); await arrived(r); await sentLine(page).waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); return { r, page, shows: (v) => until(`"${v}"`, async () => await at(page, 'Owner').inputValue() === v) }; };
   test('with an update that has another value', async (t) => { const { r, shows } = await change(t, { x: form() }); await r.put({ x: form({ owner: { value: 'Ada L.' } }) }); await shows('Ada L.'); });
   test('with the same item sent again: the conductor did not take it over', async (t) => { const { r, shows } = await change(t, { x: form() }); await r.put({ x: form() }); await shows('Kim'); });
   test('not with an update of another item', async (t) => { const { r, page } = await change(t, { x: form() }); await r.put({ y: { kind: 'text', data: { text: 'beside' } } }); await page.getByText('beside').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada'); });
@@ -131,7 +131,7 @@ describe('what was sent ends', { concurrency: 4 }, () => {
   test('not when the preset had changed before it was sent', async (t) => {
     const r = await rig(t); await r.put({ x: r.file('form.json', form()) }); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada');
     r.file('form.json', form({ owner: { value: 'Bo' }, seats: { value: 7 } })); await until('the change', async () => await at(page, 'Seats').inputValue() === '7');
-    await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
+    await page.send(); await arrived(r); await sentLine(page).waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada');
   });
   test('with a changed file; not when the plugin starts again', async (t) => {
     const { r, page, shows } = await change(t, (x) => ({ x: x.file('form.json', form()) }));
@@ -143,7 +143,7 @@ describe('what was sent ends', { concurrency: 4 }, () => {
 test('what is typed on during a send stays whole in its field', async (t) => {
   const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); await at(page, 'Owner').fill('Ada');
   const h = hold(r); await page.send(); await h.sending(); await at(page, 'Owner').press('End'); await page.keyboard.type(' Lovelace'); h.reply(); await arrived(r);
-  await page.getByText('Waiting for the next update').waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada Lovelace');
+  await sentLine(page).waitFor(); assert.equal(await at(page, 'Owner').inputValue(), 'Ada Lovelace');
   await page.send(); await arrived(r, 2); assert.equal(r.cc.prompts()[1], '"Owner" (x/owner): Ada Lovelace');
 });
 
@@ -196,7 +196,7 @@ test('a long unit leaves the control its width and stays in the card', async (t)
 
 test('a finished surface shows what was sent or what the data says, and no unsent value; that is there again after Reopen', async (t) => {
   const r = await rig(t, { items: { x: form() } }); const page = await openPage(t, r); const shows = async () => [await at(page, 'Owner').inputValue(), await at(page, 'Store').inputValue(), await at(page, 'Budget').inputValue()];
-  await at(page, 'Owner').fill('Ada'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor();
+  await at(page, 'Owner').fill('Ada'); await page.send(); await arrived(r); await sentLine(page).waitFor();
   await at(page, 'Owner').fill('Bo'); await at(page, 'Store').selectOption('Files'); await at(page, 'Budget').press('ArrowRight'); assert.deepEqual(await shows(), ['Bo', 'Files', '5']);
   await page.getByRole('button', { name: 'Finish' }).click(); await page.getByText('This surface is finished').waitFor(); assert.deepEqual(await shows(), ['Ada', '', '4']);
   await page.reload(); await page.getByText('This surface is finished').waitFor(); await at(page, 'Owner').waitFor(); assert.deepEqual(await shows(), ['Ada', '', '4']);

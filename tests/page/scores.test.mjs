@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sent, until } from '../rig.mjs';
-import { browser, openPage, rig } from './browser.mjs';
+import { browser, openPage, rig, sentLine } from './browser.mjs';
 
 const CRITERIA = [{ id: 'speed', label: 'Speed', weight: 3 }, { id: 'ops', label: 'Upkeep' }];
 const OPTIONS = [{ id: 'sqlite', title: 'SQLite', scores: { speed: 5, ops: 4 } }, { id: 'files', title: 'JSON files', scores: { speed: 2 } }];
@@ -15,7 +15,7 @@ const cells = (page, words) => page.locator('main select').evaluateAll((l, w) =>
 const totals = (page) => page.locator('main tbody tr').evaluateAll((rows) => rows.map((r) => { const t = r.cells[1]; return `${r.cells[0].querySelector('[data-label]').dataset.label} ${t.querySelector('strong').textContent}${t.textContent.includes('Highest') ? '*' : ''}`; }));
 const reads = (page, ...want) => until(want.join(', '), async () => (await totals(page)).join() === want.join());
 const arrived = (r, n = 1) => until('the message', () => r.cc.prompts().length === n);
-const waiting = (page) => page.getByText('Waiting for the next update').waitFor();
+const waiting = (page) => sentLine(page).waitFor();
 const open = async (t, item = scores(), more) => { const r = await rig(t, { items: { x: item } }); const page = await openPage(t, r, more); await at(page, 'SQLite, Speed').waitFor(); return { r, page }; };
 
 test('totals are the weighted average and follow each change; one is highest only when all are there', async (t) => {

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { sent, until } from '../rig.mjs';
-import { browser, openPage, rig } from './browser.mjs';
+import { browser, openPage, rig, sentLine } from './browser.mjs';
 
 const LANES = [{ id: 'todo', label: 'To do' }, { id: 'busy', label: 'Busy' }, { id: 'done', label: 'Done' }];
 const CARDS = [{ id: 'login', title: 'Fix the login', text: 'Fails on Safari.', lane: 'todo' }, { id: 'export', title: 'Export', lane: 'todo' }, { id: 'search', title: 'Search', lane: 'busy' }];
@@ -28,7 +28,7 @@ test('by keyboard: a moved card goes to the end of its lane and keeps the focus;
   const moved = { 'To do': ['Export'], Busy: ['Fix the login'], Done: ['Search'] }; await stands(page, moved);
   assert.equal(await page.locator('main li').getByText('Not sent yet').count(), 2);
   await page.send(); await arrived(r); assert.equal(r.cc.prompts()[0], '"Fix the login" (x/login): Busy\n"Search" (x/search): Done');
-  await page.getByText('Waiting for the next update').waitFor(); await queued(page, 0); await stands(page, moved);
+  await sentLine(page).waitFor(); await queued(page, 0); await stands(page, moved);
   await page.reload(); await page.locator('main h4').first().waitFor(); await stands(page, moved);
   const other = await openPage(t, r, { context: page.context() }); await stands(other, moved);
 });
@@ -137,7 +137,7 @@ test('a move to a lane that is gone is none: the card is back, the page says so,
 });
 
 describe('what was sent ends', { concurrency: 4 }, () => {
-  const begin = async (t, items) => { const r = await rig(t); await r.put(items(r)); const page = await openPage(t, r); await lane(page, 'Export').selectOption('Done'); await page.send(); await arrived(r); await page.getByText('Waiting for the next update').waitFor(); return { r, page, shows: (v) => until(v, async () => await lane(page, 'Export').inputValue() === v) }; };
+  const begin = async (t, items) => { const r = await rig(t); await r.put(items(r)); const page = await openPage(t, r); await lane(page, 'Export').selectOption('Done'); await page.send(); await arrived(r); await sentLine(page).waitFor(); return { r, page, shows: (v) => until(v, async () => await lane(page, 'Export').inputValue() === v) }; };
   test('with an update that puts the card elsewhere', async (t) => {
     const { r, shows } = await begin(t, () => ({ x: board() })); await r.put({ x: board({ export: { lane: 'busy' } }) }); await shows('Busy');
   });

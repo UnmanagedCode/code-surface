@@ -11,7 +11,7 @@ const e = (agent, type, i) => ({ id: `line-${i + 1}`, agent, type, text: `${type
 const cards = (agents) => ({ kind: 'agent-cards', title: 'Agents', data: { roster: Object.keys(agents).map((id) => ({ id, name: `Agent ${id}` })), reports: Object.fromEntries(Object.entries(agents).filter(([, a]) => 'report' in a).map(([id, a]) => [id, a.report])),
   events: Object.entries(agents).flatMap(([id, a]) => (a.feed ?? []).map((type) => [id, type])).map(([id, type], i) => e(id, type, i)) } });
 const card = (page, id) => page.locator(`[data-ref="x/${id}"]`);
-const status = (page, id) => card(page, id).locator('h3 span').innerText();
+const status = (page, id) => card(page, id).locator('h3 > span').innerText();
 
 test('the status is that of the report until a second start, and from then on that of the feed', async (t) => {
   const TABLE = {

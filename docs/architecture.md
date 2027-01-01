@@ -222,6 +222,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **Everything is keyed by the public `sessionId`**, which outlives a renewal, a prune and a resume.
 - **`since`** is set when a read shows another state than the read before it.
 - **Nothing is told** while the connection to cc is closed, from a read that began before it closed, and after a read that failed. The first read after that has no `since`.
+- **A change of status moves nothing**, since the user may be typing below it: the place of a status is settled by the layout, never by its words. `SessionState` is one line; `session-status` and `agent-cards` give it a line of its own, clear of the floated comment button. The footer of `DialogContent` counts the line after a send (`sent-line`) as one line high, and a second one lies in the padding below. `tests/page/sessions.test.mjs` measures it.
 - **A send** reads the rows before `sent` appears (`src/submit.js`), so that the line does not start with the state from before it.
 
 ## Templates

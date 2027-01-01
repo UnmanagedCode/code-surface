@@ -12,11 +12,10 @@ export function check(data) {
 export default function SessionStatus({ data, title }) {
   return <Card title={title}>
     <div className="space-y-2">{data.sessions.map((s) => <Part key={s.id} id={s.id} label={s.name} className="rounded-lg border p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">{s.name}</span>
-        <SessionState session={s.session} />
-        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => openSession(s.session)}>Open session</Button>
-      </div>
+      <h3 className="font-semibold [overflow-wrap:anywhere]">{s.name}</h3>
+      {/* A line of its own, clear of the comment button: its words then move nothing. */}
+      <div className="clear-right"><SessionState session={s.session} /></div>
+      <Button size="sm" variant="outline" className="mt-2" onClick={() => openSession(s.session)}>Open session</Button>
     </Part>)}</div>
   </Card>;
 }

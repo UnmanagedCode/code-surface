@@ -38,9 +38,11 @@ function AgentCard({ agent: a, report, events }) {
   const over = live && ['idle', 'you', 'crashed', 'gone', 'unknown'].includes(state);
   const findings = [report.findings ?? []].flat().map((f) => (isObject(f) ? f.text : f)).filter((f) => f !== undefined && f !== null && f !== '');
   return <Part id={a.id} label={a.name} className="min-w-0 rounded-lg border p-4">
-    <h3 className="font-semibold">{a.name} {live ? <span className="ml-1"><SessionState session={a.session} /></span> : <span className={`ml-1 inline-block rounded-full border border-current px-2 text-xs font-semibold ${tone}`}>{word}</span>}</h3>
+    {/* The status has a line of its own, clear of the comment button, whatever it says: its words then move nothing. */}
+    <h3 className="font-semibold">{a.name} <span className="clear-right block">{live ? <SessionState session={a.session} /> : <span className={`inline-block rounded-full border border-current px-2 align-middle text-xs font-semibold ${tone}`}>{word}</span>}</span></h3>
     {a.task && <p className="text-sm text-muted-foreground">{a.task}</p>}
-    {now && <p className="mt-2"><strong>{over ? 'Last:' : 'Now:'}</strong> <Inline text={now} /></p>}
+    {/* As wide for either word, so that the text after it does not wrap anew. */}
+    {now && <p className="mt-2"><strong className="inline-block min-w-[3em]">{over ? 'Last:' : 'Now:'}</strong> <Inline text={now} /></p>}
     {report.summary && <Md text={report.summary} className="mt-2" />}
     {findings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5">{findings.map((f, i) => <li key={i}><Inline text={f} /></li>)}</ul>}
     {a.session && <Button size="sm" variant="outline" className="mt-3" onClick={() => openSession(a.session)}>Open session</Button>}

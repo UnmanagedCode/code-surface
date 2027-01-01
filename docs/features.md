@@ -105,6 +105,7 @@ The status is the first that fits:
 | **Status unknown** | Cannot be told: the page hears nothing of the plugin, the plugin nothing of cc, or the page has heard nothing for a minute |
 
 - **How long** stands beside the words, as `under 1 min`, `2 min`, `1 h 5 min` or `2 d 3 h`. There is none for a state that nobody saw begin: one from before the plugin started, or from before it lost the connection to cc.
+- **A change of status moves nothing.** On `session-status` and `agent-cards` the status has a line of its own under the name; in a dialog the line after a send that grows to two lines leaves the dialog as large as it was. A warning that the page adds of its own, such as that the conductor session is not running, does take room.
 - **In the line after a send**, a conductor that has stopped with your send unanswered is not called Idle: `Sent 14:02. Stopped without updating this surface, 1 min`. Of one that is not running or has crashed it reads `The conductor is not running` or `The conductor has crashed`.
 
 ## Sending and changes

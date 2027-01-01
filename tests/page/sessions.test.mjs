@@ -61,27 +61,36 @@ test('“Status unknown” while the page hears nothing for a minute, cc is not 
 
 test('a run of status changes alters no draft, mark, count or focus, and replaces no element', async (t) => {
   const table = { kind: 'table', data: { tick: true, columns: [{ id: 'n', label: 'N' }], rows: [{ id: 'a', n: 'one' }] } };
-  const r = await rig(t, { items: { q: choice(), risks: table, f: { kind: 'form', data: { fields: [{ id: 'owner', label: 'Owner', type: 'text' }] } }, x: sessionStatus([{ id: 'me', name: 'Conductor' }, { id: 'w', name: 'Worker', session: 'w1' }]) } });
+  const cards = { kind: 'agent-cards', title: 'Agents', data: { roster: [{ id: 'a', name: 'Agent a', session: 'w1' }], events: [{ id: 'line-1', agent: 'a', type: 'start', text: 'Reading.' }] } };
+  const r = await rig(t, { items: { q: choice(), risks: table, f: { kind: 'form', data: { fields: [{ id: 'owner', label: 'Owner', type: 'text' }] } }, x: sessionStatus([{ id: 'me', name: 'Conductor' }, { id: 'w', name: 'Worker', session: 'w1' }]), y: cards } });
   r.cc.worker('w1', { status: 'turn' });
   const page = await openPage(t, r); await shows(page, 'w', 'Working under 1 min');
   await r.put({ news: text('added while the page is open') }); await page.getByText('added while the page is open').waitFor();
   await page.box.fill('half a sen'); await page.getByLabel('SQLite').click(); await page.getByRole('checkbox', { name: /one/ }).click();
-  const owner = page.getByRole('textbox', { name: 'Owner', exact: true }); await owner.fill('Ada'); await owner.focus();
-  await settle();
+  const owner = page.getByRole('textbox', { name: 'Owner', exact: true }); await owner.fill('Ada');
+  // A comment box in an entry of each, typed in.
+  for (const [at, name, words] of [['x/w', 'Worker', 'is it stuck'], ['y/a', 'Agent a', 'why so long']]) {
+    await page.locator(`[data-ref="${at}"]`).getByRole('button', { name: `Comment on ${name}` }).click();
+    await page.getByRole('textbox', { name: `Your comment on ${name}` }).fill(words);
+  }
   const seen = () => page.evaluate(() => ({
     drafts: Object.entries(localStorage).filter(([k]) => /^code-surface:demo:(text|comments|answers|ticks|fields):/.test(k)).sort(),
     marks: [...document.querySelectorAll('.mark, .frame, .count')].map((e) => `${e.closest('[data-ref]')?.dataset.ref} ${e.textContent}`),
     focus: document.activeElement.value, send: [...document.querySelectorAll('button')].map((e) => e.textContent).filter((t) => /to send/.test(t)),
   }));
-  const before = await seen(); const field = await owner.elementHandle();
-  assert.deepEqual([before.focus, before.drafts.length >= 4, before.marks.length > 0], ['Ada', true, true]);
-  for (const [patch, want] of [[{ status: 'turn' }, 'Working'], [{ status: 'idle' }, 'Idle'], [{ status: 'idle', awaitingWake: true }, 'On a worker'], [{ awaitingWake: false }, 'Idle'], [{ status: 'turn' }, 'Working']]) {
-    r.cc.set(patch); await shows(page, 'me', `${want} under 1 min`);
-    r.cc.worker('w1', patch); await shows(page, 'w', `${want} under 1 min`);
+  const STEPS = [[{ status: 'turn' }, 'Working'], [{ status: 'idle' }, 'Idle'], [{ status: 'idle', awaitingWake: true }, 'On a worker'], [{ awaitingWake: false }, 'Idle'], [{ status: 'turn' }, 'Working']];
+  for (const [field, words] of [[owner, 'Ada'], [page.getByRole('textbox', { name: 'Your comment on Worker' }), 'is it stuck'], [page.getByRole('textbox', { name: 'Your comment on Agent a' }), 'why so long']]) {
+    await field.focus(); await settle();
+    const before = await seen(); const element = await field.elementHandle();
+    assert.deepEqual([before.focus, before.drafts.length >= 6, before.marks.length > 0], [words, true, true]);
+    for (const [patch, want] of STEPS) {
+      r.cc.set(patch); await shows(page, 'me', `${want} under 1 min`);
+      r.cc.worker('w1', patch); await shows(page, 'w', `${want} under 1 min`);
+    }
+    r.cc.gone('w1'); await shows(page, 'w', 'Not running under 1 min');
+    assert.deepEqual(await seen(), before);
+    assert.ok(await element.evaluate((e) => e.isConnected && e === document.activeElement), `the field with “${words}” is the same element`);
   }
-  r.cc.gone('w1'); await shows(page, 'w', 'Not running under 1 min');
-  assert.deepEqual(await seen(), before);
-  assert.ok(await field.evaluate((e) => e.isConnected && e === document.activeElement), 'the field is the same element');
 });
 
 test('a surface without these components reads the same whatever the sessions do', async (t) => {
@@ -122,3 +131,98 @@ test('session-status: an entry without `session` is the conductor, each button o
   for (const session of ['a b', 5, '']) assert.match(await why({ sessions: [{ id: 'a', name: 'A', session }] }), /"session" of "a" in "sessions" must be a session id/);
   assert.equal(await why({ sessions: [{ id: 'a', name: 'A' }] }), '');
 });
+
+/** Where everything of the items stands, but for the status itself. */
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('.item[data-ref] *')].filter((e) => !e.closest('.session-state')).map((e) => {
+  const b = e.getBoundingClientRect();
+  return `${e.closest('[data-ref]').dataset.ref} ${e.tagName} ${[b.x, b.y, b.width, b.height].map(Math.round)}`;
+}));
+/** Every state, as a row of cc gives it. */
+const EVERY = [[{ status: 'turn' }, 'Working'], [{ status: 'idle', awaitingUser: 'question' }, 'Waiting on you'], [{ awaitingUser: null, awaitingWake: true, backgroundRuns: [{ runId: 'r' }] }, 'On a program'],
+  [{ backgroundRuns: [] }, 'On a worker'], [{ awaitingWake: false, waitingOnJob: true }, 'On a job'], [{ waitingOnJob: false }, 'Idle'], [{ status: 'exited' }, 'Not running'], [{ status: 'crashed' }, 'Crashed'], [{ status: 'turn' }, 'Working']];
+/** Every form of a duration, as the server's time that passes before it shows. */
+const LONG = [[125_000, '2 min'], [3_900_000, '1 h 5 min'], [86_340_000, '23 h 59 min'], [8_636_400_000, '99 d 23 h']];
+
+for (const width of [390, 1280]) {
+  test(`${width} px: no state and no duration moves anything, also not a comment box that is typed in`, async (t) => {
+    const c = clocked();
+    const names = { one: 'Docs worker', two: 'A worker with a rather long name that tests everything', three: 'worker_for_the_live_session_status_of_the_whole_release_and_more_of_it' };
+    const ids = Object.keys(names);
+    const events = ids.map((id, i) => ({ id: `line-${i}`, agent: id, type: 'start', text: 'Reading the README beside the code, then every page of the documentation again.' }));
+    const r = await rig(t, { options: c.options, items: {
+      x: sessionStatus(ids.map((id) => ({ id, name: names[id], session: id }))),
+      y: { kind: 'agent-cards', title: 'Agents', data: { roster: ids.map((id) => ({ id, name: names[id], session: id })), events } },
+      z: text('What follows.'),
+    } });
+    for (const id of ids) r.cc.worker(id, { status: 'idle' });
+    await r.stop(); await r.boot(); // nobody saw these states begin
+    const page = await openPage(t, r, { width });
+    await page.locator('[data-ref="x/two"]').getByRole('button', { name: `Comment on ${names.two}` }).click();
+    const box = page.getByRole('textbox', { name: `Your comment on ${names.two}` }); await box.fill('half a sen');
+    await page.locator('[data-ref="y/two"]').getByRole('button', { name: `Comment on ${names.two}` }).click();
+    await page.getByRole('textbox', { name: `Your comment on ${names.two}` }).nth(1).fill('and this');
+    await settle();
+    const all = (want) => until(`every status to read “${want}”`, async () => {
+      const read = await page.locator('.session-state').allInnerTexts();
+      return read.length === 2 * ids.length && read.every((s) => s.replace(/\s+/g, ' ').trim() === want);
+    });
+    await all('Idle');
+    const before = await places(page);
+    const stays = async (what) => assert.deepEqual(await places(page), before, what);
+    assert.ok(await page.evaluate(() => document.querySelector('main').scrollWidth <= innerWidth), 'the page does not scroll sideways');
+    assert.deepEqual(await page.locator('[data-ref="x/three"], [data-ref="y/three"]').evaluateAll((parts) => parts.flatMap((part) => {
+      const name = part.querySelector('h3'); const button = part.querySelector('.comment-btn').getBoundingClientRect(); const range = document.createRange(); range.selectNodeContents(name.firstChild);
+      return [...range.getClientRects()].filter((l) => l.right > part.getBoundingClientRect().right || (l.right > button.left + 1 && l.top < button.bottom - 1 && l.bottom > button.top + 1)).map(() => `${part.dataset.ref}: the name leaves its part or runs under the button`);
+    })), []);
+    for (const [patch, words] of EVERY) {
+      for (const id of ids) r.cc.worker(id, patch);
+      await all(`${words} under 1 min`); await stays(words);
+    }
+    for (const [ms, lasts] of LONG) {
+      for (const id of ids) r.cc.worker(id, { status: 'idle', awaitingUser: null });
+      await all('Idle under 1 min');
+      for (const id of ids) r.cc.worker(id, { status: 'idle', awaitingUser: 'plan' });
+      await all('Waiting on you under 1 min');
+      c.pass(ms); r.cc.worker(`other${ms}`, { status: 'turn' }); // its change brings the server's time to the page
+      await all(`Waiting on you ${lasts}`); await stays(lasts);
+    }
+    await r.cc.drop(); await all('Status unknown'); await stays('Status unknown');
+    assert.ok(await page.evaluate(() => document.activeElement.tagName === 'TEXTAREA'));
+  });
+}
+
+for (const width of [390, 1280]) {
+  test(`${width} px: no state and no duration moves anything in a dialog with a send in it, also when the line about it wraps`, async (t) => {
+    const c = clocked();
+    const Ask = `import { Dialog, DialogContent, DialogTitle } from '@surface/components/Dialog';
+export default function Ask() { return <Dialog defaultOpen><DialogContent aria-describedby={undefined}><DialogTitle>Ship it?</DialogTitle><input aria-label="Why" /></DialogContent></Dialog>; }`;
+    const r = await rig(t, { options: c.options }); await r.put({ x: { kind: 'asks', data: {} } }, { components: { Asks: Ask } });
+    const page = await openPage(t, r, { width, wait: false });
+    const dialog = page.getByRole('dialog', { name: 'Ship it?' }); const why = dialog.getByRole('textbox', { name: 'Why' }); await why.fill('because'); await why.focus();
+    assert.equal((await r.submit({ text: 'go on' })).status, 200);
+    const read = (want) => until(`the line to read “${want}”`, async () => (await sentLine(dialog).count()) === 1 && (await says(dialog)) === want);
+    await read('Working, under 1 min');
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const places = () => dialog.evaluate((d) => [d, ...d.querySelectorAll('*')].filter((e) => !e.closest('.sent-line')).map((e) => { const b = e.getBoundingClientRect(); return `${e.tagName} ${[b.x, b.y, b.width, b.height].map(Math.round)}`; }));
+    const before = await places(); let lines = 0;
+    // Of a conductor that has ended, and of a lost cc, the page adds a warning of its own above the line, which does take room: then only the line is measured.
+    const gone = 'The conductor session of this surface is not running'; const warns = { 'Not running': gone, Crashed: gone, 'Status unknown': 'Reconnecting to code-conductor.' };
+    const stays = async (what) => {
+      if (warns[what]) assert.deepEqual([await dialog.getByText(warns[what]).count(), (await sentLine(dialog).boundingBox()).height], [1, 16], what);
+      else assert.deepEqual(await places(), before, what);
+      // All of the line is inside the dialog, wrapped or not.
+      const [line, frame, count] = await dialog.evaluate((d) => { const p = d.querySelector('.sent-line'); const range = document.createRange(); range.selectNodeContents(p); const rects = [...range.getClientRects()]; return [Math.max(...rects.map((x) => x.bottom)), d.getBoundingClientRect().bottom, new Set(rects.map((x) => Math.round(x.top))).size]; });
+      assert.ok(line <= frame, `${what}: the line leaves the dialog`); lines = Math.max(lines, count);
+    };
+    const WORDS = { 'Idle': 'Stopped without updating this surface', 'Not running': 'The conductor is not running', 'Crashed': 'The conductor has crashed' };
+    for (const [patch, words] of EVERY) { r.cc.set(patch); await read(`${WORDS[words] ?? words}, under 1 min`); await stays(words); }
+    r.cc.set({ status: 'idle' }); await read('Stopped without updating this surface, under 1 min');
+    for (const [ms, lasts] of LONG) {
+      r.cc.set({ status: 'turn' }); await read('Working, under 1 min'); r.cc.set({ status: 'idle' }); await read('Stopped without updating this surface, under 1 min'); // it starts anew
+      c.pass(ms); r.cc.worker(`other${ms}`, { status: 'turn' }); await read(`Stopped without updating this surface, ${lasts}`); await stays(lasts);
+    }
+    await r.cc.drop(); await read('Status unknown'); await stays('Status unknown');
+    assert.equal(lines, 2, 'the longest words wrap, so this saw a second line');
+    assert.equal(await page.evaluate(() => document.activeElement.value), 'because');
+  });
+}

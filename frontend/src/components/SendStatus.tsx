@@ -38,7 +38,7 @@ const STOPPED: Partial<Record<string, string>> = { idle: 'Stopped without updati
 function Sent({ at }: { at: number }) {
   const { state, words, lasts } = useSession();
   // A screen reader would speak every minute that passes.
-  return <p className="text-sm text-muted-foreground" role="status">Sent {clock(at)}. {STOPPED[state] ?? words}{lasts && <span aria-live="off">, {lasts}</span>}</p>;
+  return <p className="sent-line text-sm text-muted-foreground" role="status">Sent {clock(at)}. {STOPPED[state] ?? words}{lasts && <span aria-live="off">, {lasts}</span>}</p>;
 }
 
 /** One that is docked is always in view, so it speaks for all: the others on the surface then show nothing. One in the layer comes first, since it covers those in a bar. */

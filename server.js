@@ -12,6 +12,7 @@ import { createLibrary } from './src/library.js';
 import { createTools } from './src/mcpTools.js';
 import { createPages } from './src/pages.js';
 import { refusal } from './src/refusals.js';
+import { createSessions } from './src/sessions.js';
 import { createStore } from './src/store.js';
 import { createSurfaces } from './src/surfaces.js';
 import { createUpdates } from './src/updates.js';
@@ -41,9 +42,11 @@ export async function startServer({ port, ccUrl, mcpUrl, dataDir, graceMs, pollM
   const workshop = given ?? createWorkshop({ nodeDir: NODE, srcDir: path.join(HERE, 'frontend', 'src'), cacheDir });
   let library; // needs `updates`, which asks it for components
   const updates = createUpdates({ store, workshop, cacheDir, files, library: { component: (...a) => library.component(...a) } });
-  const surfaces = createSurfaces({ store, updates, files, link: createCcLink({ url: ccUrl }), cc, cacheDir, graceMs });
+  const link = createCcLink({ url: ccUrl });
+  const sessions = createSessions({ cc, link, now });
+  const surfaces = createSurfaces({ store, updates, files, link, cc, sessions, cacheDir, graceMs });
   library = createLibrary({ dataDir, shippedDir: path.join(HERE, 'library'), srcDir: path.join(HERE, 'frontend', 'src'), abouts, store, surfaces, updates, workshop, cc });
-  const pages = createPages({ build, store, surfaces, updates, goneMs });
+  const pages = createPages({ build, store, surfaces, updates, sessions, goneMs, now });
   const follower = createFollower({ store, files, updates, surfaces, pages, pollMs, now });
   const tools = createTools({ store, surfaces, updates, library, pages });
 

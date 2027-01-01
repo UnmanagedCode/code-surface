@@ -99,6 +99,8 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
       throw refusal(e.code, e.code === 'UNSURE' ? 'This may or may not have reached the conductor. Check the session before you send it again. What you wrote is still here.' : `Nothing was sent: ${e.message}. What you wrote is still here.`);
     }
     if (paired) closeAsk(s, waited.id, paired, replies);
+    // cc is in the turn that the message starts: read that now, or the page would say of the state from before it that it is the one after.
+    await session(sid).catch(() => {});
     update(s, (now) => {
       now.answered = Object.fromEntries([...Object.entries(now.answered ?? {}).filter(([ref]) => keys[ref] || waitsAt(store.read(s).items, ref)), ...answers.map((a) => [a.ref, { key: a.key, said: said(a), picks: a.picks }])]);
       now.replied = Object.fromEntries([...Object.entries(now.replied ?? {}).filter(([ref]) => store.record(s, itemOf(ref))), ...settled.map(({ ref, at }) => [ref, at])]);

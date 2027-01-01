@@ -30,7 +30,9 @@ export async function startCc() {
   const server = http.createServer(async (req, res) => {
     await cc.hooks.read?.(req.url);
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others]));
+    // As cc's rows: `displayStatus` is the status, unless a test sets it apart.
+    const listed = (r) => ({ awaitingWake: false, waitingOnJob: false, backgroundRuns: [], ...r, displayStatus: r.displayStatus ?? r.status });
+    if (req.url === '/api/instances') return res.end(JSON.stringify([row, ...cc.others].map(listed)));
     if (cc.hooks.http) { const v = await cc.hooks.http(req); if (v) { res.statusCode = v.status ?? 200; return res.end(JSON.stringify(v.body)); } }
     // cc pages: the latest 200 events, or `limit` of them, 500 at most; with `before`, those older than that.
     if (req.url.startsWith(`/api/instances/${row.id}/events`)) {
@@ -52,6 +54,14 @@ export async function startCc() {
   const all = (f) => { for (const s of cc.sockets) s.send(JSON.stringify(f)); };
   cc.emit = (ev) => { const e = { ...ev, _seq: cc.events.length }; cc.events.push(e); for (const s of cc.sockets) if (s.subscribed) s.send(JSON.stringify({ t: 'event', id: row.id, ev: e })); return e; };
   cc.set = (patch) => { Object.assign(row, patch); all({ t: 'status', id: row.id, status: row.status, mode: row.mode }); all({ t: 'instances' }); };
+  /** Another session: adds its row or changes it, as cc lists a worker. */
+  cc.worker = (sessionId, patch = {}) => {
+    let o = cc.others.find((x) => x.sessionId === sessionId);
+    if (!o) cc.others.push(o = { id: `inst-${sessionId}`, sessionId, status: 'idle', mode: 'bypassPermissions', conducted: true, awaitingUser: null, awaitingUserSource: null });
+    Object.assign(o, patch); all({ t: 'instances' });
+  };
+  /** cc drops the row, as it does when a worker is killed. */
+  cc.gone = (sessionId) => { cc.others = cc.others.filter((x) => x.sessionId !== sessionId); all({ t: 'instances' }); };
   /** A message to the session: as cc does, it clears what the session was waiting for, unless cc or a plugin's backend wrote it.
    *  One from a plugin's page does clear it. */
   cc.echo = (text, extra = {}) => { cc.set({ status: 'turn', ...(extra.author?.startsWith('plugin:') || /^(\[\[cc:|✅ CodeConductor has restarted)/.test(text) ? {} : { awaitingUser: null, awaitingUserSource: null }) }); return cc.emit({ kind: 'user_echo', text, ...pairing(text), ...extra }); };

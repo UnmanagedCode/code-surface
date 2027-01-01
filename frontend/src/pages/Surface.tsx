@@ -19,6 +19,7 @@ import { Aged } from '@/components/CommentBox';
 import * as marks from '@/state/marks';
 import { EMPTY, getState, setState, useSurface, type ServerState } from '@/state/page';
 import { closeComment, watchTaps } from '@/state/point';
+import { tell } from '@/state/sessions';
 import { openStream } from '@/state/stream';
 
 function Dialog({ session, close }: { session: string; close: () => void }) {
@@ -59,7 +60,7 @@ export function Surface({ name }: { name: string }) {
   const s = useSurface((x) => ({ order: x.order, finished: x.finished, point: x.point, pointed: x.pointed, dialog: x.dialog }));
 
   useEffect(() => {
-    setState(EMPTY); setSurface(name); drafts.load(name); const stopMarks = marks.start(name);
+    setState(EMPTY); tell(null); setSurface(name); drafts.load(name); const stopMarks = marks.start(name);
     let on = true; let close = () => {}; let retry: ReturnType<typeof setTimeout>; let last: Promise<unknown> = Promise.resolve(); let build: string | null = null;
     const onState = (next: ServerState) => {
       if (build !== null && next.build !== build) { // the plugin was updated: this page is of the old version
@@ -74,7 +75,7 @@ export function Surface({ name }: { name: string }) {
       const load = () => (next.css ? Promise.all([...Object.values(next.items), ...next.proposals.flatMap((p) => p.drawn ?? [])].map((i) => loadAll(i.components))).catch(() => {}) : undefined);
       last = last.then(() => (keep ? undefined : useSheet(name, next.css))).then(load).then(() => { if (!on) return; document.title = next.title; marks.take(next); setState(next); setReady(true); });
     };
-    const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onStatus: (online) => setState({ online }) }); } },
+    const start = () => post('open').then(() => { if (on) { setFailed(null); close = openStream(() => `api/events?${new URLSearchParams({ s: name, page: pageId })}`, { onState, onSessions: tell, onStatus: (online) => setState({ online }) }); } },
       (e) => { if (!on) return; setFailed(e instanceof TypeError ? 'The plugin cannot be reached. Trying again.' : e.message); retry = setTimeout(start, 3000); });
     void start();
     const quietly = (route: string, body: object = {}) => { post(route, { surface: name, ...body }).catch(() => {}); };
@@ -85,7 +86,7 @@ export function Surface({ name }: { name: string }) {
     const stopTaps = watchTaps(); const stopEscape = watchEscape();
     addEventListener('error', onError); addEventListener('unhandledrejection', onRejection); addEventListener('pagehide', goodbye); addEventListener('pageshow', onShow);
     return () => {
-      on = false; clearTimeout(retry); clearInterval(beat); stopMarks(); goodbye(); close();
+      on = false; clearTimeout(retry); clearInterval(beat); stopMarks(); goodbye(); close(); tell(null);
       stopTaps(); stopEscape();
       removeEventListener('error', onError); removeEventListener('unhandledrejection', onRejection); removeEventListener('pagehide', goodbye); removeEventListener('pageshow', onShow);
     };

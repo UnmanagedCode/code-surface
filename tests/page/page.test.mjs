@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { openPage, rig } from './browser.mjs';
+import { openPage, rig, sentLine } from './browser.mjs';
 import { block, choice, plan, sent, settle, sleep, text, until } from '../rig.mjs';
 
 const table = { kind: 'table', title: 'Risks', data: { tick: true, columns: [{ id: 'name', label: 'Name' }, { id: 'cost', label: 'Cost' }], rows: [{ id: 'a', name: 'Alpha', cost: 10 }, { id: 'b', name: 'Beta', cost: 9 }] } };
@@ -53,7 +53,7 @@ test('sorting, ticking, picking and typing send nothing; Send sends one message 
   await sleep(200);
   assert.equal(r.cc.frames.length, before);
   await page.send();
-  await page.getByText('Waiting for the next update').waitFor();
+  await sentLine(page).waitFor();
   assert.equal(r.cc.prompts().length, 1);
   for (const s of ['Overall yes', '(q): Files', 'On "Beta" (t/b): cheap?', 'Ticked in "Risks" (t): Alpha']) assert.ok(r.cc.prompts()[0].includes(s), s);
   assert.equal(await page.box.inputValue(), '');
@@ -78,7 +78,7 @@ test('a failed or stale send keeps everything on screen and says why', async (t)
   assert.equal(await page.getByRole('radio', { name: 'Files' }).isChecked(), false, 'a pick on another version is not shown as made');
   await page.getByText('Files', { exact: true }).click();
   await page.send();
-  await page.getByText('Waiting for the next update').waitFor();
+  await sentLine(page).waitFor();
   assert.equal(r.cc.prompts().filter((p) => p.includes('my words')).length, 2, 'one refused by cc, none for the stale one, one delivered');
 });
 
@@ -301,7 +301,7 @@ test('a free-HTML field goes back to what its HTML says once sent, and a refused
   await page.send(); await page.getByRole('alert').waitFor();
   assert.equal(await size.inputValue(), 'XL');
   r.cc.hooks.prompt = null;
-  await page.send(); await page.getByText('Waiting for the next update').waitFor();
+  await page.send(); await sentLine(page).waitFor();
   assert.match(r.cc.prompts().at(-1), /"c" \(h\/c\): dark blue/, 'by what the page shows, not by its value');
   await until('the field to reset', async () => (await size.inputValue()) === 'M');
   assert.equal(await page.locator('[data-field=ok]').isChecked(), false);

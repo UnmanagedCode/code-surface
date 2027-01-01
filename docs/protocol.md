@@ -20,7 +20,8 @@ cc sets `PORT`, `CONDUCTOR_URL`, `CONDUCTOR_MCP_URL` and `CONDUCTOR_PLUGIN_DATA_
 | `GET /api/surfaces` | `{surfaces: [{name, title, finished, waits, running, at}], unreadable: [<name>]}` |
 | `GET /api/events?s=<surface>&page=<page id>` | The state of the surface, as server-sent events. 404 `NO_SURFACE` |
 
-- **The stream** sends `event: state` with the whole state, at once and whenever it changes. Its type is `ServerState` in `frontend/src/state/page.ts`. Comment lines (`: ping`) keep it open.
+- **The stream** sends `event: state` with the whole state, at once and whenever it changes. Its type is `ServerState` in `frontend/src/state/page.ts`.
+- **`event: sessions`** carries what cc says of all its sessions, apart from the state: `{now, sessions}`, of the type `SessionsEvent` in `frontend/src/state/sessions.ts`. `sessions` is session id → `{state, since}`, or null while the plugin does not hear cc; `since` is null for a state that nobody saw begin; `now` is the server's clock, which `since` counts by. A session that left cc's rows is `gone`, and only `KEEP_GONE` (`src/sessions.js`) of those are kept: an id that is not there is `gone` too. It is sent on connecting, before the first `state`, whenever `sessions` changes, and as the keepalive.
 - **When something was sent** stands beside the items, since a new time is no reason to draw one again:
 
   | Field | Holds |
@@ -136,7 +137,7 @@ A link to a surface in an answer has the form `http://cc.internal/#plugin/code-s
 
 | Request | For |
 |---|---|
-| `GET /api/instances` | The sessions |
+| `GET /api/instances` | The sessions. Of a row are read `id`, `sessionId`, `status`, `mode`, `conducted`, `awaitingUser`, `awaitingUserSource`, `overageActive`, `overageStoppedUnarmed`, and for [the live status](features.md#live-status) `displayStatus`, `awaitingWake`, `waitingOnJob`, `backgroundRuns` |
 | `GET /api/instances/<id>/events[?limit=<n>]` | The latest events of a session |
 | `GET /api/projects/<project>/location`, `…/worktrees` | Where a project or worktree is |
 | `POST /api/exec` | Reading a file on another System: `{system, remoteId?, cwd, argv, encoding: "base64", timeoutMs, maxOutputBytes}` → `{exitCode, stdout}` |
@@ -153,7 +154,7 @@ A link to a surface in an answer has the form `http://cc.internal/#plugin/code-s
 | Frame in | Used for |
 |---|---|
 | `ack` | `{reqId, ok, error?}`: the answer to a frame with a `reqId` |
-| `instances`, `status` | Which sessions run, and whether one is in a turn or waits on the user |
+| `instances`, `status` | Which sessions run, and whether one is in a turn or waits on the user. `instances` carries no rows: they are read again |
 | `snapshot`, `reset_snapshot`, `event` | The events of a session, ordered by `_seq` |
 
 Events that count: `plan_request`, `user_question`, `turn_end`, `user_echo` with `questionAnswer` (the message that cc paired with a question), and `system` with the subtype `soft_interrupted` or `history_replayed`. One with a `parentToolUseId` comes from a subagent and is left out.

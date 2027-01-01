@@ -1,4 +1,4 @@
-import { Card, Inline, Md, needList, openSession, Part } from '@surface/kit';
+import { Card, Inline, Md, needList, openSession, Part, SessionState, useSession } from '@surface/kit';
 import { Button } from '@surface/ui';
 
 // `events` and `reports` come from files that agents write: a field that one of them adds must not stop the others, so they are judged here alone.
@@ -29,22 +29,33 @@ function stateOf(report, events) {
   return { status: 'working', now: (isFirst && report.status === 'working' && report.now) || events.at(-1)?.text };
 }
 
+/** With a `session`, cc knows better than the report and the feed whether an agent that is not done or blocked is at work. */
+function AgentCard({ agent: a, report, events }) {
+  const { status, now } = stateOf(report, events); const [word, tone] = STATUS[status];
+  const { state } = useSession(a.session);
+  const live = !!a.session && (status === 'working' || status === 'waiting');
+  // Of an agent that has stopped, or may have, it is what it did last.
+  const over = live && ['idle', 'you', 'crashed', 'gone', 'unknown'].includes(state);
+  const findings = [report.findings ?? []].flat().map((f) => (isObject(f) ? f.text : f)).filter((f) => f !== undefined && f !== null && f !== '');
+  return <Part id={a.id} label={a.name} className="min-w-0 rounded-lg border p-4">
+    {/* The status has a line of its own, clear of the comment button, whatever it says: its words then move nothing. */}
+    <h3 className="font-semibold">{a.name} <span className="clear-right block">{live ? <SessionState session={a.session} /> : <span className={`inline-block rounded-full border border-current px-2 align-middle text-xs font-semibold ${tone}`}>{word}</span>}</span></h3>
+    {a.task && <p className="text-sm text-muted-foreground">{a.task}</p>}
+    {/* As wide for either word, so that the text after it does not wrap anew. */}
+    {now && <p className="mt-2"><strong className="inline-block min-w-[3em]">{over ? 'Last:' : 'Now:'}</strong> <Inline text={now} /></p>}
+    {report.summary && <Md text={report.summary} className="mt-2" />}
+    {findings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5">{findings.map((f, i) => <li key={i}><Inline text={f} /></li>)}</ul>}
+    {a.session && <Button size="sm" variant="outline" className="mt-3" onClick={() => openSession(a.session)}>Open session</Button>}
+  </Part>;
+}
+
 export default function AgentCards({ data, title }) {
   // The timeline draws no other events, and both must say the same.
   const events = (data.events ?? []).filter((e) => isWords(e?.agent) && isWords(e.text));
   return <Card title={title}>
     <div className="grid gap-3 sm:grid-cols-2">{data.roster.map((a) => {
-      const given = Object.hasOwn(data.reports ?? {}, a.id) ? data.reports[a.id] : null; const report = isObject(given) ? given : {};
-      const { status, now } = stateOf(report, events.filter((e) => e.agent === a.id)); const [word, tone] = STATUS[status];
-      const findings = [report.findings ?? []].flat().map((f) => (isObject(f) ? f.text : f)).filter((f) => f !== undefined && f !== null && f !== '');
-      return <Part key={a.id} id={a.id} label={a.name} className="min-w-0 rounded-lg border p-4">
-        <h3 className="font-semibold">{a.name} <span className={`ml-1 inline-block rounded-full border border-current px-2 text-xs font-semibold ${tone}`}>{word}</span></h3>
-        {a.task && <p className="text-sm text-muted-foreground">{a.task}</p>}
-        {now && <p className="mt-2"><strong>Now:</strong> <Inline text={now} /></p>}
-        {report.summary && <Md text={report.summary} className="mt-2" />}
-        {findings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5">{findings.map((f, i) => <li key={i}><Inline text={f} /></li>)}</ul>}
-        {a.session && <Button size="sm" variant="outline" className="mt-3" onClick={() => openSession(a.session)}>Open session</Button>}
-      </Part>;
+      const given = Object.hasOwn(data.reports ?? {}, a.id) ? data.reports[a.id] : null;
+      return <AgentCard key={a.id} agent={a} report={isObject(given) ? given : {}} events={events.filter((e) => e.agent === a.id)} />;
     })}</div>
   </Card>;
 }

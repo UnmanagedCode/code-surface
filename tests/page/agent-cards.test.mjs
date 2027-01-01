@@ -11,7 +11,7 @@ const e = (agent, type, i) => ({ id: `line-${i + 1}`, agent, type, text: `${type
 const cards = (agents) => ({ kind: 'agent-cards', title: 'Agents', data: { roster: Object.keys(agents).map((id) => ({ id, name: `Agent ${id}` })), reports: Object.fromEntries(Object.entries(agents).filter(([, a]) => 'report' in a).map(([id, a]) => [id, a.report])),
   events: Object.entries(agents).flatMap(([id, a]) => (a.feed ?? []).map((type) => [id, type])).map(([id, type], i) => e(id, type, i)) } });
 const card = (page, id) => page.locator(`[data-ref="x/${id}"]`);
-const status = (page, id) => card(page, id).locator('h3 span').innerText();
+const status = (page, id) => card(page, id).locator('h3 > span').innerText();
 
 test('the status is that of the report until a second start, and from then on that of the feed', async (t) => {
   const TABLE = {
@@ -58,4 +58,25 @@ test('the button opens the session of that agent beside the surface; an agent wi
 test('what the conductor gets wrong is refused, with what to send instead', async (t) => {
   const r = await rig(t); const why = async (data) => (await r.tool('update_surface', { layout: { x: { kind: 'agent-cards', bind: 'x' } }, set: { x: data } })).error ?? ''; const roster = [{ id: 'a', name: 'A' }];
   assert.match(await why({ events: [] }), /"roster" must be a list/); assert.match(await why({ roster, events: 'x' }), /"events" is a text\. Name its file in "sources" with "list": true/); assert.match(await why({ roster, events: {} }), /"events" must be a list/); assert.match(await why({ roster, reports: [] }), /"reports" must be an object/); assert.equal(await why({ roster }), '');
+});
+
+// Rule: of an agent with a session that is not done or blocked, cc's own state stands in place of the word.
+test('with a `session` cc\'s state takes the place of Working and Waiting, Done and Blocked stay, and "Now" becomes "Last" once the agent is not at work', async (t) => {
+  const agents = { work: { feed: ['start'] }, wait: {}, done: { feed: ['start', 'done'] }, blocked: { report: { status: 'blocked' } }, plain: { feed: ['start'] } };
+  const x = cards(agents); for (const a of x.data.roster) if (a.id !== 'plain') a.session = `s-${a.id}`;
+  const r = await rig(t, { items: { x } }); for (const id of Object.keys(agents)) r.cc.worker(`s-${id}`, { status: 'turn' });
+  const page = await openPage(t, r); await card(page, 'work').waitFor();
+  const is = async (id) => (await card(page, id).locator('h3').innerText()).replace(`Agent ${id}`, '').replace(/\s+/g, ' ').trim();
+  const now = async (id) => /(Now|Last): /.exec(await card(page, id).innerText())?.[1];
+  const all = async () => Promise.all(Object.keys(agents).map(is));
+  await until('cc\'s states', async () => (await is('wait')) === 'Working under 1 min');
+  assert.deepEqual(await all(), ['Working under 1 min', 'Working under 1 min', 'Done', 'Blocked', 'Working']);
+  assert.deepEqual([await now('work'), await now('plain')], ['Now', 'Now']);
+  for (const id of ['work', 'wait', 'done', 'blocked']) r.cc.worker(`s-${id}`, { status: 'idle', awaitingWake: true });
+  await until('the worker to wait', async () => (await is('work')) === 'On a worker under 1 min');
+  assert.equal(await now('work'), 'Now');
+  r.cc.worker('s-work', { awaitingWake: false }); await until('it to be idle', async () => (await is('work')) === 'Idle under 1 min'); assert.equal(await now('work'), 'Last');
+  r.cc.gone('s-work'); await until('it to be gone', async () => (await is('work')) === 'Not running under 1 min'); assert.equal(await now('work'), 'Last');
+  assert.deepEqual([await is('done'), await is('blocked'), await is('plain'), await now('plain')], ['Done', 'Blocked', 'Working', 'Now']);
+  await r.cc.drop(); await until('it to be unknown', async () => (await is('work')) === 'Status unknown'); assert.equal(await now('work'), 'Last');
 });

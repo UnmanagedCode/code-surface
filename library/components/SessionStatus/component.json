@@ -1,0 +1,4 @@
+{
+  "description": "Live status of sessions, as code-conductor itself has it and not as an agent reports it: whether the conductor, a worker or an agent is still working, idle, waiting on the user, on a worker, a program or a job, crashed or not running (as a killed one reads), and for how long; a button opens the session. `sessions` lists them, each with the name to show. Leave out `session` for your own, the conductor's.",
+  "example": { "sessions": [ { "id": "lead", "name": "Conductor" }, { "id": "docs", "name": "Docs worker", "session": "ab12cd34" } ] }
+}

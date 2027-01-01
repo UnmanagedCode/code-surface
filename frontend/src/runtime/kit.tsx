@@ -62,6 +62,14 @@ export const useMark = (address?: string): MarkName | null => { const own = useC
  *  `jump(list)` shows the next address in a list. The theme's colours for them are `warning` and `news`. */
 export { useAttention } from '@/state/marks';
 
+/** `{ state, words, lasts }`: what code-conductor says of the session with the id `session`, now; without one, of the surface's conductor, which is you.
+ *  `state` is 'working', 'you' (waits on the user), 'program' (on a program of its own), 'worker' (on a worker), 'job' (on a background job), 'idle', 'gone' (not running, which a killed worker reads as), 'crashed',
+ *  or 'unknown' while the page is not told. `words` is the same in words for the user. `lasts` is how long, such as "2 min", and '' where nobody saw the state begin.
+ *  It is the state itself, not what the agent reports. */
+export { useSession } from '@/state/sessions';
+/** `<SessionState session={id} />`: that state in words, with how long, as a label; without `session`, the conductor's. It uses only the hook above, so you can draw your own. */
+export { SessionState } from '@/components/SessionState';
+
 /** The address of the element this component draws, such as "options" or "options/sqlite". */
 export const useAddress = () => useContext(Address);
 

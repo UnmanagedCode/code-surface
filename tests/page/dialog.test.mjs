@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { sent, until } from '../rig.mjs';
-import { browser, openPage, rig } from './browser.mjs';
+import { browser, openPage, rig, sentLine } from './browser.mjs';
 
 const ALL = 'Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger';
 const IMPORTS = `import { useState } from 'react';
@@ -70,7 +70,7 @@ export default function Pick() { const [v, set] = useState(''); return <Dialog><
     await dialog(page).getByRole('alert').waitFor(); assert.equal(await page.locator('[role=alert]').count(), 1);
     await page.keyboard.press('Escape'); await gone(page); await page.locator('footer').getByRole('alert').waitFor(); assert.equal(await page.locator('[role=alert]').count(), 1);
     await button(page, 'Edit').click(); r.cc.hooks.prompt = null; await dialog(page).getByRole('button', { name: 'Send again' }).click();
-    await dialog(page).getByText('Waiting for the next update').waitFor(); assert.deepEqual(r.cc.prompts(), Array(2).fill('"Ship it?" (x/now): Yes'), 'the refused one and the one after it'); assert.equal(await page.locator('[role=alert]').count(), 0);
+    await sentLine(dialog(page)).waitFor(); assert.deepEqual(r.cc.prompts(), Array(2).fill('"Ship it?" (x/now): Yes'), 'the refused one and the one after it'); assert.equal(await page.locator('[role=alert]').count(), 0);
   });
 
   for (const side of [undefined, 'right']) test(`${side ? 'a panel at the edge' : 'one in the middle'} with long words and many entries fits and scrolls by touch and keys at every width, with its close button in view`, async (t) => {

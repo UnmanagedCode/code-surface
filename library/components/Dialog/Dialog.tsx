@@ -40,7 +40,8 @@ function Frame({ side, showCloseButton, opener, body, backdrop, above, className
     <div ref={backdrop} data-state={props['data-state']} className={cn('fixed inset-0 z-50 bg-black/40 data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0', FADE)} />
     <div {...props} onKeyDown={onKey} className={cn('fixed z-50 flex flex-col bg-background shadow-xl outline-none', FADE, side ? RIGHT : MIDDLE, className)}>
       <div ref={body} tabIndex={-1} className="grid min-h-0 grid-cols-[minmax(0,1fr)] content-start gap-4 overflow-y-auto p-6 break-words outline-none max-[360px]:p-4">{children}</div>
-      <div className="max-h-1/2 flex-none overflow-y-auto px-6 pb-4 empty:hidden max-[360px]:px-4"><SendStatus /></div>
+      {/* The dialog is centred, so a line about a send that wraps anew should not change its height: it always has room for two lines, with that much less padding below. Large text takes more, and the dialog grows. */}
+      <div className="max-h-1/2 flex-none overflow-y-auto px-6 pb-4 empty:hidden has-[.sent-line]:pb-2 max-[360px]:px-4 [&_.sent-line]:min-h-8 [&_.sent-line]:leading-4"><SendStatus /></div>
       {showCloseButton && <Radix.Close data-ui aria-label="Close" className="absolute top-3 right-3 z-2 grid size-9 cursor-pointer place-content-center rounded-md bg-background text-muted-foreground outline-none hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring">
         <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg></Radix.Close>}
     </div>

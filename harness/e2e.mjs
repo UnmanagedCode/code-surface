@@ -12,6 +12,7 @@ import { turn } from './fake.mjs';
 import { sent } from '../tests/sent.mjs';
 import { bars, block } from './samples.mjs';
 import { MARKER } from '../src/reminders.js';
+import { stateOf } from '../src/sessions.js';
 import { bootScratch, chat as say, frameOf, sleep, until } from './scratch.mjs';
 
 const [ccSrc, shots] = process.argv.slice(2);
@@ -98,6 +99,22 @@ step("the components of @surface/ui are cc's; only the button differs, whose lon
   const [ours, theirs] = ['frontend/src/components/ui', path.join(ccSrc, 'web/src/components/ui')];
   const differ = fs.readdirSync(ours).filter((f) => f !== 'button.tsx' && fs.readFileSync(path.join(ours, f), 'utf8') !== (fs.existsSync(path.join(theirs, f)) ? fs.readFileSync(path.join(theirs, f), 'utf8') : null));
   assert.deepEqual(differ, [], 'these differ from the cc checkout: see "In step with cc" in docs/architecture.md');
+});
+
+step("the state that the plugin tells of a session is the one that cc's own sidebar goes by, for every combination of what a row says", async () => {
+  const theirs = await import(path.resolve(ccSrc, 'shared/needsYou.ts')); const { isLiveStatus, ownsRun } = await import(path.resolve(ccSrc, 'shared/conductors.ts'));
+  const WORDS = { 'on a program': 'program', 'on a worker': 'worker', 'on a job': 'job', working: 'working' };
+  const ccSays = (row) => {
+    if (!row || !isLiveStatus(row.status)) return row?.status === 'crashed' ? 'crashed' : 'gone';
+    const seen = { ...row, live: true, status: row.displayStatus ?? row.status, onRun: ownsRun(row) }; const group = theirs.stripGroupOf(seen);
+    return group === 'waiting' ? 'you' : group === 'finished' ? 'idle' : WORDS[theirs.entryReason(seen, group)];
+  };
+  const any = (rows, key, values) => rows.flatMap((r) => values.map((v) => ({ ...r, [key]: v })));
+  let rows = [{}];
+  for (const [key, values] of [['status', ['crashed', 'exited', 'idle', 'turn', 'spawning']], ['displayStatus', [undefined, 'idle', 'running', 'turn']], ['awaitingUser', [null, 'question', 'plan']],
+    ['awaitingWake', [false, true]], ['waitingOnJob', [false, true]], ['backgroundRuns', [[], [{ runId: 'r' }]]]]) rows = any(rows, key, values);
+  const differ = [undefined, ...rows].flatMap((row) => (stateOf(row) === ccSays(row) ? [] : [{ row, ours: stateOf(row), theirs: ccSays(row) }]));
+  assert.deepEqual(differ.slice(0, 5), [], 'see "In step with cc" in docs/architecture.md');
 });
 
 step('a plan-mode conductor: the plan is drawn, sent back, planned again and approved', async () => {
@@ -753,4 +770,63 @@ step('a card moved on a board and a filled form field arrive in one message; a p
   await until('nothing to be left to send', async () => (await send.isDisabled()) && !(await f.getByRole('button', { name: /to send|not sent/ }).count()) && !(await f.getByText('Not sent yet').count()));
   await idle(sid);
   assert.deepEqual(inbox(from), [`"Fix the login" (board/login): Done\n"Owner" (form/owner): Ann${PAGE}`]);
+});
+
+part = 7;
+/** Calls one of cc's own tools as the session does. */
+const ccTool = async (sid, tool, args) => {
+  const r = await fetch(`${cc.url}/mcp/${sid}/tools/${tool}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(args) }); const v = await r.json();
+  if (!r.ok || v.ok === false) throw new Error(`${tool}: ${JSON.stringify(v).slice(0, 800)}`);
+  return v;
+};
+/** Spawns a worker of `boss`: its row. Its fake CLI plays the turns of the conductor that was made last. */
+async function hire(boss) {
+  const known = new Set((await cc.api('GET', '/api/instances')).map((r) => r.sessionId));
+  await ccTool(boss, 'spawn_instance', { project: 'code-surface', playbook: 'freeform', stage: 'freeform' });
+  return until('the worker', async () => (await cc.api('GET', '/api/instances')).find((r) => r.conducted && r.sessionId && !known.has(r.sessionId)));
+}
+const parts = (n) => Array.from({ length: n }, (_, i) => `Part ${i + 1}.`);
+/** Keeps every text that the line after a send has, and null for the times without one. */
+const record = (f) => f.evaluate(() => {
+  window.seen = [];
+  const look = () => { const p = [...document.querySelectorAll('[role=status]')].find((e) => e.textContent.startsWith('Sent ')); const t = p ? p.textContent.replace(/^Sent .*?\. /, '') : null; if (window.seen.at(-1) !== t) window.seen.push(t); };
+  new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true });
+});
+const seenWords = async (f) => (await f.evaluate(() => window.seen)).map((t) => t?.replace(/, .*/, '') ?? null);
+const lineOf = (f) => f.getByText(/^Sent /);
+
+step('after a send the line says Working, then On a worker while its turn is over and the worker runs, and goes when it wakes and updates', async () => {
+  const boss = await session('live-demo', [slow('wake-callback', ['Done.']), turn(MARKER, ['Noted.']), slow('DIG', parts(8)), slow('HIREGO', parts(5))], { does: { 'wake-callback': QUIET } });
+  const f = await open('live-demo'); await record(f);
+  await f.say('HIREGO'); await lineOf(f).waitFor(); await shot('sent-working');
+  const worker = await hire(boss); await ccTool(boss, 'send_prompt', { sessionId: worker.sessionId, text: 'DIG' });
+  await f.getByText(/^Sent .*On a worker/).waitFor({ timeout: 30000 }); await shot('sent-on-a-worker');
+  await until('the line to go', async () => !(await lineOf(f).count()), 60000);
+  const seen = await seenWords(f); console.log('   seen:', JSON.stringify(seen));
+  const words = seen.filter((w) => w !== null);
+  assert.equal(words[0], 'Working'); assert.ok(words.includes('On a worker')); assert.equal(seen.at(-1), null);
+  assert.deepEqual(words.filter((w) => !['Working', 'On a worker'].includes(w)), []);
+});
+
+step('a worker killed in mid-turn reads Not running, with how long, on agent-cards and session-status', async () => {
+  const boss = await session('kill-demo', [turn('wake-callback', ['Noted.']), turn(MARKER, ['Noted.']), slow('DIG', parts(30))], { does: { 'wake-callback': QUIET, [MARKER]: QUIET } });
+  const worker = await hire(boss);
+  await update(boss, sent({ cards: { kind: 'agent-cards', title: 'Agents', data: { roster: [{ id: 'w', name: 'Digger', session: worker.sessionId }], events: [{ id: 'line-1', agent: 'w', type: 'start', text: 'Digging.' }] } },
+    live: { kind: 'session-status', title: 'Who is at work', data: { sessions: [{ id: 'me', name: 'Conductor' }, { id: 'w', name: 'Digger', session: worker.sessionId }] } } }));
+  const f = await open('kill-demo'); const states = f.locator('[data-ref="cards/w"] h3 .session-state, [data-ref="live/w"] .session-state');
+  const both = (words) => until(`both to read ${words}`, async () => (await states.allInnerTexts()).filter((t) => words.test(t)).length === 2, 30000);
+  await ccTool(boss, 'send_prompt', { sessionId: worker.sessionId, text: 'DIG' }); await both(/^Working/); await shot('agents-working');
+  await until('the turn to run', async () => (await rowOf(worker.sessionId)).status === 'turn');
+  process.kill((await rowOf(worker.sessionId)).pid, 'SIGKILL');
+  await both(/^Not running.*(under 1 min|\d+ min)$/); assert.equal(await rowOf(worker.sessionId), undefined, 'cc has dropped the row');
+  await f.locator('[data-ref="cards/w"]').getByText('Last: Digging.').waitFor(); await shot('agents-killed');
+});
+
+step('a plugin that is stopped during a turn reads Status unknown, and once started again Working without a duration', async () => {
+  await session('stopped-demo', [slow('LONGWORK', parts(12))]);
+  const f = await open('stopped-demo'); await f.say('LONGWORK'); await f.getByText(/^Sent .*Working, /).waitFor(); await record(f);
+  await cc.plugins('stop'); await f.getByText(/^Sent .*Status unknown$/).waitFor({ timeout: 20000 });
+  await cc.plugins('start'); await f.getByText(/^Sent .*Working$/).waitFor({ timeout: 30000 }); await shot('sent-after-restart');
+  const seen = await seenWords(f); console.log('   seen:', JSON.stringify(seen));
+  assert.deepEqual([seen.includes('Status unknown'), seen.at(-1)], [true, 'Working']);
 });

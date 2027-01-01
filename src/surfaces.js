@@ -29,7 +29,7 @@ function joins(events, last) {
   const from = events.findIndex((e) => e._seq === last._seq);
   return from >= 0 && identity(events[from]) === identity(last) && !events.slice(from + 1).some((e) => e.kind === 'history_gap' || e.subtype === 'history_replayed');
 }
-export function createSurfaces({ store, updates, files, link, cc, cacheDir, graceMs }) {
+export function createSurfaces({ store, updates, files, link, cc, sessions, cacheDir, graceMs }) {
   const bus = new EventEmitter();
   /** Surface name → `{name, sid, row, instId, live, lastSeq, last, whole, ask, question, passed, stamp, closed, had, lastEnd, interrupted, reminded, applying}`. `ask` is the session's latest plan or question,
    *  `question` its latest question, `passed` the id of the latest one that is from before the surface got the session, `stamp` `{toolUseId, text}` of its latest message that answers one, `closed` the id of a question that is known to be over.
@@ -37,7 +37,6 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   const tracked = new Map();
   const locks = new Map();
   const older = new Map(); // surface → `[path, storedId]` of each source whose content is old, as the follower last saw
-  let rows = [];
 
   const locked = (key, fn) => {
     const run = (locks.get(key) ?? Promise.resolve()).then(fn);
@@ -46,7 +45,6 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   };
   const changed = (s) => bus.emit('change', s);
   const update = (s, fn) => { const st = store.state(s); fn(st); store.saveState(s, st); changed(s); };
-  const rowOf = (sid) => rows.find((r) => r.sessionId === sid && r.status !== 'exited' && r.status !== 'crashed') ?? null;
   const finished = (s) => { const { session } = store.meta(s); return !!session && store.state(s).finishedFor === session; };
   const open = createOpen({ store, tracked, finished });
   const { allKeys, questions, needs, markedOpen, unwritten } = open;
@@ -173,7 +171,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   }
   async function refresh() {
     const before = new Map([...tracked.values()].map((t) => [t, t.question]));
-    rows = await cc.sessions();
+    await sessions.read();
     const bySession = new Map();
     for (const s of store.list()) {
       const st = store.state(s); const { session } = store.meta(s);
@@ -183,7 +181,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     }
     for (const [name, t] of tracked) if (bySession.get(t.sid) !== name) { tracked.delete(name); if (t.instId) link.post({ t: 'unsubscribe', id: t.instId }); }
     for (const [sid, name] of bySession) {
-      const row = rowOf(sid);
+      const row = sessions.rowOf(sid);
       if (!tracked.has(name)) tracked.set(name, startOver({ name, sid, instId: null, applying: null }, false));
       const t = tracked.get(name);
       t.row = row;
@@ -285,7 +283,7 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
   }
 
   /** The row of a live session, read afresh. */
-  const session = async (sid) => { rows = await cc.sessions(); return rowOf(sid); };
+  const session = async (sid) => { await sessions.read(); return sessions.rowOf(sid); };
   const { remind, turnEnded, failed, noted } = createReminders({ store, link, cc, cacheDir, graceMs, tracked, update, tell, locked, open, session });
   const submit = createSubmit({ store, link, tracked, finished, update, open, session, read, closeAsk, refresh: refreshSoon });
 
@@ -301,13 +299,13 @@ export function createSurfaces({ store, updates, files, link, cc, cacheDir, grac
     session, look, begin, catchUp,
     setOlder(s, old) { if (String(older.get(s) ?? []) === String(old)) return; older.set(s, old); changed(s); },
     /** The place in cc's events that a tool call of this session has now: not before the end of the last turn, and before the end of its own. */
-    async place(sid) { const { id } = rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
-    isLive: (sid) => !!rowOf(sid),
+    async place(sid) { const { id } = sessions.rowOf(sid); return { id, seq: (await cc.events(id, 1)).at(-1)?._seq ?? -1 }; },
+    isLive: (sid) => !!sessions.rowOf(sid),
     /** The surface this session works on now, or null. */
     activeOf: (sid) => store.list().find((s) => store.meta(s).session === sid && !finished(s)) ?? null,
     takeProblems(s) { const { problems = [] } = store.state(s); if (problems.length) update(s, (st) => { st.problems = []; }); return problems; },
     /** Every surface for the list of them, the one changed last first. `waits`: the session is idle and something here is for the user to decide. */
-    list: () => store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: finished(s), waits: tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0, running: !!rowOf(store.meta(s).session), at: store.meta(s).at })).sort((a, b) => b.at - a.at),
+    list: () => store.list().map((s) => ({ name: s, title: store.meta(s).title, finished: finished(s), waits: tracked.get(s)?.row?.status === 'idle' && needs(s).length > 0, running: !!sessions.rowOf(store.meta(s).session), at: store.meta(s).at })).sort((a, b) => b.at - a.at),
     async open(s) {
       known(s);
       update(s, (st) => { st.openedAt = Date.now(); });

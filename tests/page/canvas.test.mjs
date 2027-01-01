@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { block, plan, rig as plain, sent, settle, text, until } from '../rig.mjs';
-import { openPage, rig as withBars } from './browser.mjs';
+import { openPage, rig as withBars, sentLine } from './browser.mjs';
 
 const SIZES = [{ width: 1280, height: 800 }, { width: 390, height: 844 }];
 const at = ({ width }) => ` at ${width} px`;
@@ -120,15 +120,15 @@ export default () => <><p>in the page</p><Dock><div data-testid="low" className=
   test(`beside a bar another SendStatus does not say the same again${at(size)}`, async (t) => {
     const r = await plain(t); await r.put({ v: { kind: 'verdict' }, b: bar }, { components: { Verdict: VERDICT() } }); const page = await openPage(t, r, size);
     r.cc.hooks.prompt = () => 'refuse'; await press(page, 'Yes'); await page.locator('footer').getByRole('alert').waitFor(); await settle(); assert.equal(await alert(page).count(), 1);
-    r.cc.hooks.prompt = null; await press(page, 'Send again'); await page.locator('footer').getByText('Waiting for the next update').waitFor(); await settle();
-    assert.equal(await page.getByText('Waiting for the next update').count(), 1); assert.equal(await page.locator('.message').count(), 0);
+    r.cc.hooks.prompt = null; await press(page, 'Send again'); await sentLine(page.locator('footer')).waitFor(); await settle();
+    assert.equal(await sentLine(page).count(), 1); assert.equal(await page.locator('.message').count(), 0);
   });
 
   // Pins: a direct send is one draft sent alone.
   test(`a press that sends at once sends only itself; the rest stays queued and goes with the next send${at(size)}`, async (t) => {
     const r = await plain(t); await r.put({ v: { kind: 'verdict' }, n: note }, { components: { Verdict: VERDICT() } });
     const page = await openPage(t, r, { ...size, wait: false }); await noteOf(page).fill('not yet'); await press(page, 'Yes');
-    await until('the answer', () => r.cc.prompts().length); await page.getByTestId('verdict').getByText('Waiting for the next update').waitFor();
+    await until('the answer', () => r.cc.prompts().length); await sentLine(page.getByTestId('verdict')).waitFor();
     assert.deepEqual(r.cc.prompts(), ['"Go on?" (v): Yes']); assert.equal(await noteOf(page).inputValue(), 'not yet');
     await press(page, 'All'); await until('the rest', () => r.cc.prompts().length === 2);
     assert.equal(r.cc.prompts()[1], `"${QUEUED}" (n): not yet`);

@@ -131,3 +131,11 @@ export const context = (file) => ({
 });
 /** The component in the skill that fills the screen and sends a press at once. */
 export const VERDICT = /```tsx\n([^`]*function Verdict[^]*?)```/.exec(fs.readFileSync(new URL('../conventions/use-a-surface.md', import.meta.url), 'utf8'))[1];
+
+/** What is at work now, by cc's own state: for the pictures of it. `busy` and `quiet` are sessions that run, one of them in a turn. */
+export const atWork = (busy, quiet) => sent({
+  ...bars,
+  cards: { kind: 'agent-cards', title: 'Agents', data: { roster: [{ id: 'docs', name: 'Docs agent', task: 'Check the README', session: busy }, { id: 'tests', name: 'Test agent', task: 'Find slow tests', session: quiet }, { id: 'style', name: 'Style agent', task: 'Look at the wording', session: 'ab12cd34' }],
+    events: [{ id: 'line-1', agent: 'docs', type: 'start', text: 'Reading the README beside the code.' }, { id: 'line-2', agent: 'tests', type: 'start', text: 'Running the suite once as it is.' }, { id: 'line-3', agent: 'style', type: 'start', text: 'Reading the page texts.' }] } },
+  live: { kind: 'session-status', title: 'Who is at work', data: { sessions: [{ id: 'me', name: 'Conductor' }, { id: 'docs', name: 'Docs worker', session: busy }, { id: 'tests', name: 'A worker with a long name that tests everything', session: quiet }, { id: 'style', name: 'Style worker', session: 'ab12cd34' }] } },
+});

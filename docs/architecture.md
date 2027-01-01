@@ -21,7 +21,8 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/updates.js` | Applying a change, of the conductor or of files: all of it or none, after the workshop has drawn what it touches |
 | `src/workshop/` | A child process that compiles, styles and draws components once |
 | `src/surfaces.js` | Following sessions, plan blocks, and what the parts below share |
-| `src/pages.js` | The open pages: streaming the state to them, noticing that one has gone |
+| `src/sessions.js` | cc's rows of the sessions, and [what is told of each](#live-status) |
+| `src/pages.js` | The open pages: streaming the state and the sessions to them, noticing that one has gone |
 | `src/open.js` | What is open: questions, plans to decide, what waits on the user |
 | `src/reminders.js` | The end-of-turn check, reminders, parts that failed on a page |
 | `src/submit.js` | Checking and sending what the user entered |
@@ -36,8 +37,8 @@ reminder ─► cc's tool `send_prompt`, with `plugin` ─► conductor
 | `src/ccLink.js`, `src/cc.js` | cc's WebSocket and HTTP API |
 | `shared/names.js` | Names, ids and addresses, for server, page and workshop |
 | `frontend/src/runtime/` | What components import (`@surface/kit`, `@surface/ui`, `radix-ui`) and how a kind is drawn, the same in page and workshop; `fields.ts` finds what a kind does not know |
-| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `ask.ts` keeps the answers to the AskUserQuestion, one draft per question; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `block.ts` says what a tap names, `spot.ts` which element that is, and `words.ts` what an element reads as; `escape.ts` says what Escape closes |
-| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send |
+| `frontend/src/state/` | Page state, drafts, the reconnecting stream, requests; `entries.ts` ties what is entered to the version it was entered on; `ask.ts` keeps the answers to the AskUserQuestion, one draft per question; `actions.ts` sends, decides plans, finishes and opens sessions; `marks.ts` decides what is marked as waiting or changed; `values.ts` keeps what was sent on the page; `sessions.ts` keeps what is told of cc's sessions, and `useSession`; `offered.ts` holds what components said of the version they drew: the options of a field, and what stands at a position; `point.ts` takes the taps of Point mode and closes the comment box; `block.ts` says what a tap names, `spot.ts` which element that is, and `words.ts` what an element reads as; `escape.ts` says what Escape closes |
+| `frontend/src/components/` | The built-in kinds, among them the bar, the strip and the offers to save; `Item.tsx` and `Card.tsx`, how an item is put on the page; `Dock.tsx`, what stays at an edge of the screen; `Mark.tsx`, the label and frame of what waits or changed, and the counts; `Waiting.tsx`, what stands in place of data that is not there yet; `SendStatus.tsx`, what became of a send; `SessionState.tsx`, the label of a session's status |
 | `frontend/src/pages/` | The list and the surface |
 | `library/components/<Name>/` | [Ready-made components](#ready-made-components): `<Name>.tsx` and `component.json` (description, example) |
 | `library/templates/<name>/` | Built-in [templates](#templates): `template.json` (description, layout, context) and `guide.md` |
@@ -213,6 +214,17 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - Nothing is sent once a new turn has started, after finishing, or before the first open.
 - A failed or interrupted turn, and a turn that a reminder started and that brought no new mistake, get a notice on the surface instead.
 
+## Live status
+
+- **It travels beside the surface's state, not in it**: an event of its own on the stream ([protocol](protocol.md#reading)) into a store of its own on the page (`state/sessions.ts`). It enters no context, item, content key or stored file, so nothing that judges marks, drafts, ticks or updates can read it.
+- **All sessions of cc are told**, not only those a surface seems to name: the server cannot know which ids a component uses, and the page already has cc's origin.
+- **Rows are read again** on each `instances` frame. The frame `status` carries the raw status only, so no state is derived from it: a conductor whose turn ends while a worker runs would flash Idle. A read that a later one overtook is dropped.
+- **Everything is keyed by the public `sessionId`**, which outlives a renewal, a prune and a resume.
+- **`since`** is set when a read shows another state than the read before it.
+- **Nothing is told** while the connection to cc is closed, from a read that began before it closed, and after a read that failed. The first read after that has no `since`.
+- **A change of status moves nothing**, since the user may be typing below it: the place of a status is settled by the layout, never by its words. `session-status` and `agent-cards` give `SessionState` a line of its own, clear of the floated comment button. The footer of `DialogContent` keeps room for two lines of the line after a send (`sent-line`). Text so large that it needs more room takes it, and is never clipped. `tests/page/sessions.test.mjs` measures it.
+- **A send** reads the rows before `sent` appears (`src/submit.js`), so that the line does not start with the state from before it.
+
 ## Templates
 
 Their form: [protocol.md](protocol.md#template).
@@ -276,6 +288,8 @@ for f in frontend/src/components/ui/*.tsx; do cp <cc checkout>/web/src/component
 - `git diff` then shows what cc changed. Put the wrapping back into `button.tsx`: `tests/page/layout.test.mjs` fails without it.
 - To add a component, copy its file from cc and add its line to `frontend/src/runtime/ui.ts`.
 - `npm run e2e` fails when a copy differs from the cc checkout it is given. It does not compare `button.tsx`.
+
+`stateOf` (`src/sessions.js`) follows `stripGroupOf` and `entryReason` of cc's `shared/needsYou.ts`. `npm run e2e` compares the two over every combination of a row's fields.
 
 ## Tests
 
@@ -353,6 +367,12 @@ Questions and turns:
 - A plan of a followed surface whose events cannot be read is applied by the conductor's next call, not before.
 - cc has no "send only if idle" or "approve only if pending", so a turn that starts between the last check and the send can still receive a reminder or an approval.
 - If cc does not confirm a send, the user is told to check the session, even if the message arrived.
+
+Live status:
+- A read of cc's rows that fails shows Status unknown until cc's next frame.
+- A prune or restart of a session can show Not running for a moment, and starts the duration anew.
+- A state that ended and began again between two reads keeps its duration.
+- On a surface without a message bar, the line after a send in an `ask` card can go from one line to two, and moves what is below it down.
 
 Input and components:
 - Only an item with a card says that a file of it is gone or unusable: an agent-made component without `Card` shows the old content without a word.

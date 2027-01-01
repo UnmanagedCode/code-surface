@@ -75,11 +75,42 @@ When the conductor gives work to several agents, `agent-timeline` and `agent-car
   | It has any event, or its report says that it works | Working |
   | Else | Waiting |
 
+  Of an agent whose entry has a `session`, [the live status](#live-status) of that session stands in place of **Working** and **Waiting**, so a worker that died does not read Working for ever. **Done** and **Blocked** stay. **Now:** reads **Last:** while that status is Idle, Waiting on you, Crashed, Not running or Status unknown.
+
 How a conductor sets this up: [guide.md](../library/components/AgentTimeline/guide.md).
+
+## Live status
+
+What code-conductor itself says of a session, not what an agent reports. It shows only where the conductor placed something that asks for it, and in the line after a send: a surface without those looks the same whatever its sessions do. A change of it never touches what you entered or a mark.
+
+| Where | Shows |
+|---|---|
+| The line after a send, in the message bar or where `SendStatus` stands | `Sent 14:02. Working, 2 min`, of the conductor |
+| `session-status` | Each session it lists: its name, the status and a button for the session. An entry without a session is the conductor |
+| `agent-cards` | The status of each agent that has a `session` ([above](#following-several-agents)) |
+| A component of the agent | What `useSession` or `SessionState` of `@surface/kit` give it |
+
+The status is the first that fits:
+
+| Words | The session |
+|---|---|
+| **Crashed** | Is listed by cc as crashed |
+| **Not running** | Has ended, or cc does not list it. A worker that was killed reads so, not Crashed: cc drops its row at once, as its own sidebar does |
+| **Waiting on you** | Has a question or plan for you |
+| **Working** | Is in a turn, starting, or running an agent of its own in the background |
+| **On a program** | Waits for a program that it runs in the background |
+| **On a worker** | Waits for a worker |
+| **On a job** | Waits for a background job |
+| **Idle** | Is none of these |
+| **Status unknown** | Cannot be told: the page hears nothing of the plugin, the plugin nothing of cc, or the page has heard nothing for a minute |
+
+- **How long** stands beside the words, as `under 1 min`, `2 min`, `1 h 5 min` or `2 d 3 h`. There is none for a state that nobody saw begin: one from before the plugin started, or from before it lost the connection to cc.
+- **A change of status moves nothing.** On `session-status` and `agent-cards` the status has a line of its own under the name; in a dialog the line after a send that grows to two lines leaves the dialog as large as it was. A warning that the page adds of its own, such as that the conductor session is not running, does take room.
+- **In the line after a send**, a conductor that has stopped with your send unanswered is not called Idle: `Sent 14:02. Stopped without updating this surface, 1 min`. Of one that is not running or has crashed it reads `The conductor is not running` or `The conductor has crashed`.
 
 ## Sending and changes
 
-- After a send, "Waiting for the next update" shows until the conductor updates the surface or says that nothing changes.
+- After a send, a line says when you sent and what the conductor does ([live status](#live-status)), until the conductor updates the surface or says that nothing changes.
 - Every pick, tick, decision and save counts only for what was on your screen. If that has changed, nothing is sent, the page says why, and **Send without this** sends the rest. On a plan the button is **Approve without this**, and takes along what you entered since.
 - A send that is refused is said where you pressed, or in the message bar. If the surface has no place for it, a message appears at the bottom of the screen. The message names each thing that did not arrive until it is sent or you remove it, also when something else went through. A decision on a plan is named too, until you decide again or dismiss it. **Send again** sends exactly what was refused; what you changed since is an ordinary draft.
 - If it is unknown whether a send arrived, there is no **Send again**: the page says to check the session, and keeps what you entered.

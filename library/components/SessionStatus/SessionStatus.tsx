@@ -15,7 +15,7 @@ export default function SessionStatus({ data, title }) {
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold">{s.name}</span>
         <SessionState session={s.session} />
-        <Button size="sm" variant="outline" className="ml-auto" onClick={() => openSession(s.session)}>Open session</Button>
+        <Button size="sm" variant="outline" className="sm:ml-auto" onClick={() => openSession(s.session)}>Open session</Button>
       </div>
     </Part>)}</div>
   </Card>;

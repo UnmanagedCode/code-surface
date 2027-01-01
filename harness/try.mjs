@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { turn } from './fake.mjs';
-import { asking, components, context, deliveries, guide, items, order, PLAN_TEXT, QUESTIONS, release, VERDICT } from './samples.mjs';
+import { asking, atWork, components, context, deliveries, guide, items, order, PLAN_TEXT, QUESTIONS, release, VERDICT } from './samples.mjs';
 import { sent } from '../tests/sent.mjs';
 import { bootScratch, chat, frameOf, until } from './scratch.mjs';
 import { componentOf, kindOf } from '../shared/names.js';
@@ -68,6 +68,22 @@ try {
         await cc.tool(sid2, 'update_surface', { surface: 'ship-it', ...sent({ ask: { kind: 'verdict', data: { question: 'Ship the new reader today?' } } }) });
         await page.goto('about:blank'); await page.goto(`${cc.url}/#plugin/code-surface/`); await page.waitForTimeout(1200);
         await page.screenshot({ path: path.join(shots, `${size}-${scheme}-list.png`) });
+        await page.context().close();
+      }
+      // What cc says of the sessions: the line after a send, `session-status`, and `agent-cards` with a `session`.
+      const slow = (on) => turn(on, Array.from({ length: 200 }, (_, i) => `Part ${i}.`), { delay_ms: 250 });
+      // The fake CLI reads its scenario at each prompt: the turns of the session made last are everyone's.
+      const quiet = await conductor([turn('', ['Noted.'])]); const boss = await conductor([turn('', ['Noted.'])]); const busy = await conductor([slow('DIG'), slow('START')]);
+      await cc.tool(boss, 'update_surface', { surface: 'at-work', title: 'At work', ...atWork(busy, quiet) });
+      await chat(cc, busy, 'DIG');
+      for (const [i, { scheme, size, viewport }] of looks.entries()) {
+        const page = await (await browser.newContext({ viewport: { width: viewport.width, height: 1100 }, colorScheme: scheme, isMobile: size === 'phone', hasTouch: size === 'phone' })).newPage();
+        await page.goto(`${cc.url}/#plugin/code-surface/?s=at-work`); const f = await frameOf(page, 'at-work'); await f.locator('[data-dock] footer').waitFor();
+        if (!i) { await f.getByLabel('Message to the conductor').fill('START'); await f.getByRole('button', { name: 'Send', exact: true }).click(); }
+        await f.getByText(/^Sent .*Working/).waitFor(); await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(shots, `${size}-${scheme}-live-1-cards.png`) });
+        await f.locator('.item[data-ref=live]').evaluate((e) => e.scrollIntoView({ block: 'start' })); await page.waitForTimeout(200);
+        await page.screenshot({ path: path.join(shots, `${size}-${scheme}-live-2-sessions.png`) });
         await page.context().close();
       }
       // What waits and what changed, as the user finds it after an update that came while the page was closed.

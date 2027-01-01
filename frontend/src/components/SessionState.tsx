@@ -6,7 +6,7 @@ const TONES: Record<SessionStatus, string> = { working: 'text-primary', worker: 
 
 export function SessionState({ session }: { session?: string }) {
   const { state, words, lasts } = useSession(session);
-  // On one line, so that the height of what it stands in does not go by its words.
-  return <span className="session-state whitespace-nowrap"><span data-state={state} className={cn('inline-block whitespace-nowrap rounded-full border border-current px-2 align-middle text-xs font-semibold', TONES[state])}>{words}</span>
+  // It wraps only where large text leaves no room: at the usual size it is one line, and the height of what it stands in does not go by its words.
+  return <span className="session-state"><span data-state={state} className={cn('inline-block whitespace-nowrap rounded-full border border-current px-2 align-middle text-xs font-semibold', TONES[state])}>{words}</span>
     {lasts && <>{' '}<span className="align-middle text-xs font-normal whitespace-nowrap text-muted-foreground">{lasts}</span></>}</span>;
 }

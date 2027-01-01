@@ -222,7 +222,7 @@ At the end of a turn the server sends the conductor one message at most (`remind
 - **Everything is keyed by the public `sessionId`**, which outlives a renewal, a prune and a resume.
 - **`since`** is set when a read shows another state than the read before it.
 - **Nothing is told** while the connection to cc is closed, from a read that began before it closed, and after a read that failed. The first read after that has no `since`.
-- **A change of status moves nothing**, since the user may be typing below it: the place of a status is settled by the layout, never by its words. `SessionState` is one line; `session-status` and `agent-cards` give it a line of its own, clear of the floated comment button. The footer of `DialogContent` counts the line after a send (`sent-line`) as one line high, and a second one lies in the padding below. `tests/page/sessions.test.mjs` measures it.
+- **A change of status moves nothing**, since the user may be typing below it: the place of a status is settled by the layout, never by its words. `session-status` and `agent-cards` give `SessionState` a line of its own, clear of the floated comment button. The footer of `DialogContent` keeps room for two lines of the line after a send (`sent-line`). Text so large that it needs more room takes it, and is never clipped. `tests/page/sessions.test.mjs` measures it.
 - **A send** reads the rows before `sent` appears (`src/submit.js`), so that the line does not start with the state from before it.
 
 ## Templates
@@ -372,6 +372,7 @@ Live status:
 - A read of cc's rows that fails shows Status unknown until cc's next frame.
 - A prune or restart of a session can show Not running for a moment, and starts the duration anew.
 - A state that ended and began again between two reads keeps its duration.
+- On a surface without a message bar, the line after a send in an `ask` card can go from one line to two, and moves what is below it down.
 
 Input and components:
 - Only an item with a card says that a file of it is gone or unusable: an agent-made component without `Card` shows the old content without a word.

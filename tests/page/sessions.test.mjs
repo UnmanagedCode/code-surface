@@ -143,7 +143,8 @@ const EVERY = [[{ status: 'turn' }, 'Working'], [{ status: 'idle', awaitingUser:
 /** Every form of a duration, as the server's time that passes before it shows. */
 const LONG = [[125_000, '2 min'], [3_900_000, '1 h 5 min'], [86_340_000, '23 h 59 min'], [8_636_400_000, '99 d 23 h']];
 
-for (const width of [390, 1280]) {
+// 360 is the narrowest phone, 640 the narrowest with two columns of `agent-cards`.
+for (const width of [360, 390, 640, 1280]) {
   test(`${width} px: no state and no duration moves anything, also not a comment box that is typed in`, async (t) => {
     const c = clocked();
     const names = { one: 'Docs worker', two: 'A worker with a rather long name that tests everything', three: 'worker_for_the_live_session_status_of_the_whole_release_and_more_of_it' };
@@ -208,7 +209,7 @@ export default function Ask() { return <Dialog defaultOpen><DialogContent aria-d
     // Of a conductor that has ended, and of a lost cc, the page adds a warning of its own above the line, which does take room: then only the line is measured.
     const gone = 'The conductor session of this surface is not running'; const warns = { 'Not running': gone, Crashed: gone, 'Status unknown': 'Reconnecting to code-conductor.' };
     const stays = async (what) => {
-      if (warns[what]) assert.deepEqual([await dialog.getByText(warns[what]).count(), (await sentLine(dialog).boundingBox()).height], [1, 16], what);
+      if (warns[what]) assert.deepEqual([await dialog.getByText(warns[what]).count(), (await sentLine(dialog).boundingBox()).height], [1, 32], what);
       else assert.deepEqual(await places(), before, what);
       // All of the line is inside the dialog, wrapped or not.
       const [line, frame, count] = await dialog.evaluate((d) => { const p = d.querySelector('.sent-line'); const range = document.createRange(); range.selectNodeContents(p); const rects = [...range.getClientRects()]; return [Math.max(...rects.map((x) => x.bottom)), d.getBoundingClientRect().bottom, new Set(rects.map((x) => Math.round(x.top))).size]; });
@@ -226,3 +227,52 @@ export default function Ask() { return <Dialog defaultOpen><DialogContent aria-d
     assert.equal(await page.evaluate(() => document.activeElement.value), 'because');
   });
 }
+
+/** What of an item is outside its card, is cut off, or makes the page scroll sideways. */
+const spills = (page) => page.evaluate(() => [...document.querySelectorAll('.item[data-ref] section *')].flatMap((e) => {
+  if (e.closest('.sr-only') || e.matches('textarea, textarea *')) return [];
+  const range = document.createRange(); range.selectNodeContents(e); const card = e.closest('section').getBoundingClientRect();
+  const out = [e.getBoundingClientRect(), ...range.getClientRects()].some((b) => b.width && (b.left < card.left - 1 || b.right > card.right + 1));
+  const cut = getComputedStyle(e).overflow !== 'visible' && e.scrollWidth > e.clientWidth + 1;
+  return out || cut ? [`${e.closest('[data-ref]').dataset.ref}: ${e.tagName} “${e.textContent.slice(0, 40)}”`] : [];
+}).concat(document.querySelector('main').scrollWidth > innerWidth ? ['the page scrolls sideways'] : []));
+
+test('360 px with large text: a status takes the room that it needs, inside its card and the page', async (t) => {
+  const c = clocked(); const ids = ['one', 'two'];
+  const r = await rig(t, { options: c.options, items: { x: sessionStatus(ids.map((id) => ({ id, name: `Worker ${id}`, session: id }))),
+    y: { kind: 'agent-cards', title: 'Agents', data: { roster: ids.map((id) => ({ id, name: `Agent ${id}`, session: id })), events: ids.map((id, i) => ({ id: `line-${i}`, agent: id, type: 'start', text: 'Reading.' })) } } } });
+  for (const id of ids) r.cc.worker(id, { status: 'turn' });
+  const page = await openPage(t, r, { width: 360 });
+  const read = (want) => until(`every status to read “${want}”`, async () => (await page.locator('.session-state').allInnerTexts()).filter((s) => s.replace(/\s+/g, ' ').trim() === want).length === 4);
+  for (const id of ids) r.cc.worker(id, { status: 'idle', awaitingUser: 'plan' });
+  await read('Waiting on you under 1 min'); c.pass(8_636_400_000); r.cc.worker('other', { status: 'turn' });
+  await read('Waiting on you 99 d 23 h');
+  for (const size of [20, 24, 28]) {
+    await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, size);
+    assert.deepEqual(await spills(page), [], `${size} px text`);
+  }
+  await r.cc.drop(); await read('Status unknown'); assert.deepEqual(await spills(page), []);
+});
+
+test('390 px with large text: the line about a send in a dialog takes more than two lines where it needs them, and the dialog grows', async (t) => {
+  const c = clocked();
+  const Ask = `import { Dialog, DialogContent, DialogTitle } from '@surface/components/Dialog';
+export default function Ask() { return <Dialog defaultOpen><DialogContent aria-describedby={undefined}><DialogTitle>Ship it?</DialogTitle></DialogContent></Dialog>; }`;
+  const r = await rig(t, { options: c.options }); await r.put({ x: { kind: 'asks', data: {} } }, { components: { Asks: Ask } });
+  const page = await openPage(t, r, { width: 390, wait: false }); const dialog = page.getByRole('dialog', { name: 'Ship it?' }); await dialog.waitFor();
+  assert.equal((await r.submit({ text: 'go on' })).status, 200);
+  const read = (want) => until(`the line to read “${want}”`, async () => (await sentLine(dialog).count()) === 1 && (await says(dialog)) === want);
+  await read('Working, under 1 min'); r.cc.set({ status: 'idle' }); await read('Stopped without updating this surface, under 1 min');
+  c.pass(8_636_400_000); r.cc.worker('other', { status: 'turn' }); await read('Stopped without updating this surface, 99 d 23 h');
+  const most = [];
+  for (const size of [16, 20, 24, 28]) {
+    await page.evaluate((px) => { document.documentElement.style.fontSize = `${px}px`; }, size);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {}))));
+    const seen = await dialog.evaluate((d) => {
+      const p = d.querySelector('.sent-line'); const foot = p.closest('.overflow-y-auto'); const range = document.createRange(); range.selectNodeContents(p); const rects = [...range.getClientRects()]; const frame = d.getBoundingClientRect();
+      return { lines: new Set(rects.map((x) => Math.round(x.top))).size, outside: rects.filter((x) => x.left < frame.left || x.right > frame.right || x.top < frame.top || x.bottom > foot.getBoundingClientRect().bottom || x.bottom > frame.bottom).length, scrolls: foot.scrollHeight > foot.clientHeight + 1 };
+    });
+    assert.deepEqual([seen.outside, seen.scrolls], [0, false], `${size} px text`); most.push(seen.lines);
+  }
+  assert.ok(Math.max(...most) > 2, `the lines were ${most}: none needed more than two`);
+});

@@ -139,7 +139,7 @@ step('a plan-mode conductor: the plan is drawn, sent back, planned again and app
   await f.getByText('You approved this plan').waitFor();
   await until('the approval to reach the CLI', () => inbox(from).length > 1); // cc confirms before that
   assert.deepEqual(inbox(from), ['mode:bypassPermissions', 'I approve the plan. Please proceed with the implementation.']);
-  assert.equal((await rowOf(sid)).mode, 'bypassPermissions');
+  assert.equal((await rowOf(sid)).mode, 'act');
 });
 
 step('a plan overtaken by a chat message cannot be approved from a page that still shows the button', async () => {
@@ -275,7 +275,7 @@ step('a session that is resumed or rewound while the surface is open keeps its s
     if (kind === 'question') await update(sid, sent({ question: ASKS }));
     await f.getByText(kind === 'plan' ? 'Add the schema' : 'Which store?').first().waitFor(); await idle(sid);
     await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
-    await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid }); await idle(sid);
+    await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'act', resume: sid }); await idle(sid);
     const button = f.getByRole('button', { name: 'Approve', exact: true });
     await until('the ask to be open again', async () => (await rowOf(sid)).awaitingUser === kind && (kind === 'plan' ? button.isEnabled() : f.getByRole('radio', { name: 'Files' }).isEnabled()));
     const from = mark(); await chat(sid, wake); await until('the wake-up', () => inbox(from).length); await idle(sid);
@@ -377,7 +377,7 @@ step('an open plan and an open question outlive a restart of cc and a resume; on
   const cases = { plan: { lines: (how) => [...before, ...use(`tu_p_${how}`, 'ExitPlanMode', { plan: block(sent({ plan: planItem('Add the schema') })) })], button: (f) => f.getByRole('button', { name: 'Approve', exact: true }), sent: /^I approve the plan\./ },
     question: { lines: (how) => [...before, ...use(`tu_q_${how}`, 'AskUserQuestion', { questions: ASK })], button: (f) => f.getByRole('radio', { name: 'Files' }), sent: /^Answer to "Which store\?": "Files"$/ } };
   const stop = async (sid) => { await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid))); };
-  const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
+  const resume = (sid) => cc.api('POST', '/api/instances', { project: '.conduct', mode: 'act', resume: sid });
   for (const [what, c] of Object.entries(cases)) for (const how of ['restarted', 'resumed', 'rewound']) {
     const name = `${how}-${what}`; const sid = await session(name, null, { row: await cc.resumed(c.lines(how), turns), does: quiet });
     let f = await open(name); if (what === 'question') await update(sid, sent({ question: ASKS }));
@@ -416,7 +416,7 @@ step('a question answered before the surface was made stays away when a resume b
   await cc.api('DELETE', `/api/instances/${(await rowOf(sid)).id}`); await until('the session to end', async () => !(await rowOf(sid)));
   await f.getByText('The conductor session of this surface is not running').waitFor();
   cc.transcript(cli, [...saved('START', asks), ...saved('Answer to "Which store?": "SQLite"', works)]);
-  await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume: sid });
+  await cc.api('POST', '/api/instances', { project: '.conduct', mode: 'act', resume: sid });
   await until('the session to be back', async () => (await rowOf(sid))?.status === 'idle', 30000);
   assert.ok((await latest()).some((e) => e.kind === 'user_question'), 'the replay reaches back to it');
   await until('the page to follow', async () => !(await f.getByText('The conductor session of this surface is not running').count())); await sleep(1500);

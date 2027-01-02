@@ -26,7 +26,7 @@ const json = async (req) => { let s = ''; for await (const c of req) s += c; ret
 export async function startCc() {
   // `ring`: how many of the latest events a snapshot holds.
   const cc = { ring: Infinity, frames: [], events: [], sockets: new Set(), hooks: {}, n: 0, others: [] };
-  const row = cc.row = { id: 'inst-1', sessionId: 'sess1', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null };
+  const row = cc.row = { id: 'inst-1', sessionId: 'sess1', status: 'idle', mode: 'act', conducted: false, awaitingUser: null, awaitingUserSource: null };
   const server = http.createServer(async (req, res) => {
     await cc.hooks.read?.(req.url);
     res.setHeader('content-type', 'application/json');
@@ -57,7 +57,7 @@ export async function startCc() {
   /** Another session: adds its row or changes it, as cc lists a worker. */
   cc.worker = (sessionId, patch = {}) => {
     let o = cc.others.find((x) => x.sessionId === sessionId);
-    if (!o) cc.others.push(o = { id: `inst-${sessionId}`, sessionId, status: 'idle', mode: 'bypassPermissions', conducted: true, awaitingUser: null, awaitingUserSource: null });
+    if (!o) cc.others.push(o = { id: `inst-${sessionId}`, sessionId, status: 'idle', mode: 'act', conducted: true, awaitingUser: null, awaitingUserSource: null });
     Object.assign(o, patch); all({ t: 'instances' });
   };
   /** cc drops the row, as it does when a worker is killed. */

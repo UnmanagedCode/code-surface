@@ -109,7 +109,7 @@ test('a missing "verified" reads as unverified, the full plan is one click away,
   await page.getByLabel('Your comment on Step two').fill('careful');
   await page.getByRole('button', { name: 'Approve with 1 note' }).click();
   await page.getByText('You approved this plan.').waitFor();
-  assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+  assert.deepEqual(r.cc.acts(), ['mode:act', 'prompt']);
   assert.equal(await page.getByRole('button', { name: 'Approve' }).isDisabled(), true);
 });
 
@@ -248,7 +248,7 @@ test('a plan inside another layout has the full text and the decision, and can b
   assert.equal(await page.getByText('The whole reasoning.').isVisible(), true);
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
   await page.getByText('You approved this plan.').waitFor();
-  assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+  assert.deepEqual(r.cc.acts(), ['mode:act', 'prompt']);
 });
 
 test('a card says that a file of its content is gone', async (t) => {

@@ -143,7 +143,7 @@ describe('a question', { concurrency: 8 }, () => {
   test('of the session before is gone once another takes the surface over', async (t) => {
     const { r } = await asked(t);
     r.cc.set({ status: 'exited' });
-    r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'bypassPermissions', conducted: false });
+    r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'act', conducted: false });
     const v = await r.tool('update_surface', { surface: 'demo', no_change: true }, { sessionId: 'sess2' });
     assert.equal(v.error, undefined);
     assert.deepEqual([context(r).$ask, context(r).$answer], [{ id: '', questions: [] }, { waits: false, said: {} }]);

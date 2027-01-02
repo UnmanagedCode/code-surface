@@ -91,7 +91,7 @@ export function createSubmit({ store, link, tracked, finished, update, open, ses
 
     const leavePlan = plan?.action === 'approve' && row.mode === 'plan';
     try {
-      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'bypassPermissions' });
+      if (leavePlan) await link.request({ t: 'mode', id: row.id, mode: 'act' });
       // cc marks it as sent from this plugin's page. An answer to its question and a plan decision go without.
       await link.request({ t: 'prompt', id: row.id, text: message, ...(plan || paired ? {} : { plugin: PLUGIN_ID }) });
     } catch (e) {

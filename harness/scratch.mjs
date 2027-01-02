@@ -174,10 +174,10 @@ export async function bootScratch({ ccSrc, basePath = '', extraEnv = {}, before 
       fs.writeFileSync(scenario, JSON.stringify({ events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns }));
       const resume = randomUUID();
       this.transcript(resume, lines);
-      return api('POST', '/api/instances', { project: '.conduct', mode: 'bypassPermissions', resume });
+      return api('POST', '/api/instances', { project: '.conduct', mode: 'act', resume });
     },
     /** A conductor session whose fake CLI plays `turns`; `on.text` picks a turn by the prompt's text. */
-    async conductor(turns, { mode = 'bypassPermissions' } = {}) {
+    async conductor(turns, { mode = 'act' } = {}) {
       fs.writeFileSync(scenario, JSON.stringify({
         events: [{ type: 'system', subtype: 'init', session_id: '$SID', cwd: '$CWD', model: 'claude-sonnet-4-6', permissionMode: '$MODE' }], turns,
       }));

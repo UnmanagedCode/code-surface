@@ -408,7 +408,7 @@ test('approve leaves plan mode, then sends cc\'s approval text with the notes; t
   assert.match(r.view().plans.p.text, /^Intro/, 'the full plan text is there to be shown');
   const res = await Promise.all([decide('approve', { text: 'be quick' }), decide('approve', { text: 'be quick' })]);
   assert.equal(res.filter((x) => x.ok).length, 1);
-  assert.deepEqual(r.cc.acts(), ['mode:bypassPermissions', 'prompt']);
+  assert.deepEqual(r.cc.acts(), ['mode:act', 'prompt']);
   assert.equal(r.cc.prompts()[0], 'I approve the plan. Additional notes: be quick\n\nPlease proceed with the implementation.');
   assert.match(r.view().plans.p.problem, /You approved/);
 });

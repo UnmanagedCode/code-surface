@@ -122,7 +122,7 @@ const LEFT = {
   'a stylesheet that does not come': ['**/c/page-*.css', { components: { Clock: good() } }, /stylesheet .*could not be loaded/],
 };
 for (const [what, [url, more, says]] of Object.entries(LEFT)) test(`${what}: told to the conductor of its surface, also when the user has gone to another one by then`, async (t) => {
-  const r = await rig(t); r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'bypassPermissions', conducted: false, awaitingUser: null, awaitingUserSource: null });
+  const r = await rig(t); r.cc.others.push({ id: 'inst-2', sessionId: 'sess2', status: 'idle', mode: 'act', conducted: false, awaitingUser: null, awaitingUserSource: null });
   await r.tool('update_surface', { surface: 'other', title: 'Other one', ...sent({ a: text('the other surface') }) }, { sessionId: 'sess2' });
   const page = await openPage(t, r); let left = false; const held = [];
   await page.route(url, (route) => { if (!left) held.push(route); else if (url.endsWith('failed')) route.continue(); else route.abort(); });
